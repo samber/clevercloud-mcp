@@ -1,0 +1,495 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/samber/clevercloud-mcp/internal/grants"
+)
+
+// appOne is a sample app id reused across tests.
+const appOne = "app_1"
+
+func newGrantUser(t *testing.T, s *Store, cleverID string) string {
+	t.Helper()
+
+	u, err := s.UpsertUser(context.Background(), cleverID)
+	if err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+
+	return u.ID
+}
+
+func sampleGrant(userID, clientID string) grants.Grant {
+	return grants.Grant{
+		UserID: userID, ClientID: clientID,
+		Access: grants.AccessWrite, OrgMode: grants.ModeOnly, ResourceMode: grants.ModeOnly,
+		MetricsEnabled: true,
+		Orgs:           []string{"orga_z", "orga_a"},
+		Apps:           []string{"app_2", appOne},
+		Addons:         []string{"addon_9"},
+	}
+}
+
+func grantRowCounts(t *testing.T, s *Store) (g, items int) {
+	t.Helper()
+
+	ctx := context.Background()
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM grants`).Scan(&g); err != nil {
+		t.Fatalf("count grants: %v", err)
+	}
+
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM grant_items`).Scan(&items); err != nil {
+		t.Fatalf("count grant_items: %v", err)
+	}
+
+	return g, items
+}
+
+func TestSaveGrant_RoundTrip(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	want := sampleGrant(uid, "c1")
+
+	if err := s.SaveGrant(ctx, want); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestSaveGrant_EmptyListsStayEmpty(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	g := grants.Grant{UserID: uid, ClientID: "c1", Access: grants.AccessRead, OrgMode: grants.ModeAll, ResourceMode: grants.ModeAll}
+
+	if err := s.SaveGrant(ctx, g); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if len(got.Orgs) != 0 || len(got.Apps) != 0 || len(got.Addons) != 0 || got.MetricsEnabled {
+		t.Errorf("got %+v, want empty lists and metrics off", got)
+	}
+
+	// Lists are consistently nil when empty.
+	if got.Orgs != nil || got.Apps != nil || got.Addons != nil {
+		t.Errorf("empty lists must read back nil, got %+v", got)
+	}
+}
+
+func TestSaveGrant_DuplicateIDsCollapse(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	g := sampleGrant(uid, "c1")
+	g.Apps = []string{"app_1", "app_2", appOne}
+
+	if err := s.SaveGrant(ctx, g); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if want := []string{appOne, "app_2"}; !reflect.DeepEqual(got.Apps, want) {
+		t.Errorf("Apps = %v, want %v", got.Apps, want)
+	}
+}
+
+func TestGrantFor_PreservesListOrder(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	g := sampleGrant(uid, "c1")
+	g.Orgs = []string{"orga_9", "orga_1", "orga_5", "orga_3"}
+
+	if err := s.SaveGrant(ctx, g); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if !reflect.DeepEqual(got.Orgs, g.Orgs) {
+		t.Errorf("Orgs = %v, want %v", got.Orgs, g.Orgs)
+	}
+}
+
+func TestSaveGrant_ReplacesPreviousForSameClient(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+
+	if err := s.SaveGrant(ctx, sampleGrant(uid, "c1")); err != nil {
+		t.Fatalf("first SaveGrant: %v", err)
+	}
+
+	next := grants.Grant{
+		UserID: uid, ClientID: "c1", Access: grants.AccessRead, OrgMode: grants.ModeOnly, ResourceMode: grants.ModeAll,
+		Orgs: []string{"orga_new"},
+	}
+	if err := s.SaveGrant(ctx, next); err != nil {
+		t.Fatalf("second SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if !reflect.DeepEqual(got, next) {
+		t.Errorf("got %+v, want %+v", got, next)
+	}
+
+	if g, items := grantRowCounts(t, s); g != 1 || items != 1 {
+		t.Errorf("rows = %d grants, %d items; want 1, 1 (old items gone)", g, items)
+	}
+}
+
+func TestSaveGrant_TwoClientsKeepTwoGrants(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	a, b := sampleGrant(uid, "c1"), sampleGrant(uid, "c2")
+	b.Apps = []string{"only_b"}
+
+	for _, g := range []grants.Grant{a, b} {
+		if err := s.SaveGrant(ctx, g); err != nil {
+			t.Fatalf("SaveGrant %s: %v", g.ClientID, err)
+		}
+	}
+
+	gotA, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil || !reflect.DeepEqual(gotA, a) {
+		t.Errorf("c1 = %+v, %v; want %+v", gotA, err, a)
+	}
+
+	gotB, err := s.GrantFor(ctx, uid, "c2")
+	if err != nil || !reflect.DeepEqual(gotB, b) {
+		t.Errorf("c2 = %+v, %v; want %+v", gotB, err, b)
+	}
+}
+
+// validationErrPrefix starts every error validGrant returns; a refusal by a
+// database constraint or foreign key carries another prefix, so the test below
+// proves the Go validation refused, not the schema behind it.
+const validationErrPrefix = "store: grant:"
+
+func TestSaveGrant_RejectsInvalidAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+
+	// A valid grant for another pair must survive every refusal untouched.
+	existing := sampleGrant(uid, "existing")
+	if err := s.SaveGrant(ctx, existing); err != nil {
+		t.Fatalf("SaveGrant existing: %v", err)
+	}
+
+	wantGrants, wantItems := grantRowCounts(t, s)
+
+	tests := []struct {
+		name   string
+		mutate func(g *grants.Grant)
+	}{
+		{"empty user", func(g *grants.Grant) { g.UserID = "" }},
+		{"empty client", func(g *grants.Grant) { g.ClientID = "" }},
+		{"empty access", func(g *grants.Grant) { g.Access = "" }},
+		{"unknown access", func(g *grants.Grant) { g.Access = "admin" }},
+		{"empty org mode", func(g *grants.Grant) { g.OrgMode = "" }},
+		{"unknown org mode", func(g *grants.Grant) { g.OrgMode = "some" }},
+		{"empty res mode", func(g *grants.Grant) { g.ResourceMode = "" }},
+		{"unknown res mode", func(g *grants.Grant) { g.ResourceMode = "none" }},
+		{"mode access mixup", func(g *grants.Grant) { g.OrgMode = grants.Mode(grants.AccessRead) }},
+	}
+
+	// Sequential on purpose: parallel subtests would run after the checks below.
+	for _, tc := range tests {
+		g := sampleGrant(uid, "c1")
+		tc.mutate(&g)
+
+		err := s.SaveGrant(ctx, g)
+		if err == nil {
+			t.Errorf("%s: SaveGrant accepted an invalid grant", tc.name)
+		} else if !strings.HasPrefix(err.Error(), validationErrPrefix) {
+			t.Errorf("%s: err = %v, want a %q validation refusal", tc.name, err, validationErrPrefix)
+		}
+
+		if gotGrants, gotItems := grantRowCounts(t, s); gotGrants != wantGrants || gotItems != wantItems {
+			t.Errorf("%s: rows = %d grants, %d items; want %d, %d", tc.name, gotGrants, gotItems, wantGrants, wantItems)
+		}
+
+		got, err := s.GrantFor(ctx, uid, "existing")
+		if err != nil || !reflect.DeepEqual(got, existing) {
+			t.Errorf("%s: existing grant = %+v, %v; want unchanged %+v", tc.name, got, err, existing)
+		}
+	}
+}
+
+func TestSaveGrant_UnknownUserRefused(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+
+	if err := s.SaveGrant(ctx, sampleGrant("nobody", "c1")); err == nil {
+		t.Fatal("SaveGrant accepted an unknown user")
+	}
+
+	if g, items := grantRowCounts(t, s); g != 0 || items != 0 {
+		t.Errorf("rows = %d grants, %d items; want 0, 0 (no partial write)", g, items)
+	}
+}
+
+func TestSaveGrant_FailedReplaceKeepsPrevious(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	prev := sampleGrant(uid, "c1")
+
+	if err := s.SaveGrant(ctx, prev); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	// A canceled context fails the replace at its first statement.
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	next := sampleGrant(uid, "c1")
+	next.Apps = []string{"x"}
+
+	if err := s.SaveGrant(canceled, next); err == nil {
+		t.Fatal("SaveGrant succeeded on a canceled context")
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if !reflect.DeepEqual(got, prev) {
+		t.Errorf("got %+v, want previous %+v", got, prev)
+	}
+}
+
+func TestSaveGrant_FailedItemInsertKeepsPrevious(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	prev := sampleGrant(uid, "c1")
+
+	if err := s.SaveGrant(ctx, prev); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	// The trigger makes the insert of one item fail after the old items were
+	// deleted and the grant row updated, so only the transaction restores them.
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER fail_item BEFORE INSERT ON grant_items
+		WHEN NEW.item_id = 'boom' BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	bad := grants.Grant{
+		UserID: uid, ClientID: "c1", Access: grants.AccessRead, OrgMode: grants.ModeAll, ResourceMode: grants.ModeOnly,
+		Apps: []string{"ok", "boom"},
+	}
+
+	if err := s.SaveGrant(ctx, bad); err == nil {
+		t.Fatal("SaveGrant succeeded despite a failing item insert")
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil || !reflect.DeepEqual(got, prev) {
+		t.Errorf("got %+v, %v; want previous %+v", got, err, prev)
+	}
+}
+
+func TestSaveGrant_EmptyItemIDRefused(t *testing.T) {
+	t.Parallel()
+
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+	g := sampleGrant(uid, "c1")
+	g.Addons = []string{"ok", ""}
+
+	if err := s.SaveGrant(context.Background(), g); err == nil {
+		t.Fatal("SaveGrant accepted an empty item id")
+	}
+
+	if n, items := grantRowCounts(t, s); n != 0 || items != 0 {
+		t.Errorf("rows = %d, %d; want 0, 0", n, items)
+	}
+}
+
+func TestGrantFor_UnknownIsErrNoGrant(t *testing.T) {
+	t.Parallel()
+
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+
+	if _, err := s.GrantFor(context.Background(), uid, "missing"); !errors.Is(err, ErrNoGrant) {
+		t.Errorf("err = %v, want ErrNoGrant", err)
+	}
+}
+
+func TestDeleteGrant_ReturnsRemaining(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u1")
+
+	for _, c := range []string{"c1", "c2"} {
+		if err := s.SaveGrant(ctx, sampleGrant(uid, c)); err != nil {
+			t.Fatalf("SaveGrant: %v", err)
+		}
+	}
+
+	steps := []struct {
+		client string
+		want   int
+	}{{"c1", 1}, {"c1", 1}, {"unknown", 1}, {"c2", 0}}
+	for _, st := range steps {
+		n, err := s.DeleteGrant(ctx, uid, st.client)
+		if err != nil || n != st.want {
+			t.Fatalf("DeleteGrant(%s) = %d, %v; want %d", st.client, n, err, st.want)
+		}
+	}
+
+	if _, items := grantRowCounts(t, s); items != 0 {
+		t.Errorf("%d items left after deleting every grant", items)
+	}
+}
+
+func TestDeleteClientGrants_AllUsers(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	u1, u2 := newGrantUser(t, s, "u1"), newGrantUser(t, s, "u2")
+
+	for _, g := range []grants.Grant{sampleGrant(u1, "c1"), sampleGrant(u2, "c1"), sampleGrant(u1, "c2")} {
+		if err := s.SaveGrant(ctx, g); err != nil {
+			t.Fatalf("SaveGrant: %v", err)
+		}
+	}
+
+	if err := s.DeleteClientGrants(ctx, "c1"); err != nil {
+		t.Fatalf("DeleteClientGrants: %v", err)
+	}
+
+	for _, u := range []string{u1, u2} {
+		if _, err := s.GrantFor(ctx, u, "c1"); !errors.Is(err, ErrNoGrant) {
+			t.Errorf("user %s c1: err = %v, want ErrNoGrant", u, err)
+		}
+	}
+
+	if _, err := s.GrantFor(ctx, u1, "c2"); err != nil {
+		t.Errorf("c2 grant lost: %v", err)
+	}
+
+	if g, items := grantRowCounts(t, s); g != 1 || items != 5 {
+		t.Errorf("rows = %d grants, %d items; want 1, 5", g, items)
+	}
+
+	if err := s.DeleteClientGrants(ctx, "absent"); err != nil {
+		t.Errorf("DeleteClientGrants(absent): %v", err)
+	}
+}
+
+func TestDeleteUser_RemovesGrants(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	u1, u2 := newGrantUser(t, s, "u1"), newGrantUser(t, s, "u2")
+
+	for _, g := range []grants.Grant{sampleGrant(u1, "c1"), sampleGrant(u1, "c2"), sampleGrant(u2, "c1")} {
+		if err := s.SaveGrant(ctx, g); err != nil {
+			t.Fatalf("SaveGrant: %v", err)
+		}
+	}
+
+	if err := s.DeleteUser(ctx, u1); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
+
+	if g, items := grantRowCounts(t, s); g != 1 || items != 5 {
+		t.Errorf("rows = %d grants, %d items; want only u2's: 1, 5", g, items)
+	}
+
+	if _, err := s.GrantFor(ctx, u2, "c1"); err != nil {
+		t.Errorf("other user's grant lost: %v", err)
+	}
+}
+
+func TestGrant_SurvivesRestart(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+
+	s, err := Open(ctx, path, mustKeyring(t, testKeyA))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	uid := newGrantUser(t, s, "u1")
+	want := sampleGrant(uid, "c1")
+
+	if err := s.SaveGrant(ctx, want); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	s2 := openAt(t, path, testKeyA)
+
+	got, err := s2.GrantFor(ctx, uid, "c1")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("after restart got %+v, %v; want %+v", got, err, want)
+	}
+}

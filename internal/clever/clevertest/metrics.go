@@ -1,0 +1,184 @@
+package clevertest
+
+import (
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Both the stats-token route and the PromQL endpoint are GUESSES: Clever Cloud's
+// OpenAPI file describes neither. They are modelled on the documented behaviour
+// (a read token valid for days, a Prometheus-compatible query API authenticated
+// with that token) and must be confirmed at the real-account smoke test.
+
+const (
+	// metricsTokenValidity is how long a stats token lives: the plan fixes five days.
+	metricsTokenValidity = 5 * 24 * time.Hour
+
+	// ForeignAppID is the application of the extra series WithForeignSeries adds.
+	ForeignAppID = "app_foreign"
+	// foreignOwnerID is the organisation of that series.
+	foreignOwnerID = "orga_foreign"
+
+	labelApp   = "app_id"
+	labelOwner = "owner_id"
+
+	// defaultMetricName names the series when the query has no metric name.
+	defaultMetricName = "metric"
+)
+
+// selectorPattern matches a label matcher such as app_id="a" or app_id=~"a|b".
+var selectorPattern = regexp.MustCompile(`\b(app_id|owner_id)\s*(=~|=)\s*"([^"]*)"`)
+
+// metricNamePattern matches the metric a query starts with.
+var metricNamePattern = regexp.MustCompile(`^\s*([a-zA-Z_:][a-zA-Z0-9_:]*)`)
+
+type metricsTokenState struct {
+	org     string
+	expires time.Time
+}
+
+// handleStatsToken is POST /v4/stats/organisations/{orgId}/tokens/read.
+func (c *call) handleStatsToken() {
+	c.s.mu.Lock()
+	o := c.s.org(c.userID, c.params[c.op.OrgParam])
+
+	var orgID string
+	if o != nil {
+		orgID = o.id
+	}
+
+	c.s.mu.Unlock()
+
+	if o == nil {
+		writeError(c.w, http.StatusNotFound, "organisation not found")
+
+		return
+	}
+
+	token, err := randomHex(tokenBytes)
+	if err != nil {
+		writeError(c.w, http.StatusInternalServerError, "cannot mint a token")
+
+		return
+	}
+
+	expires := time.Now().Add(metricsTokenValidity).UTC()
+
+	c.s.mu.Lock()
+	c.s.metricsTokens[token] = metricsTokenState{org: orgID, expires: expires}
+	c.s.mu.Unlock()
+
+	writeJSON(c.w, http.StatusOK, map[string]any{"token": token, "expiresAt": expires.Format(time.RFC3339)})
+}
+
+// IssuedMetricsTokens returns every stats token the fake minted, so a test can
+// assert none of them reaches an output or a log.
+func (s *Server) IssuedMetricsTokens() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tokens := make([]string, 0, len(s.metricsTokens))
+	for token := range s.metricsTokens {
+		tokens = append(tokens, token)
+	}
+
+	slices.Sort(tokens)
+
+	return tokens
+}
+
+// handlePromQL is GET /promql/api/v1/query. The stats token is the basic-auth
+// password. It answers one series per application the selectors name, labelled
+// app_id and owner_id, and records the exact query string in the request log.
+func (s *Server) handlePromQL(w http.ResponseWriter, r *http.Request) {
+	_, token, ok := r.BasicAuth()
+
+	s.mu.Lock()
+	state, known := s.metricsTokens[token]
+	s.mu.Unlock()
+
+	if !ok || !known || time.Now().After(state.expires) {
+		writeError(w, http.StatusUnauthorized, "invalid or expired metrics token")
+
+		return
+	}
+
+	query := r.URL.Query().Get("query")
+	if query == "" {
+		writeError(w, http.StatusBadRequest, "missing query")
+
+		return
+	}
+
+	at := time.Now()
+
+	if v := r.URL.Query().Get("time"); v != "" {
+		secs, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad time")
+
+			return
+		}
+
+		at = time.Unix(int64(secs), 0)
+	}
+
+	apps, owner := selectedLabels(query, state.org)
+	name := defaultMetricName
+
+	if m := metricNamePattern.FindStringSubmatch(query); m != nil {
+		name = m[1]
+	}
+
+	result := make([]any, 0, len(apps)+1)
+	for _, app := range apps {
+		result = append(result, series(name, app, owner, at))
+	}
+
+	if s.cfg.foreignSeries {
+		result = append(result, series(name, ForeignAppID, foreignOwnerID, at))
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "success",
+		"data":   map[string]any{"resultType": "vector", "result": result},
+	})
+}
+
+// selectedLabels reads the app_id and owner_id selectors of a query. An owner
+// selector wins over the token's organisation; a regex selector with
+// alternatives ("a|b") names several applications.
+func selectedLabels(query, tokenOrg string) (apps []string, owner string) {
+	owner = tokenOrg
+
+	for _, m := range selectorPattern.FindAllStringSubmatch(query, -1) {
+		label, op, value := m[1], m[2], m[3]
+
+		values := []string{value}
+		if op == "=~" {
+			values = strings.Split(value, "|")
+		}
+
+		switch label {
+		case labelApp:
+			apps = append(apps, values...)
+		case labelOwner:
+			owner = values[0]
+		}
+	}
+
+	slices.Sort(apps)
+
+	return slices.Compact(apps), owner
+}
+
+func series(name, app, owner string, at time.Time) map[string]any {
+	return map[string]any{
+		"metric": map[string]any{"__name__": name, labelApp: app, labelOwner: owner},
+		keyValue: []any{at.Unix(), "1"},
+	}
+}

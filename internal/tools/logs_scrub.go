@@ -1,0 +1,253 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/grants"
+	"github.com/samber/clevercloud-mcp/internal/mask"
+)
+
+// errNoCallState is the cause logged when a handler runs without the gate's state.
+var errNoCallState = errors.New("tools: no call state in the context")
+
+const (
+	// envScrubTTL is how long the values to hide in one resource's log lines are
+	// remembered: shorter than any rotation window the owner would care about, yet
+	// long enough that an assistant paging through logs does not re-read the
+	// environment on every page. Plus scrubSweepInterval it makes the 30 seconds
+	// the privacy policy and docs promise as the longest stay in memory
+	// (TestScrubCache_StayFitsTheDocumentedBound).
+	envScrubTTL = 29 * time.Second
+	// maxScrubCacheEntries bounds the cache: one entry per (user, resource) read in
+	// the last envScrubTTL; the cap keeps a client that walks many ids from growing
+	// memory.
+	maxScrubCacheEntries = 256
+	// scrubSweepInterval is how often Run drops expired entries nobody reads
+	// again: an entry then holds raw values at most envScrubTTL plus this. A
+	// sweep walks at most maxScrubCacheEntries entries, so every second is cheap.
+	scrubSweepInterval = time.Second
+	// addonEnvReads and appEnvReads are the upstream calls a scrub read makes: an
+	// add-on's own environment and the wall's id lookup, or an application's
+	// environment plus its linked add-ons'.
+	addonEnvReads = 2
+	appEnvReads   = 2
+	// addonLookupCalls is the wall's add-on id lookup: one upstream call before
+	// every add-on route (its cache lives one tool call).
+	addonLookupCalls = 1
+)
+
+// scrubKey identifies the resource whose environment was read. The user is part
+// of it so no two users ever share an entry.
+type scrubKey struct {
+	user, org string
+	kind      grants.Kind
+	id        string
+}
+
+// scrubEntry holds the built Scrubber, not the value list: building it is the
+// costly part of a log call, and the Scrubber never prints its values.
+type scrubEntry struct {
+	scrubber *mask.Scrubber
+	expires  time.Time
+}
+
+// scrubCache remembers, for envScrubTTL, the raw values to remove from log lines.
+// It holds secrets, so it is never logged or returned: only scrubValues reads it.
+// An expired entry is dropped when read, by every put and by sweep, so values
+// leave memory within envScrubTTL plus scrubSweepInterval. It is safe for
+// concurrent use.
+type scrubCache struct {
+	now     func() time.Time
+	mu      sync.Mutex
+	entries map[scrubKey]scrubEntry
+}
+
+func newScrubCache() *scrubCache {
+	return &scrubCache{now: time.Now, entries: map[scrubKey]scrubEntry{}}
+}
+
+func (c *scrubCache) get(k scrubKey) (*mask.Scrubber, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	e, ok := c.entries[k]
+	if !ok {
+		return nil, false
+	}
+
+	if !c.now().Before(e.expires) {
+		delete(c.entries, k)
+
+		return nil, false
+	}
+
+	return e.scrubber, true
+}
+
+// put builds the Scrubber of values, remembers it under k and returns it.
+func (c *scrubCache) put(k scrubKey, values []string) *mask.Scrubber {
+	scrubber := mask.NewScrubber()
+	scrubber.NoteAll(values)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.sweepLocked()
+
+	// Still full: every entry is live, so drop an arbitrary one rather than
+	// refuse to remember the newest.
+	for key := range c.entries {
+		if len(c.entries) < maxScrubCacheEntries {
+			break
+		}
+
+		delete(c.entries, key)
+	}
+
+	c.entries[k] = scrubEntry{scrubber: scrubber, expires: c.now().Add(envScrubTTL)}
+
+	return scrubber
+}
+
+// sweep drops every expired entry.
+func (c *scrubCache) sweep() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.sweepLocked()
+}
+
+func (c *scrubCache) sweepLocked() {
+	now := c.now()
+
+	for key, e := range c.entries {
+		if !now.Before(e.expires) {
+			delete(c.entries, key)
+		}
+	}
+}
+
+// dropUser forgets every entry of a user.
+func (c *scrubCache) dropUser(userID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for key := range c.entries {
+		if key.user == userID {
+			delete(c.entries, key)
+		}
+	}
+}
+
+// Run sweeps the scrub cache every scrubSweepInterval until ctx is done, so
+// raw values nobody reads again do not stay in memory.
+func (s *Server) Run(ctx context.Context) {
+	t := time.NewTicker(scrubSweepInterval)
+	defer t.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.scrub.sweep()
+		}
+	}
+}
+
+// ForgetUser drops what the server remembers about a user (the values hidden
+// from their log lines); the app calls it when the user's last connection is
+// revoked or the user is deleted.
+func (s *Server) ForgetUser(userID string) {
+	s.scrub.dropUser(userID)
+}
+
+// hiddenValues returns the values mask would hide from the answers of list_env:
+// the same predicate (the value changes when masked), not a copy of its rules.
+func hiddenValues(env clever.EnvSet, maskFn func(name, value string) string) []string {
+	var out []string
+
+	for _, v := range env {
+		if v.Value != "" && maskFn(v.Name, v.Value) != v.Value {
+			out = append(out, v.Value)
+		}
+	}
+
+	return out
+}
+
+// scrubValues returns the Scrubber of every value to remove from the log lines of one resource:
+// an application's masked variables and its linked add-ons' values, or an add-on's
+// own values. A cache miss reads the environment through the user's client and
+// costs one rate-limit token per read, charged before the reads. Any failure is
+// returned and the caller must not read the logs: unscrubbed lines never leave.
+//
+// Linked add-ons the grant withholds are scrubbed too: their values are read
+// through the scrub-only client method and never leave this file.
+func (s *Server) scrubValues(ctx context.Context, c *clever.UserClient, org string, kind grants.Kind, id string) (*mask.Scrubber, error) {
+	st, ok := stateFrom(ctx)
+	if !ok || st.userID == "" {
+		// Without the call's user the cache key would be shared by every such caller.
+		return nil, internalError(errNoCallState)
+	}
+
+	key := scrubKey{user: st.userID, org: org, kind: kind, id: id}
+
+	if scrubber, ok := s.scrub.get(key); ok {
+		return scrubber, nil
+	}
+
+	reads := addonEnvReads
+	if kind == grants.KindApp {
+		reads = appEnvReads
+	}
+
+	if err := chargeExtra(ctx, reads); err != nil {
+		return nil, err
+	}
+
+	values, err := readScrubValues(ctx, c, org, kind, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.scrub.put(key, values), nil
+}
+
+// readScrubValues reads the environment behind a scrub list.
+func readScrubValues(ctx context.Context, c *clever.UserClient, org string, kind grants.Kind, id string) ([]string, error) {
+	if kind == grants.KindAddon {
+		env, err := c.AddonEnv(ctx, org, id)
+		if err != nil {
+			return nil, err
+		}
+
+		return hiddenValues(env, mask.AddonValue), nil
+	}
+
+	env, err := c.Env(ctx, org, id)
+	if err != nil {
+		return nil, err
+	}
+
+	values := hiddenValues(env, mask.EnvValue)
+
+	// Every linked add-on's values, including add-ons the grant withholds: they
+	// feed the Scrubber only (see LinkedAddonEnvForScrub).
+	linked, err := c.LinkedAddonEnvForScrub(ctx, org, id)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, v := range linked {
+		if v != "" && mask.AddonValue("", v) != v {
+			values = append(values, v)
+		}
+	}
+
+	return values, nil
+}

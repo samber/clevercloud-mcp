@@ -1,0 +1,135 @@
+---
+import '@fontsource-variable/schibsted-grotesk';
+import '../styles/tokens.css';
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE_NAME, SITE_URL } from '../data/site';
+// Hashed URL of the Latin subset, which holds every glyph the pages use: preloading it
+// starts the font download with the HTML, which improves LCP and avoids a text reflow.
+import latinFontUrl from '@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2?url';
+
+// Optional page scripts, configured at build time (see .env.example): PUBLIC_PAGE_SCRIPTS is a JSON list of
+// {"src": "https://...", "attrs": {"name": "value"}} and PUBLIC_PAGE_SCRIPT_INLINE an optional snippet run first.
+// They render only in a production build and only when set, so CI, development and forks load no third-party script.
+type PageScript = { src: string; attrs?: Record<string, string> };
+const env = import.meta.env;
+
+function pageScripts(raw: string | undefined): PageScript[] {
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('PUBLIC_PAGE_SCRIPTS must be a JSON list');
+  return parsed.map((entry) => {
+    const script = entry as PageScript;
+    if (typeof script?.src !== 'string' || !script.src.startsWith('https://')) {
+      throw new Error('PUBLIC_PAGE_SCRIPTS: every entry needs an https "src"');
+    }
+    return { src: script.src, attrs: script.attrs ?? {} };
+  });
+}
+
+const scripts = env.PROD ? pageScripts(env.PUBLIC_PAGE_SCRIPTS) : [];
+const inlineSnippet: string = env.PROD ? (env.PUBLIC_PAGE_SCRIPT_INLINE ?? '') : '';
+const hasPageScripts = scripts.length > 0 || inlineSnippet !== '';
+// Runs after the window load event so the scripts never compete with the first paint. The list is serialized as
+// JSON with "<" escaped, and "</script" is escaped in the snippet (where it can only sit in a string), so neither
+// can close the script element.
+const LOADER_SOURCE = `(function(list){
+function start(){
+try{(function(){${inlineSnippet.replace(/<\/script/gi, '<\\/script')}
+})()}catch(e){}
+list.forEach(function(s){var el=document.createElement('script');el.async=true;el.src=s.src;for(var n in s.attrs)el.setAttribute(n,s.attrs[n]);document.head.appendChild(el)})}
+function idle(){'requestIdleCallback'in window?requestIdleCallback(start):setTimeout(start,0)}
+document.readyState==='complete'?idle():addEventListener('load',idle)
+})(${JSON.stringify(scripts).replace(/</g, '\\u003c')});`;
+// Lets search engines show full-size image previews and unbounded snippets.
+const INDEX_DIRECTIVES = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+// Browser chrome colours; equal to --desk in tokens.css, light and dark.
+const THEME_LIGHT = '#ffffff';
+const THEME_DARK = '#0a1424';
+// public/og.png is rendered at this size by scripts/og.mjs; og-optimized.png keeps it.
+const OG_IMAGE_WIDTH = 1200;
+const OG_IMAGE_HEIGHT = 630;
+const OG_IMAGE_ALT = 'Clever Cloud MCP: let Claude and ChatGPT inspect and redeploy your Clever Cloud applications.';
+
+type Props = {
+  title: string;
+  description: string;
+  /** Canonical path, for example "/" or "/privacy". */
+  path: string;
+  /** Path of the social preview image; defaults to the site-wide one. */
+  ogImage?: string;
+  /** Error pages: keep out of search indexes and skip the canonical link. */
+  noindex?: boolean;
+};
+
+// public/og-optimized.png: palette PNG written from og.png (the original) by scripts/optimize-images.mjs.
+const { title, description, path, ogImage = '/og-optimized.png', noindex = false } = Astro.props;
+const canonical = new URL(path, SITE_URL).href;
+const image = new URL(ogImage, SITE_URL).href;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {
+      noindex ? (
+        <meta name="robots" content="noindex" />
+      ) : (
+        <>
+          <link rel="canonical" href={canonical} />
+          <meta name="robots" content={INDEX_DIRECTIVES} />
+        </>
+      )
+    }
+    <meta name="theme-color" content={THEME_LIGHT} media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content={THEME_DARK} media="(prefers-color-scheme: dark)" />
+    <link rel="preload" href={latinFontUrl} as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Summary for AI assistants" />
+    <link rel="alternate" type="text/plain" href="/llms-full.txt" title="Full text for AI assistants" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content={String(OG_IMAGE_WIDTH)} />
+    <meta property="og:image:height" content={String(OG_IMAGE_HEIGHT)} />
+    <meta property="og:image:alt" content={OG_IMAGE_ALT} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <meta name="twitter:image:alt" content={OG_IMAGE_ALT} />
+    <link rel="icon" href="/favicon-96x96.png" type="image/png" sizes="96x96" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+    {hasPageScripts && <script is:inline data-page-scripts set:html={LOADER_SOURCE} />}
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <Header />
+    <main id="main">
+      <slot />
+    </main>
+    <Footer />
+    <script>
+      import { trackEvent } from '../scripts/analytics.ts';
+
+      const GITHUB_LINK_SELECTOR = 'a[href^="https://github.com/"]';
+
+      // One delegated listener covers every GitHub link on the page.
+      document.addEventListener('click', (event) => {
+        if (event.target instanceof Element && event.target.closest(GITHUB_LINK_SELECTOR)) trackEvent('github_click');
+      });
+    </script>
+  </body>
+</html>

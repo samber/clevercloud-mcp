@@ -1,0 +1,149 @@
+---
+import Legal from '../layouts/Legal.astro';
+import {
+  CLEVER_PRIVACY_URL,
+  INACTIVITY_DAYS,
+  LEGAL_UPDATED,
+  NOT_AFFILIATED,
+  OPERATOR_EMAIL,
+  OPERATOR_NAME,
+} from '../data/site';
+
+const CNIL_URL = 'https://www.cnil.fr/';
+---
+
+<Legal
+  title="Privacy policy"
+  description="Privacy policy of the hosted Clever Cloud MCP service: what it stores about you, what it never stores (your applications and logs), and how to erase your data."
+  path="/privacy"
+  updated={LEGAL_UPDATED}
+>
+  <h2>Who runs this service</h2>
+  <p>
+    This service is operated by {OPERATOR_NAME}, an individual, who is responsible for your data. Contact:{' '}
+    <a href={`mailto:${OPERATOR_EMAIL}`}>{OPERATOR_EMAIL}</a>.
+  </p>
+  <p>{NOT_AFFILIATED}</p>
+
+  <h2>What the service does</h2>
+  <p>
+    It lets an AI assistant you connect, such as Claude or ChatGPT, read your Clever Cloud account within a selection you
+    make for each connection: organisations, applications and add-ons, their deployments, environment variable names,
+    logs and metrics. On a read-write connection it can also redeploy applications. Every tool call reads or writes Clever
+    Cloud directly; nothing about your applications is kept.
+  </p>
+
+  <h2>What is stored</h2>
+  <ul>
+    <li>Your Clever Cloud user id, with the dates your account was created and last used.</li>
+    <li>Your Clever Cloud access token and its secret, encrypted. A copy of the database alone does not reveal them.</li>
+    <li>
+      For each connection (one per assistant), your selection: the access level, whether metrics are allowed, and the ids of
+      the organisations, applications and add-ons you chose, or that you chose all of them.
+    </li>
+    <li>Hashes of the tokens this server issues to your assistant, with their expiry. Never the tokens themselves.</li>
+    <li>The assistants (OAuth clients) registered with this server, or described by their own metadata document.</li>
+    <li>Sign-ins in progress: they expire after 10 minutes and are deleted within the hour.</li>
+  </ul>
+
+  <h2>What is never stored</h2>
+  <ul>
+    <li>Your applications, add-ons and deployments.</li>
+    <li>Environment values, log lines and metrics.</li>
+    <li>The tool inputs and outputs exchanged with your assistant.</li>
+    <li>Any token in clear.</li>
+    <li>Environment values, log lines, tool arguments or results in logs at the default log level.</li>
+  </ul>
+  <p>
+    At the default log level, each tool call writes one log line: the tool name, an internal user id, the duration, the
+    status, the Clever Cloud HTTP status and the number of results. At that level, arguments and results are not logged,
+    and tokens never are. To hide secrets, the server reads the environment values it will mask, keeps them in memory for
+    at most 30 seconds, and writes nothing about them to disk.
+  </p>
+
+  <h2>Use of Clever Cloud data</h2>
+  <p>
+    Clever Cloud is the data source and processor of your applications, logs and metrics, under{' '}
+    <a href={CLEVER_PRIVACY_URL}>Clever Cloud's own privacy policy</a>. This service reads them on your behalf, only to
+    perform the actions your assistant requests.
+  </p>
+  <p>
+    The results of those actions are returned to the assistant you connected, and handled by its provider under its own
+    privacy policy. This service does not share them with anyone else, sell them, or use them for advertising or to train
+    models. Masking of secret values is best effort: a secret stored under an unusual name can reach your assistant.
+  </p>
+
+  <h2>How long data is kept</h2>
+  <ul>
+    <li>The tokens issued to your assistant expire after 1 hour (access) and 180 days without use (refresh).</li>
+    <li>
+      An account unused for {INACTIVITY_DAYS} days is purged automatically: its rows, selections included, are deleted,
+      then its Clever Cloud token is revoked.
+    </li>
+    <li>
+      An assistant registered with the server is deleted when it has not been used for {INACTIVITY_DAYS} days, or 24 hours
+      after registering if it never signed anyone in.
+    </li>
+  </ul>
+
+  <h2>How to erase everything</h2>
+  <ul>
+    <li>
+      Disconnect the connector in your assistant. A client that calls the revoke endpoint has its tokens revoked and its
+      selection deleted, so it can no longer act on your account. When it was your last connection, your Clever Cloud
+      token is revoked and every row about you is deleted at once. A client that does not call the revoke endpoint
+      leaves your rows until the automatic purge.
+    </li>
+    <li>
+      Remove the application from your Clever Cloud account, in the OAuth settings of your console (see{' '}
+      <a href="https://www.clever.cloud/developers/">Clever Cloud's documentation</a>). The stored token then stops
+      working and your assistant is told to reconnect, but our rows stay until the automatic purge removes them.
+    </li>
+    <li>
+      Ask the operator at <a href={`mailto:${OPERATOR_EMAIL}`}>{OPERATOR_EMAIL}</a> to disconnect you: your Clever Cloud
+      token is revoked and every row about you is deleted from the live database at once.
+    </li>
+    <li>Stop using it: accounts unused for {INACTIVITY_DAYS} days are purged.</li>
+  </ul>
+  <p>
+    After you remove the application at Clever Cloud, our rows stay until the {INACTIVITY_DAYS}-day purge runs, so deletion
+    can take up to {INACTIVITY_DAYS} days. Only the operator's disconnection and the purge delete at once.
+  </p>
+  <p>
+    The database lives on a persistent storage volume. Deleted data can remain in backups of that volume, if the operator
+    or the hosting provider keeps any, until they expire under the backup retention; Clever Cloud tokens stay encrypted
+    there too.
+  </p>
+
+  <h2>Legal basis and recipients</h2>
+  <p>
+    Your data is processed only to provide the service you asked for: connecting your assistant to your Clever Cloud
+    account.
+  </p>
+  <p>
+    It is handled by Clever Cloud, which holds your applications; by the assistant you connect; and by the hosting
+    provider that stores this service's database.
+  </p>
+
+  <h2>Your rights</h2>
+  <p>
+    You can ask for a copy of the data stored about you, in a portable format, or for its correction, restriction or
+    deletion, and you can object to its processing, by e-mail. Your applications themselves are held by Clever Cloud: use
+    Clever Cloud's own tools for them. If you think your data is mishandled, you can complain to the CNIL, the French data
+    protection authority, at <a href={CNIL_URL}>cnil.fr</a>.
+  </p>
+
+  <h2>This website</h2>
+  <p>
+    This website sets no cookies and runs no analytics. It loads nothing from another site: even its fonts are served from
+    the site itself. The "Support this free service" links lead to Ko-fi, a third-party site: nothing is sent to Ko-fi
+    unless you click.
+  </p>
+
+  <h2>Changes</h2>
+  <p>
+    When this policy changes, the date at the top changes too. The conditions of use are in the <a href="/terms"
+      >terms of service</a
+    >.
+  </p>
+</Legal>

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "clevercloud": {
+      "type": "http",
+      "url": "https://mcp.clevercloud-mcp.samber.dev/mcp",
+      "oauth": {
+        "authServerMetadataUrl": "https://mcp.clevercloud-mcp.samber.dev/.well-known/oauth-authorization-server",
+        "scopes": "clever"
+      }
+    }
+  }
+}

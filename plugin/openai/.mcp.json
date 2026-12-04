@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "clevercloud": {
+      "type": "streamable-http",
+      "url": "https://mcp.clevercloud-mcp.samber.dev/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "cimd"
+            },
+            "authorizationUrl": "https://mcp.clevercloud-mcp.samber.dev/oauth/authorize",
+            "tokenUrl": "https://mcp.clevercloud-mcp.samber.dev/oauth/token",
+            "baseScopes": ["clever"]
+          }
+        }
+      }
+    }
+  }
+}

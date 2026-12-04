@@ -1,0 +1,17 @@
+GET /v2/organisations
+GET /v2/organisations/{id}/applications
+GET /v2/organisations/{id}/applications/{appId}
+GET /v2/organisations/{id}/addons
+GET /v2/organisations/{id}/addons/{addonId}
+GET /v2/organisations/{id}/applications/{appId}/deployments
+GET /v2/organisations/{id}/applications/{appId}/env
+GET /v2/organisations/{id}/applications/{appId}/addons/env
+GET /v2/organisations/{id}/addons/{addonId}/env
+GET /v4/logs/organisations/{orgId}/applications/{appId}/logs
+GET /v4/logs/organisations/{orgId}/resources/{resourceId}/logs
+POST /v2/organisations/{id}/applications/{appId}/instances
+POST /v2/oauth/request_token
+POST /v2/oauth/access_token
+GET /v2/self
+GET /v2/summary
+DELETE /v2/self/tokens/{token}

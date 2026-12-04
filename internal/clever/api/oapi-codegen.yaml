@@ -1,0 +1,10 @@
+# oapi-codegen configuration for the Clever Cloud API client. Run `make generate`.
+package: api
+output: api.gen.go
+generate:
+  # Client only: ClientWithResponses and RequestEditorFn come with "client".
+  client: true
+  models: true
+output-options:
+  # Anonymous inline response types may collide: rename instead of failing.
+  resolve-type-name-collisions: true

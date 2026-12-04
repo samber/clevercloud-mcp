@@ -1,0 +1,432 @@
+// Package clevertest is a fake Clever Cloud API for tests. It runs on httptest,
+// verifies every OAuth 1.0a signature with the signer's own algorithm, serves the
+// operations of clever.Operations from in-memory data, and records every request
+// so a test can assert what a caller sent and what it was told.
+//
+// Some shapes are guesses because Clever Cloud's OpenAPI file does not describe
+// them: the stats token answer, the PromQL answer and the log event's JSON data.
+// They are marked "GUESS" where they are built and listed in the task report, to
+// be confirmed at the real-account smoke test.
+package clevertest
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/samber/clevercloud-mcp/internal/clever"
+)
+
+const (
+	// consumerKey and consumerSecret are the fake's registered OAuth consumer.
+	consumerKey    = "clevertest-consumer-key"
+	consumerSecret = "clevertest-consumer-secret"
+
+	// maxRequestBody caps what the fake reads of a request body: the real calls
+	// carry no body, so anything larger is a bug in the caller.
+	maxRequestBody = 1 << 20
+	// maxRecordedBody caps the body bytes kept in a Recorded: enough to assert a
+	// small form or JSON body without keeping a large upload.
+	maxRecordedBody = 4096
+
+	// operationUnmatched is the Recorded operation of a request no route matched.
+	operationUnmatched = ""
+	// operationAuthorize and operationPromQL name the two routes that are not in
+	// clever.Operations: the console's authorize page and the metrics endpoint.
+	operationAuthorize = "oauth_authorize"
+	operationPromQL    = "promql_query"
+
+	authorizePath = "/v2/oauth/authorize"
+	promQLPrefix  = "/promql"
+	promQLQuery   = promQLPrefix + "/api/v1/query"
+
+	jsonType = "application/json"
+
+	// JSON keys shared by several answers.
+	keyName    = "name"
+	keyMessage = "message"
+	keyType    = "type"
+	keyValue   = "value"
+	// statusClientGone is nginx's convention for a request the client abandoned;
+	// it only labels the record, nothing is sent.
+	statusClientGone = 499
+)
+
+// Recorded is one request the fake received.
+type Recorded struct {
+	Method   string
+	Path     string
+	RawQuery string
+	// Operation is the clever.Operations name, "oauth_authorize" for the console
+	// authorize step, "promql_query" for a metrics query, empty for no route.
+	Operation string
+	// User is the id of the user the request authenticated as, empty when none.
+	User string
+	// Status is the answer's status; zero while the request is still running.
+	Status int
+	// SignatureOK is true when the request carried a valid OAuth signature from a
+	// known consumer and token, with a fresh nonce and timestamp. It is false for
+	// the authorize and metrics routes, which are not OAuth-signed.
+	SignatureOK bool
+	// Body is the request body, capped. The Authorization header is never kept.
+	Body []byte
+}
+
+// Server is the fake Clever Cloud API.
+type Server struct {
+	t   testing.TB
+	cfg config
+	ts  *httptest.Server
+
+	// done is closed at cleanup so long-lived handlers return before the test
+	// server waits for them.
+	done chan struct{}
+
+	// openStreams counts log handlers still running.
+	openStreams atomic.Int64
+
+	mu            sync.Mutex
+	users         map[string]*user
+	userOrder     []string
+	orgs          map[string]*orgState
+	tokens        map[string]*tokenState
+	nonces        map[string]struct{}
+	revoked       []string
+	metricsTokens map[string]metricsTokenState
+	requests      []Recorded
+	deploySeq     int
+}
+
+// New starts a fake server, closed when the test ends.
+func New(tb testing.TB, opts ...Option) *Server {
+	tb.Helper()
+
+	s := &Server{
+		t:             tb,
+		cfg:           newConfig(opts),
+		done:          make(chan struct{}),
+		users:         map[string]*user{},
+		orgs:          map[string]*orgState{},
+		tokens:        map[string]*tokenState{},
+		nonces:        map[string]struct{}{},
+		metricsTokens: map[string]metricsTokenState{},
+	}
+
+	s.ts = httptest.NewServer(s)
+
+	var once sync.Once
+
+	tb.Cleanup(func() {
+		once.Do(func() { close(s.done) })
+		s.ts.Close()
+	})
+
+	return s
+}
+
+// URL is the base URL of the fake, without a trailing slash.
+func (s *Server) URL() string { return s.ts.URL }
+
+// MetricsURL is the base URL of the PromQL-style endpoint; a query goes to
+// MetricsURL() + "/api/v1/query".
+func (s *Server) MetricsURL() string { return s.ts.URL + promQLPrefix }
+
+// Consumer is the OAuth consumer the fake accepts.
+func (*Server) Consumer() clever.Consumer {
+	return clever.Consumer{Key: consumerKey, Secret: consumerSecret}
+}
+
+// Requests returns a copy of every request received so far, oldest first.
+func (s *Server) Requests() []Recorded {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]Recorded, len(s.requests))
+	for i, r := range s.requests {
+		r.Body = bytes.Clone(r.Body)
+		out[i] = r
+	}
+
+	return out
+}
+
+// RevokedTokens returns a copy of the access tokens revoked through
+// DELETE /v2/self/tokens/{token}, in order.
+func (s *Server) RevokedTokens() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]string(nil), s.revoked...)
+}
+
+// OpenStreams is the number of log streams whose handler is still running; a
+// test uses it to see that a client disconnect released the handler.
+func (s *Server) OpenStreams() int { return int(s.openStreams.Load()) }
+
+// call is one request being served, after authentication.
+type call struct {
+	s      *Server
+	w      http.ResponseWriter
+	r      *http.Request
+	op     clever.Op
+	params map[string]string
+	userID string
+	auth   authResult
+}
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBody))
+	if err != nil {
+		http.Error(w, "unreadable body", http.StatusBadRequest)
+
+		return
+	}
+
+	idx := s.record(Recorded{
+		Method:   r.Method,
+		Path:     r.URL.Path,
+		RawQuery: r.URL.RawQuery,
+		Body:     bytes.Clone(body[:min(len(body), maxRecordedBody)]),
+	})
+
+	sw := &statusWriter{ResponseWriter: w, onStatus: func(code int) {
+		s.update(idx, func(rec *Recorded) { rec.Status = code })
+	}}
+
+	if !s.wait(r, s.cfg.delay[r.URL.Path]) {
+		s.update(idx, func(rec *Recorded) { rec.Status = statusClientGone })
+
+		return
+	}
+
+	s.route(sw, r, body, idx)
+}
+
+// route authenticates the request, applies the fault options and dispatches it.
+func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
+	// The authorize page and the metrics endpoint are not OAuth-signed.
+	switch {
+	case r.URL.Path == authorizePath && r.Method == http.MethodGet:
+		s.update(idx, func(rec *Recorded) { rec.Operation = operationAuthorize })
+
+		if !s.fault(w, r) {
+			s.handleAuthorize(w, r)
+		}
+
+		return
+	case r.URL.Path == promQLQuery && r.Method == http.MethodGet:
+		s.update(idx, func(rec *Recorded) { rec.Operation = operationPromQL })
+
+		if !s.fault(w, r) {
+			s.handlePromQL(w, r)
+		}
+
+		return
+	}
+
+	op, params, matched := matchOperation(r.Method, r.URL.EscapedPath())
+	name := operationUnmatched
+
+	if matched {
+		name = op.Name
+	}
+
+	auth := s.authenticate(r, body, name)
+
+	s.update(idx, func(rec *Recorded) {
+		rec.Operation, rec.SignatureOK, rec.User = name, auth.ok, auth.userID
+	})
+
+	if s.fault(w, r) {
+		return
+	}
+
+	switch {
+	case !auth.ok:
+		writeError(w, http.StatusUnauthorized, "invalid OAuth signature or token")
+	case !matched:
+		writeError(w, http.StatusNotFound, "no such route")
+	default:
+		s.dispatch(&call{s: s, w: w, r: r, op: op, params: params, userID: auth.userID, auth: auth})
+	}
+}
+
+// fault answers a request the options say to fail; it reports whether it did.
+func (s *Server) fault(w http.ResponseWriter, r *http.Request) bool {
+	code, ok := s.cfg.status[r.URL.Path]
+	if !ok {
+		return false
+	}
+
+	if secs, has := s.cfg.retryAfter[r.URL.Path]; has {
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+	}
+
+	writeError(w, code, "injected failure")
+
+	return true
+}
+
+// wait sleeps d, ending early when the client or the server goes away; it
+// reports whether the request should still be answered.
+func (s *Server) wait(r *http.Request, d time.Duration) bool {
+	if d <= 0 {
+		return true
+	}
+
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+
+	select {
+	case <-timer.C:
+		return true
+	case <-r.Context().Done():
+		return false
+	case <-s.done:
+		return false
+	}
+}
+
+func (s *Server) record(rec Recorded) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.requests = append(s.requests, rec)
+
+	return len(s.requests) - 1
+}
+
+func (s *Server) update(idx int, fn func(*Recorded)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	fn(&s.requests[idx])
+}
+
+// statusWriter reports the status of an answer and passes flushes through, which
+// the log streams need.
+type statusWriter struct {
+	http.ResponseWriter
+	onStatus func(int)
+	wrote    bool
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if !w.wrote {
+		w.wrote = true
+		w.onStatus(code)
+	}
+
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(p []byte) (int, error) {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+
+	return w.ResponseWriter.Write(p) //nolint:wrapcheck // a transparent wrapper must return the inner error unchanged.
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// writeJSON answers status with v as JSON.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		http.Error(w, "cannot encode the answer", http.StatusInternalServerError)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", jsonType)
+	w.WriteHeader(status)
+
+	// A failed write means the client is gone; there is no one to tell.
+	_, _ = w.Write(data)
+}
+
+// errorAnswer is Clever Cloud's error message shape: id, type, message.
+func errorAnswer(status int, message string) (int, any) {
+	return status, map[string]any{"id": status, keyType: "error", keyMessage: message}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	code, body := errorAnswer(status, message)
+	writeJSON(w, code, body)
+}
+
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err //nolint:wrapcheck // the caller reports it as an internal error.
+	}
+
+	return hex.EncodeToString(b), nil
+}
+
+// matchOperation finds the clever.Operations entry for a request, with the
+// decoded path parameters. clever's own matcher is unexported; this one follows
+// the same rule: equal segment count, equal literals, non-empty values.
+func matchOperation(method, escapedPath string) (clever.Op, map[string]string, bool) {
+	segs := strings.Split(strings.Trim(escapedPath, "/"), "/")
+
+	for _, op := range clever.Operations {
+		if op.Method != method {
+			continue
+		}
+
+		if params, ok := matchTemplate(op.PathTemplate, segs); ok {
+			return op, params, true
+		}
+	}
+
+	return clever.Op{}, nil, false
+}
+
+func matchTemplate(template string, segs []string) (map[string]string, bool) {
+	tsegs := strings.Split(strings.Trim(template, "/"), "/")
+	if len(tsegs) != len(segs) {
+		return nil, false
+	}
+
+	params := map[string]string{}
+
+	for i, ts := range tsegs {
+		if name, isParam := strings.CutPrefix(ts, "{"); isParam {
+			value, err := url.PathUnescape(segs[i])
+			if err != nil || value == "" {
+				return nil, false
+			}
+
+			params[strings.TrimSuffix(name, "}")] = value
+
+			continue
+		}
+
+		if ts != segs[i] {
+			return nil, false
+		}
+	}
+
+	return params, true
+}

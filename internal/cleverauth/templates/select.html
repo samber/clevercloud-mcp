@@ -1,0 +1,77 @@
+{{define "title"}}Choose what to share{{end}}
+
+{{/*
+The selection page: what this connection may reach on Clever Cloud. No script:
+"Only these" is a radio button and plain checkboxes, and the server drops any id
+it did not offer. Names are the user's own account data, still untrusted text,
+escaped by html/template.
+*/}}
+{{define "main" -}}
+<section class="card wide" aria-labelledby="page-title">
+<h1 id="page-title">Choose what your assistant can reach <span class="soft">on Clever Cloud</span></h1>
+{{- with .Data.Error}}
+<p class="alert" role="alert">{{.}}</p>
+{{- end}}
+<form class="choices" method="post" action="{{.Data.Action}}">
+<input type="hidden" name="pending" value="{{.Data.Pending}}">
+<input type="hidden" name="session" value="{{.Data.Session}}">
+
+<fieldset class="field">
+<legend>Organisations</legend>
+<label class="option"><input type="radio" name="org_mode" value="all"{{if not .Data.OrgOnly}} checked{{end}}><span>All, including ones you join later</span></label>
+<label class="option"><input type="radio" name="org_mode" value="only"{{if .Data.OrgOnly}} checked{{end}}><span>Only these</span></label>
+<ul class="picks">
+{{- range .Data.Orgs}}
+<li><label class="option"><input type="checkbox" name="org" value="{{.ID}}"{{if .Checked}} checked{{end}}><span class="name">{{.Label}}</span></label></li>
+{{- end}}
+</ul>
+{{- if .Data.OrgsCapped}}
+<p class="hint">Only the first {{.Data.MaxOrgs}} organisations are listed. Choose All to include the others.</p>
+{{- end}}
+</fieldset>
+
+<fieldset class="field">
+<legend>Applications and add-ons</legend>
+<label class="option"><input type="radio" name="resource_mode" value="all"{{if not .Data.ResourceOnly}} checked{{end}}><span>All, including ones you create later</span></label>
+<label class="option"><input type="radio" name="resource_mode" value="only"{{if .Data.ResourceOnly}} checked{{end}}><span>Only these</span></label>
+{{- range .Data.Orgs}}
+{{- if or .Apps .Addons .TooMany .Unlisted}}
+<div class="group">
+<p class="group-title name">{{.Label}}</p>
+{{- if .TooMany}}
+<p class="hint">Too many applications and add-ons to list. Choose All to include them.</p>
+{{- else if .Unlisted}}
+<p class="hint">Applications and add-ons could not be listed. Choose All to include them.</p>
+{{- else}}
+<ul class="picks">
+{{- range .Apps}}
+<li><label class="option"><input type="checkbox" name="app" value="{{.ID}}"{{if .Checked}} checked{{end}}><span><span class="name">{{.Name}}</span> <span class="muted">application</span></span></label></li>
+{{- end}}
+{{- range .Addons}}
+<li><label class="option"><input type="checkbox" name="addon" value="{{.ID}}"{{if .Checked}} checked{{end}}><span><span class="name">{{.Name}}</span> <span class="muted">add-on</span></span></label></li>
+{{- end}}
+</ul>
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+</fieldset>
+
+<fieldset class="field">
+<legend>Access</legend>
+<label class="option"><input type="radio" name="access" value="read"{{if not .Data.Write}} checked{{end}}><span><strong>Read-only.</strong> It can read applications, add-ons, deployments, logs and environment variable names; values that look secret are masked (best effort). It changes nothing.</span></label>
+<label class="option"><input type="radio" name="access" value="write"{{if .Data.Write}} checked{{end}}><span><strong>Read-write.</strong> Everything above, and it can also redeploy applications.</span></label>
+</fieldset>
+
+<fieldset class="field">
+<legend>Metrics</legend>
+<label class="option"><input type="checkbox" name="metrics" value="on"{{if .Data.Metrics}} checked{{end}}><span>Allow reading the metrics of what you selected.</span></label>
+</fieldset>
+
+<p class="note">You can only change this selection by connecting again.</p>
+<div class="actions">
+<button class="button" type="submit">Allow</button>
+</div>
+</form>
+</section>
+{{- end}}

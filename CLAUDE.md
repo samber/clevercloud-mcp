@@ -1,0 +1,196 @@
+# clevercloud-mcp
+
+## Purpose
+
+- Remote, multi-tenant MCP server giving Claude, ChatGPT or any MCP client access to a user's Clever Cloud account: organisations, applications, add-ons, deployments, env names, logs, metrics, redeploy.
+- Unofficial, not affiliated with Clever Cloud. Never use Clever Cloud logos.
+- OAuth 2.1 authorization server toward MCP clients (`internal/mcpauth`, ory/fosite); OAuth 1.0a consumer toward Clever Cloud (`internal/cleverauth`).
+- Per connection, the user picks organisations, applications and add-ons, read-only or read-write, metrics on or off (selection page). Server enforces it on every call.
+- One Go binary, one SQLite file, exactly one instance. Clever Cloud data (env values, logs, metrics) never touches disk.
+- Module `github.com/samber/clevercloud-mcp`, binary `clevercloud-mcp`, `go 1.26` in `go.mod`, `CGO_ENABLED=0`.
+
+## Package map
+
+- `cmd/clevercloud-mcp`: subcommands `serve`, `genkey`, `rekey`, `disconnect <clever-user-id>`, `version`, listed once in `allCommands`. Wiring in `serve.go` (`authConfig`, `newApp`, `cleverClients` in `clients.go`).
+  - Routes: callback `/oauth/clever/callback` (`cleverCallbackPath`), selection form `POST /oauth/clever/select` (`selectPath`), scope `clever`, refresh tokens 180 days.
+  - `TestConformanceWiring` runs the shared `mcpauth` suite against the real wiring with the suite's own fake upstream (no form for the selection page).
+  - `TestEndToEnd_*` (`e2e_test.go`) cover sign-in, selection, tool call, per-client selections, binding cookie, no credential in logs or metrics.
+  - `version.go` `main.version`, stamped by `make build` (`git describe`); empty falls back to build info (module version, 12-char VCS revision with `-dirty`, then `dev`). `userAgent()` sends `clevercloud-mcp/<version>` to Clever Cloud.
+  - Shutdown (`shutdown.go`) ends within `shutdownTimeout` (1 min). At the signal: jobs stop taking work, `subscriptions/listen` streams end (`Draining`), requests in flight keep running.
+  - Drain deadline = 1 min minus `shutdownReserve` (7 s: longest revoke bound + `shutdownReserveMargin` 2 s): request base context canceled, connections closed, handlers awaited (`inFlight`). Jobs end, store closes last. Canceled requests make `serve` exit non-zero.
+  - Every revoke a stop may run (`cleverauth.RevokeTimeout`, `jobs.RevokeTimeout`, `revokeHookTimeout`, 5 s) fits the reserve with the margin; `TestRevokeTimeoutsFitShutdownReserve` pins it.
+  - `OnClientRevoked` (`serve.go`): `/oauth/revoke` calls `revokeConnection` -> `accounts.RevokeClient` (detached, 5 s) and `tools.Server.ForgetUser`.
+  - Clever Cloud transport: `cleverTransport` sets `ResponseHeaderTimeout` (15 s).
+  - `signalContext` restores default signal handling at the first signal: a second one exits at once.
+  - `TestMain` (`sqlite_test.go`) turns off SQLite sync on test connections: a CI fsync can break the suite's 10 s request bound.
+- `internal/accounts`: ends a user's connection. `Disconnect` (CLI): delete rows, then revoke the Clever Cloud token. `RevokeClient` (one client; last one deletes the user), called by the revoke hook. `Disconnect` deletes under the token it read (`DeleteUserIfToken`), retries once.
+- `internal/brand`: site `tokens.css`, `favicon.svg`, Schibsted Grotesk font (OFL), embedded for authorization pages; `ProductName` "Clever Cloud MCP". Tests keep copies byte-identical to `site/`.
+- `internal/clever`: Clever Cloud API client and the wall.
+  - `Operations` (`operations.go`) = allowlist. Each `Op`: name, method, path, `Class`, `OrgParam`, `ResourceParam`/`ResourceKind`, flags `PreGrant`, `NotInSpec`, `Stream`, `ResourceArg`.
+  - `endpoints.txt` derived from `Operations` (`TestEndpointsFileMatchesOperations`). `NotInSpec` ops (`stats_token`) stay out of it.
+  - `Client.do` builds, signs (`oauth1.go`, HMAC-SHA1), walls, retries, sends every API request. Method+path outside the table: `KindNotAllowed`, no network call.
+  - Only other egress: `sendMetrics` (PromQL proxy, basic auth with the stats token, no OAuth signature). Caller checks the grant first.
+  - `wall.go`: checks every non-`PreGrant` call against its `grants.Grant` before building it. Org from route, resource from path or `ResourceArg`. No grant: `ErrNoGrant`.
+  - Add-on ids: wall resolves a provider real id to the public `addon_...` id via `get_addon`, cache 2 min per grant-bound client, which lives one tool call (`Client.For` per call): in practice one lookup per add-on call. Under a resource selection an unselected public `addon_...` id is refused before any lookup. Lookup failure refuses (`ErrAddonLookup`, fail closed).
+  - `UserClient` (`userclient.go`): grant-bound client from `Client.For(cred, grant)`. List results filtered by the grant.
+  - `LinkedAddonEnvForScrub`: reads every linked add-on's env, granted or not, for log scrubbing only. Never returned to a tool.
+  - Retries: 429 with `Retry-After` <= 10 s for GET and DELETE; 5xx for GET only, backoff + jitter. POST never retried. Redirects never followed. 30 s per attempt, 8 MiB body cap.
+  - 401 on a grant-bound call: `ErrUpstreamAuth` (tools answer "reconnect"). User kept.
+  - `api/` generated (never edit). `make generate`: `gen/filterspec` filters the spec, rewrites OpenAPI 3.1 to 3.0.3, runs `oapi-codegen`. Generated client sends through `apiDoer`, which refuses `PreGrant`, `NotInSpec`, `Stream` ops.
+  - `ReadSSE` (`sse.go`) reads log streams with hard caps (`maxLogEvents`, `maxLogBytes`); `StreamSSE` ends a stream at `streamTimeout` (20 s) with the events read and `more`. Log lines come back uncut (the tools scrub, then cut).
+  - Stats tokens: grant checked before the cache, keyed by user id, kept `statsTokenCacheTTL` (4 min) at most.
+  - `metrics.go`: stats token mint, PromQL templates, series filter. Every upstream shape there is a GUESS (see GUESS list).
+  - `clevertest/`: fake Clever Cloud (OAuth1 with signature check, summary, lists, env, logs SSE, redeploy, stats token, PromQL). Tests using it live in `package clever_test`.
+- `internal/cleverauth`: Clever Cloud sign-in behind `mcpauth` (`mcpauth.Upstream`) plus the selection page.
+  - `Start`: request token, secret sealed with the keyring before parking, `state=<pending id>` appended to `oauth_callback` (OAuth 1.0a has no `state`).
+  - `Finish`: verifier exchange, `/v2/self`, account read, user + sealed token swapped in one transaction (`SwapCleverToken`), the replaced token revoked. Page and step are built before the swap. Failure after the exchange revokes the new token (detached context, `RevokeTimeout`).
+  - Selection page (`templates/select.html`, no script): organisations all/only, apps and add-ons all/only, read-only/read-write, metrics checkbox (checked by default). Defaults: all, all, read-only.
+  - Personal space = org whose id equals the user id, listed first. Caps: 30 orgs, 60 resources per org, else only "All".
+  - `HandleSelection` re-reads ids from Clever Cloud (never trusts the form), saves the grant, then `Server.Resume` issues the code.
+  - Sealed `session` field: bound to the `mcpauth_csrf` cookie digest, 10 min deadline, 5 re-renders max. Route must sit under `/oauth/` (cookie path; `web.New` panics otherwise).
+  - `RequiredRights`: the 4 OAuth1 rights the consumer must hold. Documentation only; nothing checks them at start.
+  - Wiring: `ValidateCallbackURL` before `New` (`New` panics), then `UsePages(srv)`, `UseResumer(srv)`.
+- `internal/config`: flags plus unprefixed env (flag name uppercased, dashes to underscores), per-command required values, `Usage` text.
+- `internal/crypto`: rotatable AES-256-GCM keyring (`keyid:base64`), `HMACSecrets` for derived keys.
+- `internal/grants`: `Grant` (access, org mode, resource mode, metrics switch, listed ids), `Class`, `Kind`, `Ref`. `Allows(class, ref)` returns typed errors (`ErrReadOnly`, `ErrMetricsDisabled`, `ErrOrgNotGranted`, `ErrResourceNotGranted`, `ErrInvalidRequest`).
+  - Zero grant allows nothing. Listed ids matched without their org: wall takes org from the route, Clever Cloud 404s a mismatch.
+  - Org-level ref under a resource selection allows `ClassRead` only.
+- `internal/jobs`: per-minute flush of batched `last_seen_at`; hourly `mcpauth` expired-row cleanup; daily purge.
+  - Purge: users inactive 180 days (rows deleted first, then token revoked, guarded against reconnects); `mcpauth` clients unused 180 days or never used after 24 h; then `DeleteOrphanGrants`.
+- `internal/limits`: per-user read/write token buckets (burst = per-minute count), global bucket, per-user write lock. In memory.
+- `internal/mask`: `EnvValue`, `AddonValue`, `Scrubber`. Guarantees and limits in `doc.go`.
+- `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, consent, upstream callback, token, revoke, bearer verifier. `Pending.ClientID()` and `mcpauth.ClientID(ctx)` give the client for grants; `Config.OnClientRevoked` tells the app which connection a served revoke ended. Reference: `internal/mcpauth/README.md`.
+- `internal/obs`: Prometheus metrics (namespace `clevercloud_mcp`), `Transport` records every upstream call. `TestMetricsDocTableMatchesRegistered` pins the table in `docs/self-hosting.md`.
+- `internal/store`: SQLite store, embedded migrations (`migrations/*.sql`). Tables `users` (id, `clever_id`), `clever_tokens` (sealed token + secret, AAD = user id), `grants`, `grant_items`.
+  - `AuthStore` opens the `mcpauth` store on the same database. `mcpauth` migrations (recorded as `mcpauth/NNN_*.sql`) run before the app's.
+  - `Open` refuses a database recording a migration this binary does not embed (`ErrUnknownMigration`). Never delete such a file.
+  - `GrantFor`, `SaveGrant` (replaces the (user, client) grant), `DeleteOrphanGrants`. No `ON DELETE CASCADE`: items deleted explicitly first.
+- `internal/tools`: MCP server and the 10 tools. Spec table in `registry.go`, groups in `catalog.go`, one file per area.
+  - Registry gate: `classVisible` hides write tools from read-only grants and `query_metrics` when metrics are off. Hidden and unknown tools get the same `msgNotAvailable`.
+  - No grant: `tools/list` and `tools/call` answer `msgReconnect`.
+  - `get_logs` builds a `Scrubber` from the resource's masked env (and linked add-ons) before reading; failure or overflow returns no line (404/403 keep their own message). Text filter applied locally on the shown (scrubbed, cleaned) text, never sent upstream. The scrub cache holds the built `Scrubber` 29 s; `Server.Run` sweeps it every second, so values stay at most the documented 30 s.
+  - Gate: user's rate token before the grant read (`tools/call`, `tools/list`); recovers panics; `boundWrites` sets a write deadline (`mcpWriteTimeout`) except on `subscriptions/listen`. Ids must match `idPattern` (`applications.go`).
+  - `instructions.go`: server instructions (routing, ids, secrets, redeploy, access). `TestInstructionsMentionKeyRules` caps size.
+  - `endListenWhenDraining` ends `subscriptions/listen` at shutdown; `callContext` cancels a tool call when its HTTP request ends (go-sdk does not).
+- `internal/web`: HTTP mux: MCP on every method (bearer challenge answers any), OAuth via the auth server, extra `Route`s only under `/oauth/`, `GET /` redirect to `--site-url`, `GET /.well-known/openai-apps-challenge` (only with `--openai-apps-challenge`), metrics basic auth. Renders no page.
+- `plugin/assets/icon.png`: shared icon, byte copy of `site/public/web-app-manifest-512x512.png`.
+- `plugin/openai/`: ChatGPT/Codex package (`.agent-plugin/plugin.json` with 5 positive and 3 negative review test cases, `.mcp.json`). `make plugin-openai` stages it with the icon, zips `dist/clevercloud-openai-plugin.zip`.
+  - Tests (`internal/tools/plugin_test.go`): `TestOpenAIPluginPackage`, `TestOpenAIPluginIconMatchesSiteIcon`, `TestOpenAIPluginHasNoReviewerSecrets`, `TestOpenAIPluginReviewTestCases`.
+- `plugin/claude/`: Claude directory bundle (`.claude-plugin/plugin.json`, `.mcp.json`, `README.md` of 40+ words), MCP server only. `make plugin-claude` zips it; `TestClaudePluginPackage` pins its rules. Submission: `docs/directory-submission.md`.
+- `site/`: Astro website (landing page, privacy policy, terms) for the hosted instance; own gates and rules in `site/CLAUDE.md`.
+
+## Gates
+
+Run all before every commit. `Makefile` has no `gofmt` or `vet` target; run those directly.
+
+```sh
+gofmt -l .                                              # must print nothing
+go vet ./...
+make lint                                               # golangci-lint run
+make test                                               # go test -race -v ./...
+go generate ./internal/clever/api && git diff --exit-code internal/clever   # generated client not stale
+```
+
+- Edit `internal/clever/operations.go` first, then `endpoints.txt` to match, then `make generate`. Commit `openapi.filtered.json` and `api/api.gen.go` together.
+- `make generate` reuses the spec cached in `$TMPDIR` (`clever-openapi.json`); `make spec-fetch` refreshes it from `https://api.clever-cloud.com/openapi.json`.
+- Run `make plugin-openai` and `make plugin-claude` whenever anything in `plugin/` changes, or a tool name, title or description changes.
+  - Bump `version` in `plugin/openai/.agent-plugin/plugin.json` and `plugin/claude/.claude-plugin/plugin.json` first: directories reject a changed package with an old version.
+- Change the tool count in one test only (`TestRegistryHas10Tools`, renamed with the count); keep README, plugin and site lists in sync.
+- Docs changes: `npx prettier --write <file>`; keep `go test ./internal/obs/...` green (metrics table parser).
+
+Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-mcp` stamped with `git describe`; `VERSION=` overrides), `coverage` (`cover.out`, `cover.html`), `watch-test`, `tools` (golangci-lint v2 among them), `lint-fix`, `audit`, `outdated`, `weight`.
+
+## CI and automation
+
+- `.github/workflows/test.yml`: push to `main` and PRs; matrix Go `go.mod` + `stable`; checks the generated Clever Cloud client offline (`go generate` + `git diff`), then `make build`, `make test`, `make coverage`, Codecov upload.
+- `.github/workflows/site.yml`: push to `main` and PRs touching `site/**`, the workflow or `internal/tools/*.go`; runs the site gates in `site/` (`npm ci`, `check`, `build`, `test`, `verify`), telemetry off.
+- `.github/workflows/spec-drift.yml`: weekly cron + manual; reruns `make generate` against Clever Cloud's live OpenAPI file, fails on diff. Never on PRs.
+- `.github/workflows/lint.yml`: push to `main`, PRs, weekly cron, manual; `golangci-lint-action` with `.golangci.yml` on Go `stable`, 120 s timeout (`make lint`: 60 s). Linter version not pinned.
+- `.github/workflows/security.yml`: push to `main`, PRs, weekly cron, manual; Bearer, CodeQL, two Trivy jobs. `govulncheck` job commented out.
+- `.github/workflows/release.yml`: manual dispatch with a `semver` input (owner only); runs `make test`, tags, creates a GitHub release. No binary, no Docker image.
+- `.github/workflows/dependabot-automerge.yaml`: auto-merge (squash) of Dependabot `github_actions` PRs only.
+- `.github/dependabot.yml`: monthly updates of GitHub Actions, Go modules and npm (`site/`). npm patch and TypeScript major updates ignored (`astro check` refuses TypeScript 7); `astro` and `@astrojs/*` move together.
+
+## Domain jargon
+
+- **Organisation**: owns applications and add-ons; id `orga_...`. British spelling everywhere (API, tools, docs).
+- **Personal space**: the user's own organisation, id equal to the user id (`user_...`). Listed first, flagged `personal`.
+- **Application**: code Clever Cloud builds and runs (`app_...`). **Add-on**: managed service such as PostgreSQL; public id `addon_...`, provider real id also accepted by the API.
+- **Deployment**: one build and start of an application, state `OK`, `WIP` or `FAIL`, with a commit.
+- **OAuth1 consumer**: the app registered in the Clever Cloud console; key `--clever-consumer-key`, secret `CLEVER_CONSUMER_SECRET`. Signs every API request (HMAC-SHA1).
+- **Required rights**: `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services` (`cleverauth.RequiredRights`). Never bills, members, SSH keys, password, `manage_organisations`.
+- **Stored token**: one OAuth1 access token + secret per user, shared by all that user's connections. New sign-in replaces it and revokes the old one.
+- **Grant**: one connection's selection, keyed (user, MCP client): access `read`/`write`, org mode `all`/`only`, resource mode `all`/`only`, `metrics_enabled`, listed ids. "All" covers resources created later.
+- **Selection page**: `cleverauth` page between Clever Cloud sign-in and the redirect to the client. Changing a selection = reconnecting.
+- **Wall**: the grant check inside `internal/clever` before any request. Source of truth. Registry gate in `internal/tools` only hides tools and words errors.
+- **Class**: what an operation needs: `read`, `write` (refused read-only), `secret` (env reads, allowed read-only, values masked), `metrics` (refused when metrics off).
+- **Masking**: env values replaced by `[masked]` (name fragments, credential value shapes, every add-on value). Best effort. Fragments and shapes: `internal/mask/mask.go`, `docs/security.md` "Secrets".
+- **Scrubber**: removes noted secret values (raw, query-, path-, JSON-escaped, trimmed, per line) from log lines. Overflow fails closed.
+- **Warp 10 / PromQL proxy**: Clever Cloud's metrics store, queried here only through a Prometheus-compatible proxy with templated queries. No free-form query.
+- **Stats token**: Warp 10 read token minted by `POST /v4/stats/organisations/{orgId}/tokens/read`. May see the whole org: server templates selectors and drops foreign series. Memory only.
+- **Codegen pipeline**: `operations.go` -> `endpoints.txt` -> `filterspec` -> `openapi.filtered.json` -> `oapi-codegen` -> `api/api.gen.go`. No overlay. Never edit generated code.
+- **OAuth jargon** (CIMD, DCR, `private_key_jwt`, PKCE, RFC 9207 `iss`, RFC 8707 `resource`, RFC 9728, refresh grace window): the standard, described in `internal/mcpauth/README.md`. DCR behind `--enable-dcr`.
+- **Upstream**: the app's sign-in behind `mcpauth` (`Start`, `Finish`); here `internal/cleverauth`.
+- **Network volume**: SQLite file may sit on a mounted network filesystem, so journal mode DELETE, not WAL. No replication or backup ships.
+
+## Conventions
+
+- Env vars unprefixed (`--db-path` -> `DB_PATH`). Secrets env only: `ENCRYPTION_KEYS`, `CLEVER_CONSUMER_SECRET`.
+- Never log tokens, token secrets, the consumer secret, stats tokens, codes, request URLs or Clever Cloud response bodies.
+  - Secret-holding types print `[redacted]` in `String`, `GoString`, `LogValue` (`config.Config`), tested with `%v`, `%+v`, `%#v`, slog. `config.Config` prints only the count of positional args.
+- Never log tool arguments or results above `debug`. Results of `ClassSecret` tools and `SensitiveOutput` tools (`get_logs`) are never logged, even at debug.
+- Log a failed Clever Cloud call with `clever.ErrorAttr(err)`: kind, status, cause only.
+- Branch on `*clever.Error` `Kind` and on `grants` errors with `errors.Is`, never on messages.
+- Every new allowlisted operation: add to `Operations` with class, org and resource params; wall test row; mutation check.
+- Treat every Clever Cloud string (names, domains, commits, env values, log lines, metric labels) as untrusted: pass it through `clean` (`internal/tools/output.go`).
+- Masking is best effort. Guaranteed: name-fragment and value-shape rules (URL, DSN, `password=`, PEM, JWT), every add-on value, scrub of noted values. Not guaranteed: secrets under other names or shapes, re-encoded, short (< 4 bytes).
+- Never extend `mask.secretNameFragments` without the owner's decision.
+- No `dry_run` parameter anywhere. Destructive tools: `destructiveHint: true`, lower cap (`maxRedeployItems` 10), description asks the assistant to confirm first.
+- Redeploy uses the application's current commit only: never expose `commit`.
+- No magic numbers or strings inline: named constants, each with a one-line "why" comment.
+- Never ignore errors. Structured `slog` logging.
+- User deletion runs `deleteChildRows` (`internal/store/users.go`): the `deleteUserChildren` list, then `mcpauth` `DeleteUserRows`, in one transaction. Add every new per-user table to the list.
+- Never hold a store transaction across a call into `mcpauth`: both share the single SQLite connection, so it deadlocks. `DeleteUserRows` takes the caller's transaction by design.
+- Every tool needs a `title` and explicit `readOnlyHint`, `destructiveHint`, `openWorldHint` (`TestToolAnnotations`).
+- Flags stay in sync with the configuration table in `docs/self-hosting.md`.
+- Metrics and label values stay in sync with the metrics table in `docs/self-hosting.md` (`TestMetricsDocTableMatchesRegistered`).
+- Conventional Commits.
+
+## MCP tool design: batching
+
+- Design tools around agent tasks, not API endpoints. Never mirror endpoints 1:1.
+- Mutating tools take an array: `items` with `minItems: 1`. Single-item use is N=1. Never ship a unit tool next to its plural twin.
+- Batch on the server. Never rely on the agent's parallel tool calls for throughput.
+- Return one result per item: `index`, `status`, then `id` or an actionable error, plus a one-line summary ("3 redeployed, 1 failed: item 2"). Never claim atomicity unless tested.
+- Reads: keep search single-query. Support `response_format` (`concise` | `detailed`), default `concise`.
+- Errors must be specific and actionable, with a correctly formatted example input.
+- Never expose a generic `batch_operations` tool that mixes heterogeneous operation types.
+
+### Latency and rate limits
+
+- Keep a batch's worst case under the MCP client's request timeout. If it cannot fit, return partial results plus the remaining items.
+- Keep mutations serialized per user (write lock). Charge every upstream call a batch fans out to before it starts.
+- Size `maxItems` from the rate limits, not only from upstream batch limits: one call must not exhaust the per-minute quota.
+- On 429, honor `Retry-After` only when it fits the client timeout (`maxRetryAfterWait`); else fail fast with `retry after N s`.
+
+## GUESS / verify at smoke test
+
+Built against the fake only. Check each on a real account (Task 16) and fix code + fake together:
+
+- Stats token mint body and answer shape (`mintRequest`, `mintAnswer`, TTL), and whether naming one resource scopes it.
+- PromQL proxy URL (`<api>/promql`), basic-auth user, answer shape, metric names in `metricQueries`, add-on public id as `app_id` label.
+- Log event fields (`date`, `message`, `instanceId`...), `END_OF_STREAM` vs `LIMIT_REACHED`, `since`/`until` bounds, `more` when exactly `limit` lines.
+- `resource_logs` `resourceId`: public add-on id or provider real id.
+- Personal space routes: does `/v2/organisations/{user_id}/applications` answer?
+- Consumer rights: the 4 rights suffice for every tool; console offers them as named.
+- Callback: Clever Cloud keeps the `state` query of `oauth_callback`, and the request-token answer carries `oauth_callback_confirmed=true`.
+- Mismatched organisation and application: each route answers 404 (v2 application, env, v4 logs, stats mint). If any route answers for a foreign pair, bind applications to their organisation by lookup in the wall.
+- Log stream: the real event name, and whether heartbeats arrive between events (the stream deadline must not count them as lines).
+- Add-on env route: answer shape, and whether it takes the public or the real add-on id.
+
+## References
+
+- Design spec: `docs/superpowers/specs/2026-12-04-clevercloud-mcp-design.md`
+- Auth package reference: `internal/mcpauth/README.md`
+- Operator docs: `docs/self-hosting.md`, `docs/security.md`, `docs/directory-submission.md`
+- Roadmap: GitHub issues labelled `enhancement`

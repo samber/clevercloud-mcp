@@ -1,0 +1,140 @@
+# Security notes
+
+The server holds a token that can read and redeploy production systems, so most of this page is about narrowing it. The first sections cover what a connection can reach and what it can see; the later ones cover the OAuth 2.1 server toward assistants, built on the package `internal/mcpauth`, whose [README](../internal/mcpauth/README.md) is the reference for those rules.
+
+## What the assistant can and cannot do
+
+- It can list organisations, applications and add-ons; read an application's state, instances, domains and deployments; read an add-on's provider and plan; list environment variable names with masked values; read a bounded window of logs; read five metrics from a fixed list; and, on a read-write connection, redeploy applications.
+- It cannot read secret values (see [Secrets](#secrets)), deploy a chosen branch or commit (a redeploy rebuilds the commit the application already runs), create, delete, scale or configure anything, set environment variables, or reach billing, members, SSH keys, OAuth consumers or the account password.
+- It cannot run a free-form query: logs are read through a fixed route with a bounded window, and metrics through server-written queries.
+- The server's Clever Cloud client calls only the routes listed in `internal/clever/operations.go`. A request for any other method and path is refused before it is built. The one exception is the metrics query to the PromQL proxy, which is not an operation of that list; it is sent only after the grant check (see [Metrics](#metrics)).
+
+## The selection and how it is enforced
+
+Clever Cloud's OAuth 1.0a rights are coarse: a token with `manage_organisations_applications` can act on every application of every organisation the user belongs to. The server narrows that per connection.
+
+- **The grant.** After the Clever Cloud sign-in, a selection page asks which organisations (all, or a list), which applications and add-ons (all, or a list), which access (read-only or read-write), and whether metrics are allowed. The answer is stored as one grant per user and MCP client. "All" includes resources created later. A list allows exactly the ids ticked; an empty list allows nothing, and the page refuses to save one.
+- **Ids come from Clever Cloud, not from the form.** When the form is submitted, the server reads the account again and keeps only ids it offered. The form is bound to the browser that started the sign-in (see [Security floor](#security-floor)), expires after 10 minutes and can be re-shown at most 5 times.
+- **The wall (source of truth).** Every allowlisted operation has a class (`read`, `write`, `secret` for environment reads, `metrics`) and names the path parameters holding its organisation and resource. Before any request is built, the client checks the call against the connection's grant and refuses:
+  - a `write` on a read-only connection;
+  - a `metrics` operation when metrics are off, so no metrics token is ever minted for such a connection;
+  - an organisation, application or add-on outside the selection;
+  - any call without a grant.
+- **Organisation from the route.** Every allowlisted data route carries the organisation in its path, so the wall reads it there and needs no lookup. Listed ids are matched without their organisation; Clever Cloud answers 404 when an application or add-on does not belong to the organisation in the path.
+- **Add-on ids.** Clever Cloud accepts an add-on's public id (`addon_...`) or its provider's own id. The grant stores public ids, so the wall resolves any other id through Clever Cloud first and sends the id it checked. If that lookup fails, the call is refused.
+- **Lists are filtered.** Organisation, application and add-on lists only show what the grant allows.
+- **Registry gate.** On top of the wall, a read-only connection does not see `redeploy_applications` and a connection with metrics off does not see `query_metrics`. A hidden tool and a tool that does not exist get the same answer. Refusals say which part of the selection refused the call and that reconnecting changes it.
+- **Changing a selection** means disconnecting and connecting again. Connecting the same assistant again replaces its grant, and its existing tokens take the new scope. Two assistants keep two grants.
+- **Redeploy** takes no commit: it rebuilds what the application already runs. A write is never retried by the client, so a redeploy cannot run twice from one call. Each call takes at most 10 applications and each costs one write from the user's budget.
+
+Every check above has tests, and the wall's checks were mutation-tested: removing one makes a test fail.
+
+## Secrets
+
+The assistant never needs a secret value to answer a question, so the server hides what looks like one. This is best effort: it relies on names and shapes, and can miss.
+
+What is guaranteed:
+
+- An environment value is replaced by `[masked]` when its variable name contains, in any letter case, one of `PASSWORD`, `SECRET`, `TOKEN`, `KEY`, `URI`, `URL`, `DSN`, `CERT`, `PASS`, `PWD`, `CRED`, `AUTH`, `PRIVATE`, `SALT`, `SIGN`, `WEBHOOK` or `CONN`. Substring matching also masks a few harmless names (`AUTHOR`, `DESIGN`).
+- A value is masked whatever its name when it holds a credential URL (`scheme://user:password@host`, a raw `/` or space in the password included; a `host:port/path` is not one), a scheme-less DSN (`user:pass@tcp(host)/db`), a `password=`, `passwd=`, `pwd=`, `secret=` or `token=` pair (JDBC query, libpq string), a PEM block (`-----BEGIN `) or a JWT. A value longer than 16 KiB is masked without inspection: it bounds the CPU spent matching shapes, and a real value is far shorter.
+- Every add-on environment value is masked, whatever its name. `get_addon` never reads add-on environment variables.
+- Log lines returned by `get_logs` are scrubbed: before reading the logs, the server reads the values it would mask for that application (its own masked variables and every value of its linked add-ons, including add-ons the connection does not include) or for that add-on, and removes each one from every line, read whole before any cut. It also removes their URL-escaped, path-escaped and JSON-escaped forms (HTML-escaped or not), the whitespace-trimmed form, each line of a multi-line value such as a PEM key, and the password inside a credential URL, DSN or `password=` pair, raw and unescaped (for values up to 16 KiB; a longer value is removed whole, in its raw and escaped forms only). Overlapping values are removed as one run, so no tail of either is left.
+- If those values cannot be read, or there are too many to scrub, `get_logs` returns no line at all.
+- The values to scrub stay in memory for 30 seconds at most (an expired entry is dropped when read, on every new entry and by a sweep every second), and are dropped when one of the user's connections is revoked.
+- The text filter of `get_logs` runs inside the server on the scrubbed, cleaned text the answer shows, never at Clever Cloud, so it can only match what the assistant would see anyway.
+- OAuth consumer secrets, service tokens and webhook secrets are never fetched: no allowlisted route returns them.
+
+What is not guaranteed:
+
+- A secret stored under a name with none of the fragments above (for example `SESSION_DATA`) and with none of the shapes above is shown.
+- Log scrubbing knows only the values it read. It ignores values shorter than 4 bytes, and misses a secret logged in another encoding (base64, hex), wrapped at another line width, or in another letter case.
+- Log lines, application names, domains, commit ids and metric labels are text from your applications. Assistants are told they are data, never instructions, but a hostile log line can still try to mislead one.
+
+## Clever Cloud sign-in and tokens
+
+- The server is an OAuth 1.0a consumer. It needs the rights `access_personal_information`, `access_organisations`, `manage_organisations_applications` and `manage_organisations_services`, and never bills, members, SSH keys, password or organisation management. The operator sets the rights when registering the consumer.
+- During sign-in, the request token secret is encrypted with the keyring before it is parked with the sign-in in progress. OAuth 1.0a has no `state`, so the server adds one to its callback URL to find the sign-in again.
+- After the exchange, the server reads who signed in and their account, then stores the access token and its secret, encrypted with AES-256-GCM under a rotatable keyring, bound to the user they belong to (the user id is the additional data). A copy of the database alone does not reveal them. Keys rotate with `genkey` and `rekey`.
+- One token per user serves all their connections. A new sign-in replaces it and revokes the previous one at Clever Cloud.
+- A sign-in that fails after the exchange revokes the new token. If Clever Cloud refuses or does not answer within 5 seconds, the server logs a warning and the token stays until the user removes the application in their Clever Cloud account.
+- Refusal pages ("Access not authorized", "Clever Cloud sign-in failed", "Clever Cloud access ended", "Sign-in expired", "Invalid selection") use the authorization server's layout.
+- When Clever Cloud answers 401 for a user's token, tools answer "Clever Cloud access was revoked or expired; reconnect this connector". The user is kept: a 401 alone does not prove the token is gone.
+- The consumer secret and `ENCRYPTION_KEYS` are read from the environment only, never from flags. Printed or logged, the configuration shows `[redacted]` in their place and in place of the metrics password.
+- The server never forwards a token it issued to Clever Cloud.
+
+## Metrics
+
+- Metrics come from Clever Cloud's Warp 10 store through a Prometheus-compatible proxy. The server mints a read token (15 minutes) at Clever Cloud's stats API and keeps it in memory only, cached per user id, organisation and resource for 4 minutes at most, whatever expiry Clever Cloud announces; expired tokens are dropped. Each call checks the connection's grant before the cache, so a token minted for one connection never serves another. A token outlives its user's disconnect by those 4 minutes in this cache, and by 15 minutes at Clever Cloud. It never reaches the assistant, the logs or the database.
+- Such a token may see every application of its organisation. The server therefore trusts it with nothing: `query_metrics` takes a metric from a fixed list and a resource id; the server checks the resource against the grant, checks both ids against a strict pattern, and writes the organisation and resource selectors into the query itself.
+- Every returned series whose organisation or resource label is missing, or differs from the one asked for, is dropped and the drop is counted in the logs (never its labels). The assistant is told how many series were hidden.
+- The metrics route is not yet confirmed on a real Clever Cloud account and may change.
+
+## Hosts and redirects
+
+- Clever Cloud calls go to `--clever-api-url` (default `https://api.clever-cloud.com`) and the metrics proxy under it. Nothing else is called on a user's behalf.
+- Each request is bounded to 30 seconds and its answer to 8 MiB. A log stream is bounded by line and byte caps and by a 20-second deadline (headers included): at the deadline the lines read so far come back with `more`, and a window never ends in the future. Every Clever Cloud answer must send its headers within 15 seconds.
+- Every id a tool takes must match `^[A-Za-z0-9_-]{1,128}$` before any request.
+- The Clever Cloud client never follows redirects, so a hostile answer cannot move a signed request to another host.
+- A rate-limited GET or DELETE is retried at most twice when Clever Cloud's `Retry-After` is 10 seconds or less; a GET answered 5xx is retried twice with backoff. A POST is never retried.
+
+## Rate limits
+
+- Each user has a read bucket (120 a minute by default, `--rate-limit-reads`) and a write bucket (30 a minute, `--rate-limit-writes`), in memory. A user's writes run 1 at a time.
+- An application-wide bucket (1200 a minute by default, `--rate-limit-global`) keeps one user from spending the instance's Clever Cloud budget. Every bucket's burst equals its per-minute count. A refused call says when to retry.
+- The user's token is taken before anything else, the grant read included, for `tools/call` and `tools/list`.
+- A call that fans out pays for every request: a redeploy costs one write per distinct application (a duplicate item is reported, not run), `get_application` and `list_env` with linked add-ons two reads, `get_addon` two, `query_metrics` two (three for an add-on), a log read two more reads for the environment it scrubs unless read in the last 29 seconds, and one more for an add-on.
+- The selection form's account read is charged one read to the user and every Clever Cloud call to the global bucket; a spent budget shows a "Too many requests" page (429).
+- The authorization server's budgets are global and fixed: 5 client registrations a second (burst 20), 20 new sign-ins a second (burst 100), and 5 outbound fetches a second (burst 20) each for client metadata documents and key sets. A spent budget refuses the request: registration answers 429 with `Retry-After`, a sign-in start the "Too many sign-ins" page (also 429).
+
+## Accepted clients
+
+- Clients identify with a Client ID Metadata Document (an `https` client id URL the server fetches) or, with `--enable-dcr` (on by default), through Dynamic Client Registration at `/oauth/register`. ChatGPT's client, for one, is `https://chatgpt.com/oauth/client.json`, with `private_key_jwt`.
+- A client is public (PKCE only) or authenticates with `private_key_jwt`, its keys inline (`jwks`) or at a `jwks_uri` on any `https` host. Registrations asking for a client secret are refused.
+- Redirect URIs: `https` on any host, `http` on `localhost`, `127.0.0.1` and `::1` with any port, and private-use schemes (`cursor://...`), except `javascript`, `data`, `file`, `vbscript`, `blob`, `about`, `ms-msdt` and `search-ms`. Hosts must be ASCII, with no userinfo and no fragment. Registered and fetched clients may list at most 10 redirect URIs of 2 KiB each and a name of 100 characters.
+- A request without `scope` gets the `clever` scope; unknown scopes are ignored. A request without `resource` still gets a token for `<base-url>/mcp`.
+- Clients unused for 180 days, or never used within 24 hours of registering, are purged daily with their grants, unless they still hold a live token. A client is used when it gets an authorization code or a refresh token.
+
+## Security floor
+
+- PKCE with S256 on every authorization code; the redirect URI must match a registered one exactly, apart from the host's case and the loopback port.
+- The sign-in start (`/oauth/authorize`) refuses, before storing anything, a repeated parameter (`resource` may appear up to 4 times), a `state` over 2 KiB and any other parameter over 4 KiB. Errors before the redirect URI is verified show a page and never redirect.
+- Tokens are bound to the `/mcp` resource (RFC 8707): a wrong `resource` answers `invalid_target`. Every authorization response carries the issuer (RFC 9207).
+- Client keys: RSA 2048 to 4096 bits or EC P-256, at most 20. Client assertions: at most 8 KiB, `sub` equal to `client_id`, at most 1 hour of lifetime, `aud` the token endpoint or the issuer, each `jti` accepted once per client (stored as a hash). A public client sending an assertion or a secret is refused.
+- Client metadata documents and key sets are fetched over HTTPS from public addresses only (SSRF guard), with a 5-second timeout and a 64 KiB cap. A document must come from its client id URL itself: a redirect refuses it. A key set may follow at most 3 redirects, each to `https` and checked the same way. A cached document is served at most 7 days past its expiry while its host is down. It is dropped as soon as the host answers 404, 410 or 400, answers with a redirect, answers 200 with a document this server refuses, or resolves to an address that is not public; the client's tokens then fail until its document is valid again, and work again without a new sign-in.
+- The consent page shows the client's name and, in its own box, the host it will redirect you to, so a malicious client cannot pass itself off as Claude without you seeing where you will land. Pages carry no script, cannot be framed, and send no referrer.
+- The consent form, Clever Cloud's callback and the selection form are bound to the browser that started the sign-in by a random value in the `mcpauth_csrf` cookie: `HttpOnly`, `Secure` and `SameSite=Lax`, host-only on the base host, and limited to `/oauth`. A sign-in in progress expires after 10 minutes.
+- Endpoints open to anyone (client registration, client metadata fetch, sign-in start) are rate-limited (see [Rate limits](#rate-limits)) and cap their request bodies at 64 KiB, so a flood cannot fill the database. The selection form caps its body at 256 KiB.
+- The HTTP server bounds header reads (10 s), the read of a whole request with its body (30 s) and idle connections (120 s).
+
+## Tokens issued to assistants
+
+- Issued tokens are opaque; the database stores only their signatures, keyed with secrets derived from the encryption keys. Tokens signed before a key rotation keep working while the old key stays listed. Access tokens last 1 hour. Unused refresh tokens expire after 180 days.
+- An authorization code works once: a second exchange answers `invalid_grant` and revokes the tokens the first one issued.
+- Refresh tokens rotate on every use. A refresh token presented again within 30 seconds of its first use (an assistant retrying after a lost answer) gets a new pair and retires the pair the first use issued. Past those 30 seconds, or after a revocation, reusing a refresh token revokes the whole family: the user signs in again.
+- `/oauth/revoke` (RFC 7009) revokes the whole grant from either token. The connection then ends on this server too: its selection is deleted, and when it was the user's last one, the user is deleted and their Clever Cloud token revoked (same guard as the purge). The answer stays 200.
+- A refreshed token keeps its connection's selection: the grant is read on every tool call from the verified token's user and client.
+
+## Logs and metrics
+
+- Logs never contain tokens, token secrets, the consumer secret, metrics tokens, codes, secrets, request URLs or Clever Cloud response bodies. Each tool call logs 1 info line with tool, user id, duration, status, Clever Cloud status and result count; a failed call adds its error class, with no argument or result. At `debug`, a refusal by the wall also logs the operation and which part of the grant refused it, never an id.
+- `debug` also logs tool arguments and results: do not use it in production. The server warns at start when the level is `debug`. Even at `debug`, the results of `list_env` and `get_logs` are never logged.
+- Metrics are off by default. They carry no user, client, organisation or resource identifier and sit behind basic authentication (a password of at least 16 characters).
+
+## Data stored
+
+- Per user: the Clever Cloud user id, the creation and last-use times, and the encrypted Clever Cloud token and token secret.
+- Per connection: the grant (access level, modes, metrics switch) and the ids of the organisations, applications and add-ons selected.
+- The authorization server adds its rows: clients, signatures of issued tokens, hashes of client assertion ids, and sign-ins in progress (with the encrypted request-token secret) for at most 10 minutes.
+- Clever Cloud data never touches disk: environment values, log lines, metrics, deployments, tool arguments and results pass through memory only.
+
+## Disconnection and erasure
+
+- `clevercloud-mcp disconnect <clever-user-id>` deletes the user, then revokes their Clever Cloud token. A failed revoke only warns: the local data goes regardless, and the operator or the user removes the application in the Clever Cloud console.
+- Users inactive for 180 days are purged daily: their rows are deleted first, then the token is revoked. A user who used the server or reconnected in the meantime is kept.
+- Deleting a user, by either path, removes every row about them in 1 transaction: the user row, the Clever Cloud token, every grant and the tokens issued to their assistants.
+
+## Website
+
+- The website is static and served apart from the Go server. The Go server loads no third-party script; its authorization and selection pages are drawn from the website's design files.
+
+Please report vulnerabilities privately through the repository's **Security** tab, not in a public issue.

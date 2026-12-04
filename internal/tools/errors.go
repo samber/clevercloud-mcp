@@ -1,0 +1,265 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/grants"
+)
+
+// Tool error messages returned to the assistant. They never carry tool
+// arguments, ids, URLs or Clever Cloud response bodies: tool errors are logged
+// and shown to the user.
+const (
+	// msgReconnect answers a call whose connection has no usable grant or whose
+	// Clever Cloud access token was refused. Only reconnecting fixes both.
+	msgReconnect = "Clever Cloud access was revoked or expired; reconnect this connector"
+	// msgNotAvailable answers a call to a tool this connection does not list,
+	// and to a tool that does not exist: the answer must not tell them apart.
+	msgNotAvailable = "this tool is not available for this connection; its access level or settings do not include it, and they can only be changed by reconnecting the connector"
+
+	// The not-granted messages name the part of the selection that refused the
+	// call, in words, and say how to change it.
+	msgNotGrantedOrg      = "this organisation is not part of what this connection may access; the selection can only be changed by reconnecting the connector"
+	msgNotGrantedResource = "this application or add-on is not part of what this connection may access; the selection can only be changed by reconnecting the connector"
+	msgNotGrantedReadOnly = "this connection has read-only access, so this change is not allowed; the access level can only be changed by reconnecting the connector"
+	msgNotGrantedMetrics  = "metrics are turned off for this connection; this can only be changed by reconnecting the connector"
+
+	// msgNotFound also covers an id that exists in another organisation: Clever
+	// Cloud answers 404 for both.
+	msgNotFound = "not found: check that the ids come from list_organisations and the list tools, and that the application or add-on belongs to that organisation"
+	// msgForbidden is a 403: the Clever Cloud account lacks a right here, which
+	// reconnecting does not change.
+	msgForbidden = "Clever Cloud refused this request: the connected account lacks the right to see this"
+	// msgUpstream is a 5xx or an unexpected answer; the body is never shown.
+	msgUpstream = "Clever Cloud returned an error; retry later"
+	// msgUnreachable covers timeouts, refused connections and DNS failures.
+	msgUnreachable = "Clever Cloud is unreachable, retry later"
+	// msgMaybeApplied ends msgUnreachable for a write: the change may have been
+	// applied before the connection broke.
+	msgMaybeApplied = "; the change may already have been applied, so check before repeating it"
+	// msgCanceled answers a call the client canceled; it rarely reaches the
+	// client, which stopped waiting.
+	msgCanceled = "canceled"
+	// msgInternal replaces any error whose text was not built to be shown; the
+	// middleware logs the real cause.
+	msgInternal = "internal error"
+	msgNoUser   = "internal error: no authenticated user"
+	// msgBadInput answers an argument this server refuses; it shows a correct
+	// call with placeholder ids.
+	msgBadInput = `invalid input: use ids from list_organisations and the list tools, a limit between 1 and 100, and response_format "concise" or "detailed"; example: {"organisation_id":"orga_...","application_id":"app_...","limit":10,"response_format":"concise"}`
+	// msgInvalidInput is logged for a call the input schema refused; the client
+	// got go-sdk's own validation message.
+	msgInvalidInput = "invalid input"
+	// msgRateLimitedNoDelay answers a rate limit with no usable Retry-After.
+	msgRateLimitedNoDelay = "rate limited, retry later"
+	// Prefix and suffix around the wait, in whole seconds.
+	msgRateLimitedPrefix = "rate limited, retry after "
+	msgRateLimitedSuffix = " s"
+)
+
+// Tool call statuses, in logs and in the tool_calls metric.
+const (
+	statusOK          = "ok"
+	statusError       = "error"
+	statusRateLimited = "rate_limited"
+	statusCanceled    = "canceled"
+	// statusInvalidInput marks a call the input schema refused before any
+	// handler ran.
+	statusInvalidInput = "invalid_input"
+	// statusRefused marks a call the registry gate or the grant refused.
+	statusRefused = "refused"
+)
+
+// keyErrorClass is the log key of a failed call's error class: one of the
+// errorClass* labels, never the raw error text, which may quote data.
+const keyErrorClass = "error_class"
+
+// Error classes of failed calls, in logs only.
+const (
+	errorClassPanic     = "panic"
+	errorClassInternal  = "internal"
+	errorClassNoUser    = "no_user"
+	errorClassNoGrant   = "no_grant"
+	errorClassGrantRead = "grant_read"
+	errorClassRejected  = "clever_rejected"
+	errorClassKind      = "clever_unexpected_kind"
+	// errorClassScrubOverflow marks a log read refused because the values to hide
+	// outnumbered what the scrubber holds.
+	errorClassScrubOverflow = "scrub_overflow"
+	// Unreachable classes, from the network cause.
+	errorClassTimeout     = "timeout"
+	errorClassDNS         = "dns"
+	errorClassRefused     = "connection_refused"
+	errorClassNetwork     = "network"
+	errorClassUnreachable = "unreachable"
+)
+
+// Rate-limit kinds of the rate_limited metric: the per-user read and write
+// buckets, the application-wide bucket, and Clever Cloud's own 429.
+const (
+	rateKindRead     = "read"
+	rateKindWrite    = "write"
+	rateKindGlobal   = "global"
+	rateKindUpstream = "upstream"
+)
+
+// toolError is an error whose message is final and safe for the assistant.
+type toolError struct {
+	msg string
+	// class labels a failure worth logging above info (errorClass*); empty
+	// for expected outcomes such as not found or a refusal.
+	class string
+	// errType is the Go type of the underlying error or panic value.
+	errType string
+	// stack is a panic's stack trace.
+	stack string
+	// rateKind is set when a rate limit refused the call.
+	rateKind string
+	// unreachable marks a call that got no answer from Clever Cloud.
+	unreachable bool
+	// canceled marks a call whose context the client canceled.
+	canceled bool
+	// invalidInput marks a call the input schema refused.
+	invalidInput bool
+	// refused marks a call the registry gate or the grant refused.
+	refused bool
+	// upstreamStatus is the HTTP status of a failed Clever Cloud call, for the log.
+	upstreamStatus int
+}
+
+func (e *toolError) Error() string { return e.msg }
+
+func newToolError(msg string) error { return &toolError{msg: msg} }
+
+// refusal is a toolError for a call the grant or the gate refused.
+func refusal(msg string) error { return &toolError{msg: msg, refused: true} }
+
+// internalError hides err behind msgInternal, keeping only its type for the
+// log: its text may quote data.
+func internalError(err error) error {
+	return &toolError{msg: msgInternal, class: errorClassInternal, errType: fmt.Sprintf("%T", err)}
+}
+
+// badInput is msgBadInput, for an argument this server refuses.
+func badInput() error { return newToolError(msgBadInput) }
+
+// publicError is err as the assistant sees it: a toolError without its log
+// details, or err itself.
+func publicError(err error) error {
+	if te, ok := errors.AsType[*toolError](err); ok {
+		return newToolError(te.msg)
+	}
+
+	return err
+}
+
+// rateLimitedMessage tells the assistant how long to wait, in whole seconds
+// rounded up so it never retries too early.
+func rateLimitedMessage(retry time.Duration) string {
+	if retry <= 0 {
+		return msgRateLimitedNoDelay
+	}
+
+	secs := int64(math.Ceil(retry.Seconds()))
+
+	return msgRateLimitedPrefix + strconv.FormatInt(secs, 10) + msgRateLimitedSuffix
+}
+
+// mapError turns any error of a tool call into the message the assistant sees.
+// Clever Cloud failures are mapped by Kind only, never by their message. Errors
+// whose text was not built for the assistant become msgInternal. writes is true
+// for a tool that changes something: only then does an unreachable Clever Cloud
+// warn that the change may have been applied.
+func mapError(err error, writes bool) error {
+	if te, ok := errors.AsType[*toolError](err); ok {
+		return te
+	}
+
+	if ce, ok := errors.AsType[*clever.Error](err); ok {
+		return fromCleverError(ce, writes)
+	}
+
+	switch {
+	case errors.Is(err, clever.ErrUpstreamAuth):
+		return newToolError(msgReconnect)
+	case errors.Is(err, grants.ErrReadOnly):
+		return refusal(msgNotGrantedReadOnly)
+	case errors.Is(err, grants.ErrMetricsDisabled):
+		return refusal(msgNotGrantedMetrics)
+	case errors.Is(err, grants.ErrOrgNotGranted):
+		return refusal(msgNotGrantedOrg)
+	case errors.Is(err, grants.ErrResourceNotGranted):
+		return refusal(msgNotGrantedResource)
+	case errors.Is(err, grants.ErrInvalidRequest):
+		// A request the client refuses to build (an id with odd characters, a
+		// kind or size it does not serve).
+		return badInput()
+	case errors.Is(err, context.Canceled):
+		return &toolError{msg: msgCanceled, canceled: true}
+	case errors.Is(err, context.DeadlineExceeded):
+		return &toolError{msg: unreachableMessage(writes), class: errorClassTimeout, unreachable: true}
+	}
+
+	return internalError(err)
+}
+
+func unreachableMessage(writes bool) string {
+	if writes {
+		return msgUnreachable + msgMaybeApplied
+	}
+
+	return msgUnreachable
+}
+
+// fromCleverError maps a Clever Cloud failure by its Kind.
+func fromCleverError(e *clever.Error, writes bool) error {
+	switch e.Kind {
+	case clever.KindRateLimited:
+		return &toolError{msg: rateLimitedMessage(e.RetryAfter), rateKind: rateKindUpstream, upstreamStatus: e.Status}
+	case clever.KindNotFound:
+		return &toolError{msg: msgNotFound, upstreamStatus: e.Status}
+	case clever.KindUnauthorized:
+		return &toolError{msg: msgReconnect, upstreamStatus: e.Status}
+	case clever.KindForbidden:
+		return &toolError{msg: msgForbidden, upstreamStatus: e.Status}
+	case clever.KindUpstream, clever.KindMalformed:
+		return &toolError{msg: msgUpstream, class: errorClassRejected, upstreamStatus: e.Status}
+	case clever.KindUnreachable:
+		return &toolError{msg: unreachableMessage(writes), class: networkClass(e.Unwrap()), unreachable: true}
+	case clever.KindNotAllowed:
+		// An id with characters the client refuses to put in a path.
+		return &toolError{msg: msgBadInput}
+	}
+
+	return &toolError{msg: msgInternal, class: errorClassKind, upstreamStatus: e.Status}
+}
+
+// networkClass labels the network cause of an unreachable Clever Cloud without
+// its text, which names hosts and addresses.
+func networkClass(cause error) string {
+	var (
+		netErr net.Error
+		dnsErr *net.DNSError
+	)
+
+	switch {
+	case cause == nil:
+		return errorClassUnreachable
+	case errors.As(cause, &dnsErr):
+		return errorClassDNS
+	case errors.Is(cause, context.DeadlineExceeded), errors.As(cause, &netErr) && netErr.Timeout():
+		return errorClassTimeout
+	case errors.Is(cause, syscall.ECONNREFUSED):
+		return errorClassRefused
+	}
+
+	return errorClassNetwork
+}

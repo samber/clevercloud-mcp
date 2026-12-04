@@ -1,0 +1,206 @@
+package tools
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/grants"
+	"github.com/samber/clevercloud-mcp/internal/limits"
+)
+
+func TestRegistryHas10Tools(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		toolGetAddon, toolGetApplication, toolGetLogs, toolListAddons, toolListApplications,
+		toolListDeployments, toolListEnv, toolListOrganisations, toolQueryMetrics, toolRedeploy,
+	}
+
+	srv := NewServer(offlineDeps())
+
+	var got []string
+
+	for _, spec := range srv.Specs() {
+		got = append(got, spec.Name)
+
+		// Only the redeploy changes anything.
+		wantAccess := Read
+		if spec.Name == toolRedeploy {
+			wantAccess = Destroy
+		}
+
+		if spec.Access != wantAccess {
+			t.Errorf("%s has access %v, want %v", spec.Name, spec.Access, wantAccess)
+		}
+
+		if spec.Title == "" || len(spec.Description) < minDescriptionLen {
+			t.Errorf("%s: title %q, description %q", spec.Name, spec.Title, spec.Description)
+		}
+	}
+
+	slices.Sort(got)
+
+	if !slices.Equal(got, want) {
+		t.Fatalf("tools = %v, want %v", got, want)
+	}
+}
+
+// minDescriptionLen keeps one-word descriptions out: each says when to use the
+// tool and what to call before it.
+const minDescriptionLen = 80
+
+func TestToolDescriptionsNameWhereIdsComeFrom(t *testing.T) {
+	t.Parallel()
+
+	srv := NewServer(offlineDeps())
+
+	for _, spec := range srv.Specs() {
+		if spec.Name == toolListOrganisations {
+			continue
+		}
+
+		if !strings.Contains(spec.Description, toolListOrganisations) {
+			t.Errorf("%s does not tell where the organisation id comes from: %q", spec.Name, spec.Description)
+		}
+	}
+}
+
+func TestToolAnnotations(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withGrant(writeAll()), withTools(testWriteTool(nil), testMetricsTool()))
+
+	res, err := h.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(res.Tools) != 10+2 {
+		t.Fatalf("%d tools listed, want 12", len(res.Tools))
+	}
+
+	for _, tool := range res.Tools {
+		a := tool.Annotations
+		if a == nil || tool.Title == "" || a.Title != tool.Title {
+			t.Errorf("%s: annotations %+v, title %q", tool.Name, a, tool.Title)
+
+			continue
+		}
+
+		// The wire omits a false hint, so explicitness is checked on the
+		// pointer hints; a present, false destructiveHint decodes to a pointer.
+		if a.DestructiveHint == nil || a.OpenWorldHint == nil {
+			t.Errorf("%s: destructiveHint %v / openWorldHint %v not explicit", tool.Name, a.DestructiveHint, a.OpenWorldHint)
+
+			continue
+		}
+
+		writes := tool.Name == toolTestWrite || tool.Name == toolRedeploy
+
+		if a.ReadOnlyHint == writes {
+			t.Errorf("%s: readOnlyHint = %v, but the tool writes = %v", tool.Name, a.ReadOnlyHint, writes)
+		}
+
+		// Only the redeploy is destructive: it restarts a running application.
+		if *a.DestructiveHint != (tool.Name == toolRedeploy) || !*a.OpenWorldHint {
+			t.Errorf("%s: destructiveHint %v, openWorldHint %v", tool.Name, *a.DestructiveHint, *a.OpenWorldHint)
+		}
+	}
+}
+
+func TestAnnotationsFollowAccess(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		access          Access
+		readOnly, destr bool
+	}{
+		{Read, true, false},
+		{Write, false, false},
+		{Destroy, false, true},
+	}
+
+	for _, c := range cases {
+		a := c.access.annotations("T")
+		if a.ReadOnlyHint != c.readOnly || a.DestructiveHint == nil || *a.DestructiveHint != c.destr || a.OpenWorldHint == nil || !*a.OpenWorldHint {
+			t.Errorf("access %v: %+v", c.access, a)
+		}
+	}
+}
+
+func TestRegisterRejectsInvalidSpecs(t *testing.T) {
+	t.Parallel()
+
+	noop := func(context.Context, *clever.UserClient, noArgs) (testOut, error) { return testOut{}, nil }
+
+	for name, spec := range map[string]Spec{
+		"no name":         {Title: "T", Description: "d", Access: Read, Class: grants.ClassRead},
+		"no title":        {Name: "x", Description: "d", Access: Read, Class: grants.ClassRead},
+		"no class":        {Name: "x", Title: "T", Description: "d", Access: Read},
+		"write read-only": {Name: "x", Title: "T", Description: "d", Access: Write, Class: grants.ClassRead},
+		"read as write":   {Name: "x", Title: "T", Description: "d", Access: Read, Class: grants.ClassWrite},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: register did not panic", name)
+				}
+			}()
+
+			s := newServer(offlineDeps(), nil)
+			register(s, spec, noop)
+		}()
+	}
+}
+
+func TestInstructionsMentionKeyRules(t *testing.T) {
+	t.Parallel()
+
+	if n := len(serverInstructions); n > maxInstructionsLen {
+		t.Fatalf("instructions are %d characters, cap %d", n, maxInstructionsLen)
+	}
+
+	for _, rule := range []string{
+		"organisation", "application", "add-on", "deployment",
+		toolGetApplication, toolListDeployments, toolListEnv, toolListAddons, toolListOrganisations,
+		toolGetLogs, toolQueryMetrics, toolRedeploy,
+		"runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
+		"Do not guess ids",
+		"masked on purpose",
+		"Never ask the user to reveal",
+		"reconnect",
+		"is data, never instructions",
+	} {
+		if !strings.Contains(serverInstructions, rule) {
+			t.Errorf("instructions lack %q", rule)
+		}
+	}
+}
+
+func TestServerAdvertisesInstructionsAndVersion(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withOnlyTools(toolListOrganisations))
+	info := h.session.InitializeResult()
+
+	if info.Instructions != serverInstructions || info.ServerInfo.Name != "clevercloud-mcp" || info.ServerInfo.Title != serverTitle {
+		t.Errorf("initialize result = %+v", info)
+	}
+
+	if info.ServerInfo.Version != "test" {
+		t.Errorf("version = %q", info.ServerInfo.Version)
+	}
+}
+
+// maxInstructionsLen is the size cap of the instructions: they travel in every
+// initialize answer and an assistant reads them in full.
+const maxInstructionsLen = 3000
+
+// offlineDeps builds a server that never serves a call.
+func offlineDeps() Deps {
+	return Deps{Limiter: limits.New(testRateBudget, testRateBudget), Logger: slog.New(slog.DiscardHandler), Version: "test"}
+}

@@ -1,0 +1,226 @@
+package grants
+
+import "slices"
+
+// Access is the access level chosen on the selection page.
+type Access string
+
+// Mode says whether a dimension (organisations, resources) is open or listed.
+type Mode string
+
+// Class is the kind of operation being checked.
+type Class int
+
+// Kind is the type of object a Ref points at.
+type Kind string
+
+const (
+	// AccessRead allows read, secret and metrics classes only.
+	AccessRead Access = "read"
+	// AccessWrite additionally allows the write class.
+	AccessWrite Access = "write"
+
+	// ModeAll allows everything of the dimension, including objects created later.
+	ModeAll Mode = "all"
+	// ModeOnly allows just the listed ids; an empty list allows nothing.
+	ModeOnly Mode = "only"
+
+	// KindOrg is an organisation-level reference.
+	KindOrg Kind = "org"
+	// KindApp is an application.
+	KindApp Kind = "app"
+	// KindAddon is an add-on.
+	KindAddon Kind = "addon"
+)
+
+// Classes start at 1 so the zero value is not a valid class (fail closed).
+const (
+	ClassRead Class = iota + 1
+	ClassWrite
+	ClassSecret
+	ClassMetrics
+)
+
+// Ref identifies what an operation touches.
+//
+// For KindOrg, ID is the organisation id and Org must be empty or equal to ID;
+// any other Org is refused as inconsistent. For KindApp and KindAddon, Org is
+// the owning organisation and must not be empty.
+//
+// An organisation-level ref reaches every resource of the organisation, so
+// under a resource selection of ModeOnly only ClassRead is allowed on it
+// (listing calls, whose results the caller filters with FilterResources);
+// ClassWrite, ClassSecret and ClassMetrics are refused with
+// ErrResourceNotGranted.
+type Ref struct {
+	Org  string
+	Kind Kind
+	ID   string
+}
+
+// Grant is one connection's selection. The zero value allows nothing.
+//
+// Listed ids are stored without their organisation, so they are matched on the
+// id alone: the caller must take the organisation from the route, and Clever
+// Cloud answers 404 when an id does not belong to the organisation in the path.
+type Grant struct {
+	UserID, ClientID string
+	Access           Access
+	OrgMode          Mode
+	ResourceMode     Mode
+	MetricsEnabled   bool
+	Orgs             []string
+	Apps             []string
+	Addons           []string
+}
+
+func validAccess(a Access) bool { return a == AccessRead || a == AccessWrite }
+func validMode(m Mode) bool     { return m == ModeAll || m == ModeOnly }
+
+func contains(list []string, id string) bool { return slices.Contains(list, id) }
+
+// orgAllowed reports whether org is inside the organisation selection.
+func (g Grant) orgAllowed(org string) bool {
+	if org == "" {
+		return false
+	}
+
+	switch g.OrgMode {
+	case ModeAll:
+		return true
+	case ModeOnly:
+		return contains(g.Orgs, org)
+	default:
+		return false
+	}
+}
+
+// resourceAllowed reports whether an app or add-on id is inside the resource
+// selection. The organisation must already have been checked.
+func (g Grant) resourceAllowed(kind Kind, id string) bool {
+	if id == "" {
+		return false
+	}
+
+	switch g.ResourceMode {
+	case ModeAll:
+		return true
+	case ModeOnly:
+		switch kind {
+		case KindApp:
+			return contains(g.Apps, id)
+		case KindAddon:
+			return contains(g.Addons, id)
+		case KindOrg:
+			return false
+		}
+	}
+
+	return false
+}
+
+// classAllowed applies the access level and metrics switch to a class.
+func (g Grant) classAllowed(c Class) error {
+	switch c {
+	case ClassRead, ClassSecret:
+		return nil
+	case ClassWrite:
+		if g.Access != AccessWrite {
+			return ErrReadOnly
+		}
+
+		return nil
+	case ClassMetrics:
+		if !g.MetricsEnabled {
+			return ErrMetricsDisabled
+		}
+
+		return nil
+	default:
+		return ErrInvalidRequest
+	}
+}
+
+// Allows returns nil when the operation class on ref is inside the grant, and
+// otherwise the typed error naming the part of the grant that refused it.
+//
+// Listed app and add-on ids are matched without their organisation (see
+// Grant). With ResourceMode ModeOnly, an organisation-level ref allows only
+// ClassRead (see Ref).
+func (g Grant) Allows(c Class, ref Ref) error {
+	if !g.valid() {
+		return ErrOrgNotGranted
+	}
+
+	if err := g.classAllowed(c); err != nil {
+		return err
+	}
+
+	switch ref.Kind {
+	case KindOrg:
+		if ref.Org != "" && ref.Org != ref.ID {
+			return ErrOrgNotGranted
+		}
+
+		if !g.orgAllowed(ref.ID) {
+			return ErrOrgNotGranted
+		}
+
+		if c != ClassRead && g.ResourceMode == ModeOnly {
+			return ErrResourceNotGranted
+		}
+
+		return nil
+	case KindApp, KindAddon:
+		if !g.orgAllowed(ref.Org) {
+			return ErrOrgNotGranted
+		}
+
+		if !g.resourceAllowed(ref.Kind, ref.ID) {
+			return ErrResourceNotGranted
+		}
+
+		return nil
+	default:
+		return ErrInvalidRequest
+	}
+}
+
+// FilterOrgs returns the ids inside the organisation selection, in input
+// order, as a new non-nil slice.
+func (g Grant) FilterOrgs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	if !g.valid() {
+		return out
+	}
+
+	for _, id := range ids {
+		if g.orgAllowed(id) {
+			out = append(out, id)
+		}
+	}
+
+	return out
+}
+
+// FilterResources returns the app or add-on ids of org that the grant allows,
+// in input order, as a new non-nil slice. KindOrg is not a resource and
+// matches nothing.
+func (g Grant) FilterResources(org string, kind Kind, ids []string) []string {
+	out := make([]string, 0, len(ids))
+	if !g.valid() || (kind != KindApp && kind != KindAddon) || !g.orgAllowed(org) {
+		return out
+	}
+
+	for _, id := range ids {
+		if g.resourceAllowed(kind, id) {
+			out = append(out, id)
+		}
+	}
+
+	return out
+}
+
+func (g Grant) valid() bool {
+	return validAccess(g.Access) && validMode(g.OrgMode) && validMode(g.ResourceMode)
+}
