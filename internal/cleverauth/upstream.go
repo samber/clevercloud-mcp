@@ -261,9 +261,17 @@ type page struct {
 	status  int
 	Title   string
 	Message string
+	// RetryURL, when set, adds a button that replays the client's authorization
+	// request, so the user lands on Clever Cloud's authorization page again.
+	RetryURL string
+	// RetryLabel is the button's text; read only when RetryURL is set.
+	RetryLabel string
 }
 
 const restart = "Start again from your assistant."
+
+// retryLabel names the button of a refusal the user can fix by authorizing again.
+const retryLabel = "Authorize on Clever Cloud again"
 
 var (
 	pageNotCompleted = &page{
@@ -277,6 +285,16 @@ var (
 	pageCleverFailed = &page{
 		status: http.StatusBadGateway, Title: "Clever Cloud sign-in failed",
 		Message: "Clever Cloud did not complete the sign-in. " + restart,
+	}
+	// pageMissingRights is a template: missingRightsPage copies it and sets the
+	// retry URL of the sign-in it refuses.
+	pageMissingRights = &page{
+		status: http.StatusForbidden, Title: "Permissions missing on Clever Cloud",
+		Message: "Clever Cloud did not grant every permission this connection needs: " +
+			"read your profile, read your organisations, and manage their applications and add-ons. " +
+			"Nothing was connected. Authorize again and accept all the permissions on Clever Cloud's page. " +
+			"If this keeps happening, the operator of this server must add the missing permissions to its Clever Cloud consumer.",
+		RetryLabel: retryLabel,
 	}
 	pageInternal = &page{
 		status: http.StatusInternalServerError, Title: "Something went wrong",
@@ -457,7 +475,7 @@ func (u *Upstream) signedIn(ctx context.Context, access clever.Credentials, p *m
 	self, err := u.client.Self(ctx, access)
 	if err != nil {
 		u.log.WarnContext(ctx, "cleverauth: self lookup failed", clever.ErrorAttr(err))
-		return selectView{}, pageCleverFailed
+		return selectView{}, u.cleverFailurePage(ctx, err, p)
 	}
 
 	// The first read follows a token exchange the user just completed: it is not
@@ -465,7 +483,7 @@ func (u *Upstream) signedIn(ctx context.Context, access clever.Credentials, p *m
 	acc, err := u.readAccount(ctx, access, self.ID, nil)
 	if err != nil {
 		u.log.WarnContext(ctx, "cleverauth: account read failed", clever.ErrorAttr(err))
-		return selectView{}, pageCleverFailed
+		return selectView{}, u.cleverFailurePage(ctx, err, p)
 	}
 
 	user, err := u.st.UpsertUser(ctx, self.ID)
@@ -514,6 +532,26 @@ func (u *Upstream) signedIn(ctx context.Context, access clever.Credentials, p *m
 	p.SetAppData(data)
 
 	return view, nil
+}
+
+// cleverFailurePage picks the page for a Clever Cloud call that failed right
+// after the token exchange. A 403 means the token lacks a right: the page says
+// so and offers to authorize again. Any other failure keeps the generic page.
+func (u *Upstream) cleverFailurePage(ctx context.Context, err error, p *mcpauth.Pending) *page {
+	ce, ok := errors.AsType[*clever.Error](err)
+	if !ok || ce.Kind != clever.KindForbidden {
+		return pageCleverFailed
+	}
+
+	// The operator reads this line: a consumer registered without every right
+	// cannot be fixed by the user, whatever they accept on Clever Cloud's page.
+	u.log.WarnContext(ctx, "cleverauth: token lacks a required right; check the consumer's rights in the Clever Cloud console",
+		slog.Any("required_rights", RequiredRights))
+
+	pg := *pageMissingRights
+	pg.RetryURL = p.AuthorizeURL()
+
+	return &pg
 }
 
 // revokeToken revokes target at Clever Cloud, signing as cred. It runs detached

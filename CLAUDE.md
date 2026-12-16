@@ -48,6 +48,7 @@
   - Personal space = org whose id equals the user id, listed first. Caps: 30 orgs, 60 resources per org, else only "All".
   - `HandleSelection` re-reads ids from Clever Cloud (never trusts the form), saves the grant, then `Server.Resume` issues the code.
   - Sealed `session` field: bound to the `mcpauth_csrf` cookie digest, 10 min deadline, 5 re-renders max. Route must sit under `/oauth/` (cookie path; `web.New` panics otherwise).
+  - A 403 from `/v2/self` or the first account read (token lacks a right) shows `pageMissingRights` with a button to `Pending.AuthorizeURL()` (replays the client's authorize request, so the user reaches Clever Cloud's page again). Other failures keep `pageCleverFailed`, no button.
   - `RequiredRights`: the 4 OAuth1 rights the consumer must hold. Documentation only; nothing checks them at start.
   - Wiring: `ValidateCallbackURL` before `New` (`New` panics), then `UsePages(srv)`, `UseResumer(srv)`.
 - `internal/config`: flags plus unprefixed env (flag name uppercased, dashes to underscores), per-command required values, `Usage` text.
