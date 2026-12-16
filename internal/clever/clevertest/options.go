@@ -10,6 +10,7 @@ type config struct {
 	foreignSeries bool
 	authorizeUser string
 	status        map[string]int
+	methodStatus  map[string]int
 	body          map[string]string
 	retryAfter    map[string]int
 	delay         map[string]time.Duration
@@ -17,10 +18,11 @@ type config struct {
 
 func newConfig(opts []Option) config {
 	c := config{
-		status:     map[string]int{},
-		body:       map[string]string{},
-		retryAfter: map[string]int{},
-		delay:      map[string]time.Duration{},
+		status:       map[string]int{},
+		methodStatus: map[string]int{},
+		body:         map[string]string{},
+		retryAfter:   map[string]int{},
+		delay:        map[string]time.Duration{},
 	}
 
 	for _, o := range opts {
@@ -66,4 +68,10 @@ func WithRetryAfter(path string, seconds int) Option {
 // path (for timeout tests). The wait ends early when the client gives up.
 func WithDelay(path string, d time.Duration) Option {
 	return func(c *config) { c.delay[path] = d }
+}
+
+// WithMethodStatus is WithStatus for one HTTP method only: a write route can fail
+// while the read of the same path still works.
+func WithMethodStatus(method, path string, code int) Option {
+	return func(c *config) { c.methodStatus[method+" "+path] = code }
 }

@@ -7,15 +7,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/grants"
 	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 // expectedToolCount is the number of tools the catalog registers.
-const expectedToolCount = 25
+const expectedToolCount = 32
 
-func TestRegistryHas25Tools(t *testing.T) {
+func TestRegistryHas32Tools(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
@@ -24,7 +26,10 @@ func TestRegistryHas25Tools(t *testing.T) {
 		toolListAddonProviders, toolListAddons, toolListApplications, toolListDeployments, toolListDomains, toolListEnv,
 		toolListInstances, toolListMetrics, toolListOrganisations, toolListScalers, toolListSSHAccess, toolQueryMetrics, toolRedeploy,
 		toolSearchLogs,
+		toolRestart, toolStop, toolStart, toolCancel, toolScale, toolAddDomains, toolRemoveDomains,
 	}
+
+	slices.Sort(want)
 
 	if len(want) != expectedToolCount {
 		t.Fatalf("the expected list holds %d names, want %d", len(want), expectedToolCount)
@@ -37,10 +42,9 @@ func TestRegistryHas25Tools(t *testing.T) {
 	for _, spec := range srv.Specs() {
 		got = append(got, spec.Name)
 
-		// Only the redeploy changes anything.
-		wantAccess := Read
-		if spec.Name == toolRedeploy {
-			wantAccess = Destroy
+		wantAccess, writes := writeAccess[spec.Name]
+		if !writes {
+			wantAccess = Read
 		}
 
 		if spec.Access != wantAccess {
@@ -57,6 +61,12 @@ func TestRegistryHas25Tools(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
 	}
+}
+
+// writeAccess lists the tools that change something, with their access level.
+var writeAccess = map[string]Access{
+	toolRedeploy: Destroy, toolRestart: Destroy, toolStop: Destroy, toolStart: Write, toolCancel: Destroy,
+	toolScale: Write, toolAddDomains: Write, toolRemoveDomains: Destroy,
 }
 
 // minDescriptionLen keeps one-word descriptions out: each says when to use the
@@ -97,31 +107,40 @@ func TestToolAnnotations(t *testing.T) {
 	}
 
 	for _, tool := range res.Tools {
-		a := tool.Annotations
-		if a == nil || tool.Title == "" || a.Title != tool.Title {
-			t.Errorf("%s: annotations %+v, title %q", tool.Name, a, tool.Title)
+		requireAnnotations(t, tool)
+	}
+}
 
-			continue
-		}
+// requireAnnotations checks the hints of one listed tool: explicit, read-only for
+// the read tools, destructive only for the Destroy ones.
+func requireAnnotations(t *testing.T, tool *mcp.Tool) {
+	t.Helper()
 
-		// The wire omits a false hint, so explicitness is checked on the
-		// pointer hints; a present, false destructiveHint decodes to a pointer.
-		if a.DestructiveHint == nil || a.OpenWorldHint == nil {
-			t.Errorf("%s: destructiveHint %v / openWorldHint %v not explicit", tool.Name, a.DestructiveHint, a.OpenWorldHint)
+	a := tool.Annotations
+	if a == nil || tool.Title == "" || a.Title != tool.Title {
+		t.Errorf("%s: annotations %+v, title %q", tool.Name, a, tool.Title)
 
-			continue
-		}
+		return
+	}
 
-		writes := tool.Name == toolTestWrite || tool.Name == toolRedeploy
+	// The wire omits a false hint, so explicitness is checked on the pointer
+	// hints; a present, false destructiveHint decodes to a pointer.
+	if a.DestructiveHint == nil || a.OpenWorldHint == nil {
+		t.Errorf("%s: destructiveHint %v / openWorldHint %v not explicit", tool.Name, a.DestructiveHint, a.OpenWorldHint)
 
-		if a.ReadOnlyHint == writes {
-			t.Errorf("%s: readOnlyHint = %v, but the tool writes = %v", tool.Name, a.ReadOnlyHint, writes)
-		}
+		return
+	}
 
-		// Only the redeploy is destructive: it restarts a running application.
-		if *a.DestructiveHint != (tool.Name == toolRedeploy) || !*a.OpenWorldHint {
-			t.Errorf("%s: destructiveHint %v, openWorldHint %v", tool.Name, *a.DestructiveHint, *a.OpenWorldHint)
-		}
+	access, isWrite := writeAccess[tool.Name]
+	writes := tool.Name == toolTestWrite || isWrite
+
+	if a.ReadOnlyHint == writes {
+		t.Errorf("%s: readOnlyHint = %v, but the tool writes = %v", tool.Name, a.ReadOnlyHint, writes)
+	}
+
+	// Destructive tools interrupt or remove something that was running.
+	if *a.DestructiveHint != (isWrite && access == Destroy) || !*a.OpenWorldHint {
+		t.Errorf("%s: destructiveHint %v, openWorldHint %v", tool.Name, *a.DestructiveHint, *a.OpenWorldHint)
 	}
 }
 
@@ -184,6 +203,7 @@ func TestInstructionsMentionKeyRules(t *testing.T) {
 		toolGetApplicationStatus, toolGetDeployment, toolListDomains, toolListInstances, toolListScalers, toolGetAppExposure,
 		toolListSSHAccess, toolListAddonProviders, toolGetZoneInfo, toolListMetrics,
 		toolHealthReport, toolDiffDeployments, toolCompareEnvironments, toolSearchLogs, toolGetDeploymentLogs,
+		toolRestart, toolStop, toolStart, toolCancel, toolScale, toolAddDomains, toolRemoveDomains,
 		"runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
 		"Do not guess ids",
 		"masked on purpose",
@@ -214,7 +234,7 @@ func TestServerAdvertisesInstructionsAndVersion(t *testing.T) {
 
 // maxInstructionsLen is the size cap of the instructions: they travel in every
 // initialize answer and an assistant reads them in full.
-const maxInstructionsLen = 3000
+const maxInstructionsLen = 3500
 
 // offlineDeps builds a server that never serves a call.
 func offlineDeps() Deps {

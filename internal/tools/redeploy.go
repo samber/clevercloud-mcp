@@ -89,7 +89,7 @@ func registerRedeploy(s *Server) {
 		Name:  toolRedeploy,
 		Title: "Redeploy applications",
 		Description: "Redeploys applications now: rebuilds and restarts each one's current commit, with the build cache unless use_cache is false. It runs immediately, with no preview, and briefly interrupts the application. " +
-			"Tell the user which applications you will redeploy and wait for their go-ahead before calling. One result per item; the call is not atomic. " +
+			"For a plain restart that keeps the build cache call restart_applications. Tell the user which applications you will redeploy and wait for their go-ahead before calling. One result per item; the call is not atomic. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. Use list_deployments afterwards to follow the new deployment.",
 		Access:    Destroy,
 		Class:     grants.ClassWrite,

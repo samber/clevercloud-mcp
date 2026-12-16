@@ -280,7 +280,11 @@ func (s *Server) fault(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
-	code, ok := s.cfg.status[r.URL.Path]
+	code, ok := s.cfg.methodStatus[r.Method+" "+r.URL.Path]
+	if !ok {
+		code, ok = s.cfg.status[r.URL.Path]
+	}
+
 	if !ok {
 		return false
 	}

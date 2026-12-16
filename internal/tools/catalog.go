@@ -21,4 +21,11 @@ var catalog = []func(*Server){
 	registerHealth,
 	registerMetrics,
 	registerRedeploy,
+	registerRestart,
+	registerStop,
+	registerStart,
+	registerCancel,
+	registerScale,
+	registerAddDomains,
+	registerRemoveDomains,
 }

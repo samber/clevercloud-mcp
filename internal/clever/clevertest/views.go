@@ -25,6 +25,7 @@ const (
 	roleAdmin         = "ADMIN"
 	vatNotNeeded      = "NOT_NEEDED"
 	appStateUp        = "SHOULD_BE_UP"
+	appStateDown      = "SHOULD_BE_DOWN"
 	providerRelease   = "RELEASE"
 	instanceLifetime  = "REGULAR"
 	appMaxInstances   = 40
@@ -153,6 +154,10 @@ func appView(o *orgState, a *appState) map[string]any {
 		keyState:                    appStateUp,
 		"forceHttps":                "DISABLED",
 		"branch":                    "master",
+	}
+
+	if a.stopped {
+		view[keyState] = appStateDown
 	}
 
 	if a.BuildFlavor != "" {

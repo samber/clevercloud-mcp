@@ -49,6 +49,8 @@ type App struct {
 	BuildFlavor string
 	// DeployURL overrides the address the application's code is pushed to.
 	DeployURL string
+	// Stopped starts the application undeployed: no instance, state SHOULD_BE_DOWN.
+	Stopped bool
 }
 
 // Redirection is a TCP or UDP port redirection of an App.
@@ -198,7 +200,7 @@ func newOrgState(o Org) *orgState {
 		a.TCP = slices.Clone(a.TCP)
 		a.UDP = slices.Clone(a.UDP)
 
-		as := &appState{App: a, minInstances: 1, maxInstances: 1}
+		as := &appState{App: a, minInstances: 1, maxInstances: 1, stopped: a.Stopped}
 		for i, d := range a.Deployments {
 			as.deployments = append(as.deployments, deploymentState{Deployment: d, seq: i + 1})
 		}
