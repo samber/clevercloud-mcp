@@ -1,6 +1,8 @@
 package cleverauth_test
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -36,6 +38,8 @@ const (
 	titleRateLimited      = "Too many requests"
 	// msgEmptySelection is the inline message of a refused empty selection.
 	msgEmptySelection = "Choose at least one item, or choose All."
+	// msgForeignResource is the inline message of a ticked resource whose organisation is not selected.
+	msgForeignResource = "You ticked an application or add-on of an organisation you did not select"
 	// msgTooMany is the notice of an organisation too large to list.
 	msgTooMany = "Too many applications and add-ons to list"
 	// msgOrgsCapped is the notice of an account with too many organisations.
@@ -43,9 +47,11 @@ const (
 )
 
 var (
-	scriptRe  = regexp.MustCompile(`(?i)<script`)
-	styleRe   = regexp.MustCompile(`(?i)\sstyle\s*=`)
-	handlerRe = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	scriptRe = regexp.MustCompile(`(?i)<script`)
+	// inlineScriptRe captures the body of a script element without attributes.
+	inlineScriptRe = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+	styleRe        = regexp.MustCompile(`(?i)\sstyle\s*=`)
+	handlerRe      = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
 )
 
 // choose sets the selection fields of a form; an empty mode leaves the field out.
@@ -246,15 +252,40 @@ func TestSelectionPage_CapsOrganisations(t *testing.T) {
 	}
 }
 
-func TestSelect_NoScriptNoInlineStyle(t *testing.T) {
+func TestSelect_OneHashedScriptNoInlineStyle(t *testing.T) {
 	t.Parallel()
 
 	e := newEnv(t, accountOrgs())
-	body := e.selectionPage(conformance.NewBrowser(t, e.srv.URL), clientA).Body
+	page := e.selectionPage(conformance.NewBrowser(t, e.srv.URL), clientA)
+	body := page.Body
 
-	for name, re := range map[string]*regexp.Regexp{"script": scriptRe, "style attribute": styleRe, "event handler": handlerRe} {
+	for name, re := range map[string]*regexp.Regexp{"style attribute": styleRe, "event handler": handlerRe} {
 		if m := re.FindString(body); m != "" {
 			t.Errorf("the page has a %s: %q", name, m)
+		}
+	}
+
+	// Exactly one inline script, no external one, allowed by its hash alone.
+	if got := len(scriptRe.FindAllString(body, -1)); got != 1 {
+		t.Fatalf("the page has %d script elements, want 1", got)
+	}
+
+	m := inlineScriptRe.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("the page has no inline script without attributes: %s", body)
+	}
+
+	sum := sha256.Sum256([]byte(m[1]))
+	wantHash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	csp := page.Header.Get("Content-Security-Policy")
+
+	if !strings.Contains(csp, "script-src "+wantHash) {
+		t.Errorf("Content-Security-Policy %q does not allow the script by hash %s", csp, wantHash)
+	}
+
+	for _, bad := range []string{"unsafe-inline", "unsafe-eval", "script-src 'self'"} {
+		if strings.Contains(csp, bad) {
+			t.Errorf("Content-Security-Policy %q holds %q", csp, bad)
 		}
 	}
 }
@@ -414,19 +445,22 @@ func TestSelect_ForeignIdsDropped(t *testing.T) {
 // userIDOfSomeoneElse is another account's id, as an organisation id.
 const userIDOfSomeoneElse = "user_2"
 
-func TestSelect_ResourcesOfExcludedOrgDropped(t *testing.T) {
+func TestSelect_ResourceOfExcludedOrgRefused(t *testing.T) {
 	t.Parallel()
 
 	e := newEnv(t, accountOrgs())
 
-	wantCode(t, e.submitted(clientA, choice{
+	refused := e.submitted(clientA, choice{
 		orgMode: modeOnly, orgs: []string{orgAcme},
 		resourceMode: modeOnly, apps: []string{appAPI, appBlog, appPers},
-	}.mutate()))
+	}.mutate())
+	wantPage(t, refused, http.StatusBadRequest, msgForeignResource)
 
-	if got := e.grant(clientA).Apps; !reflect.DeepEqual(got, []string{appAPI}) {
-		t.Fatalf("apps = %v, want only the one of the chosen organisation", got)
-	}
+	// The refused form stores no grant, and the right choice still passes.
+	wantCode(t, e.submitted(clientA, choice{
+		orgMode: modeOnly, orgs: []string{orgAcme},
+		resourceMode: modeOnly, apps: []string{appAPI},
+	}.mutate()))
 }
 
 func TestSelect_ReconnectReplacesGrant(t *testing.T) {

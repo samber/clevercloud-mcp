@@ -1,7 +1,7 @@
 {{/*
 The layout every page shares: the product's header and footer around one
-page. A page file defines "title" and "main". The pages carry no script, no
-inline style and no third-party URL: the page CSP allows none.
+page. A page file defines "title" and "main". The pages carry no inline style and no
+third-party URL. A page may hold inline scripts; the CSP allows each by hash.
 */}}
 {{define "layout" -}}
 <!doctype html>
