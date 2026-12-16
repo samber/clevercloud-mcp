@@ -265,6 +265,15 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	case !matched:
 		writeError(w, http.StatusNotFound, "no such route")
 	default:
+		if code, lost := s.cfg.appliedFailure[r.Method+" "+r.URL.Path]; lost {
+			// The change is applied, the answer is lost: what a timeout after the
+			// request reached Clever Cloud looks like to the caller.
+			s.dispatch(&call{s: s, w: httptest.NewRecorder(), r: r, op: op, params: params, userID: auth.userID, auth: auth, body: body})
+			writeError(w, code, "injected failure after the change was applied")
+
+			return
+		}
+
 		s.dispatch(&call{s: s, w: w, r: r, op: op, params: params, userID: auth.userID, auth: auth, body: body})
 	}
 }

@@ -529,7 +529,7 @@ func charge(ctx context.Context, n int, strict bool) error {
 // msgOverBudget answers a write call that needs more requests than the user's
 // per-minute write budget allows in one call.
 func msgOverBudget(budget int) string {
-	return fmt.Sprintf("this call needs more requests than the per-minute write budget of %d allows; send at most %d items per call", budget, budget)
+	return fmt.Sprintf("this call needs more requests than the per-minute write budget of %d allows (each item costs one or more requests, and a read of an application's data counts as one); send fewer items per call", budget)
 }
 
 // callRecord is everything logged about one finished tool call.

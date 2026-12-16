@@ -3,11 +3,11 @@ package tools
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
-	"github.com/samber/clevercloud-mcp/internal/grants"
 	"github.com/samber/clevercloud-mcp/internal/mask"
 )
 
@@ -30,9 +30,16 @@ const (
 	// secret variables a real application replaces within a day, small enough that
 	// the Scrubber keeps well under its own variant cap.
 	maxRetiredPerApp = 32
-	// maxRetiredTotal bounds the whole store (values of every user and application),
-	// so a client that rewrites secrets in a loop cannot grow memory without limit;
-	// at 64 KiB per value (the largest an environment write takes) it is 32 MiB.
+	// maxRetiredPerUser bounds the values one user's changes keep, across all their
+	// applications: a user who rewrites secrets in a loop reaches it, and then only
+	// the applications they write to refuse log reads (fail closed). Other tenants
+	// are untouched. Four times the per-application cap: a real user changes a few
+	// secrets of a few applications within a day.
+	maxRetiredPerUser = 128
+	// maxRetiredTotal is a memory backstop for the whole store, not a per-tenant
+	// limit: at 64 KiB per value (the largest an environment write takes) it is
+	// 32 MiB. When it is reached the oldest value of the user holding the most is
+	// evicted, never one of a user who holds few.
 	maxRetiredTotal = 512
 )
 
@@ -41,12 +48,16 @@ const (
 // for scrubbing, so a write would leave it unprotected in the logs.
 const msgEnvPreRead = "not changed: the application's environment could not be read first (it is needed to keep the old value out of the logs); nothing was written, retry later"
 
-// retiredKey identifies the application whose old values are kept. The user is
-// part of it so no two users ever share an entry.
-type retiredKey struct{ user, org, app string }
+// retiredKey identifies the application whose old values are kept. It holds no
+// user: anyone who may read an application's logs may read its environment, so
+// scrubbing a value another member of the organisation replaced shows nothing new.
+type retiredKey struct{ org, app string }
 
 type retiredValue struct {
-	value   string
+	value string
+	// writer is the user whose change retired the value: it is what the per-user cap
+	// counts, and what goes when that user is deleted.
+	writer  string
 	expires time.Time
 }
 
@@ -61,20 +72,26 @@ type retiredApp struct {
 // retiredStore remembers, for retiredTTL, the old values of changed secret
 // variables. It is safe for concurrent use.
 type retiredStore struct {
-	now   func() time.Time
-	mu    sync.Mutex
-	apps  map[retiredKey]*retiredApp
-	count int
+	now func() time.Time
+	mu  sync.Mutex
+	// apps holds the values by application.
+	apps map[retiredKey]*retiredApp
+	// perWriter counts the values each user's changes retired.
+	perWriter map[string]int
+	count     int
 }
 
 func newRetiredStore() *retiredStore {
-	return &retiredStore{now: time.Now, apps: map[retiredKey]*retiredApp{}}
+	return &retiredStore{now: time.Now, apps: map[retiredKey]*retiredApp{}, perWriter: map[string]int{}}
 }
 
-// record keeps values for key. A value already kept only has its expiry renewed.
-// A value that does not fit a cap is not kept silently: the application is marked
-// overflowed, which makes its log reads fail closed.
-func (r *retiredStore) record(key retiredKey, values []string) {
+// record keeps values, retired by writer's change to the application key. A value
+// already kept only has its expiry renewed. A value that does not fit the per-user
+// or the per-application cap is not kept silently: the application being written is
+// marked overflowed, which makes its log reads fail closed. Only the writer's own
+// caps can do that. When the whole store is full, the oldest values of the user
+// holding the most are evicted instead (see evictLocked).
+func (r *retiredStore) record(key retiredKey, writer string, values []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -96,14 +113,71 @@ func (r *retiredStore) record(key retiredKey, values []string) {
 			continue
 		}
 
-		if len(app.values) >= maxRetiredPerApp || r.count >= maxRetiredTotal {
+		if len(app.values) >= maxRetiredPerApp || r.perWriter[writer] >= maxRetiredPerUser {
 			app.overflowUntil = expires
 
 			continue
 		}
 
-		app.values = append(app.values, retiredValue{value: v, expires: expires})
+		if r.count >= maxRetiredTotal {
+			r.evictLocked(expires)
+		}
+
+		app.values = append(app.values, retiredValue{value: v, writer: writer, expires: expires})
+		r.perWriter[writer]++
 		r.count++
+	}
+}
+
+// evictLocked makes room in a full store: it drops the oldest value of the user
+// holding the most. Another tenant's writes can therefore never overflow an
+// application of a user who holds few values. The application that lost a value
+// is marked overflowed (until overflowUntil), so its log reads fail closed rather
+// than print the value.
+func (r *retiredStore) evictLocked(overflowUntil time.Time) {
+	var heaviest string
+
+	for w, n := range r.perWriter {
+		if n > r.perWriter[heaviest] || (n == r.perWriter[heaviest] && w < heaviest) {
+			heaviest = w
+		}
+	}
+
+	var (
+		victimApp *retiredApp
+		victimAt  = -1
+	)
+
+	for _, app := range r.apps {
+		for i, e := range app.values {
+			if e.writer != heaviest {
+				continue
+			}
+
+			if victimAt < 0 || e.expires.Before(victimApp.values[victimAt].expires) {
+				victimApp, victimAt = app, i
+			}
+		}
+	}
+
+	if victimApp == nil {
+		return
+	}
+
+	r.removeLocked(victimApp, victimAt)
+	victimApp.overflowUntil = overflowUntil
+}
+
+// removeLocked drops value i of app and keeps the counts right.
+func (r *retiredStore) removeLocked(app *retiredApp, i int) {
+	w := app.values[i].writer
+
+	app.values = slices.Delete(app.values, i, i+1)
+
+	r.count--
+
+	if r.perWriter[w]--; r.perWriter[w] <= 0 {
+		delete(r.perWriter, w)
 	}
 }
 
@@ -148,19 +222,12 @@ func (r *retiredStore) sweep() {
 
 func (r *retiredStore) sweepLocked(now time.Time) {
 	for key, app := range r.apps {
-		kept := app.values[:0]
-
-		for _, e := range app.values {
-			if now.Before(e.expires) {
-				kept = append(kept, e)
+		// Backward: removing value i only shifts the values after it.
+		for i, e := range slices.Backward(app.values) {
+			if !now.Before(e.expires) {
+				r.removeLocked(app, i)
 			}
 		}
-
-		// Clear the tail so dropped values do not stay reachable in the array.
-		clear(app.values[len(kept):])
-
-		r.count -= len(app.values) - len(kept)
-		app.values = kept
 
 		if len(app.values) == 0 && !now.Before(app.overflowUntil) {
 			delete(r.apps, key)
@@ -168,15 +235,17 @@ func (r *retiredStore) sweepLocked(now time.Time) {
 	}
 }
 
-// dropUser forgets every value of a user.
-func (r *retiredStore) dropUser(userID string) {
+// dropWriter forgets the values a user's changes retired; the server calls it when
+// the user is deleted (their last connection ended), not on every revoke.
+func (r *retiredStore) dropWriter(userID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for key, app := range r.apps {
-		if key.user == userID {
-			r.count -= len(app.values)
-			delete(r.apps, key)
+	for _, app := range r.apps {
+		for i, e := range slices.Backward(app.values) {
+			if e.writer == userID {
+				r.removeLocked(app, i)
+			}
 		}
 	}
 }
@@ -187,6 +256,7 @@ func (r *retiredStore) clear() {
 	defer r.mu.Unlock()
 
 	r.apps = map[retiredKey]*retiredApp{}
+	r.perWriter = map[string]int{}
 	r.count = 0
 }
 
@@ -264,12 +334,14 @@ func envPreReads[I any](target func(I) (org, app string)) func([]I) int {
 	}
 }
 
-// afterEnvWrite runs once a write of one variable succeeded. It drops the cached
-// Scrubber of the application, built from the environment before the write (the
-// next log read rebuilds it, with the new value), then keeps the replaced or
-// removed value, when there is one, so logs written before the change stay
-// scrubbed. previous is empty when there is nothing to keep.
-func (s *Server) afterEnvWrite(ctx context.Context, org, app, previous string) {
+// beforeEnvWrite runs before the write of one variable is sent. It keeps the
+// value the write will replace or remove, when there is one (previous is empty
+// otherwise), so logs written before the change stay scrubbed, then drops the
+// cached Scrubbers of the application so the next log read rebuilds them with that
+// value. The value is kept even when the write then fails: it is still the live
+// value, scrubbed anyway, and a write of unknown outcome (timeout) may have been
+// applied.
+func (s *Server) beforeEnvWrite(ctx context.Context, org, app, previous string) {
 	st, ok := stateFrom(ctx)
 	if !ok || st.userID == "" {
 		return
@@ -277,8 +349,15 @@ func (s *Server) afterEnvWrite(ctx context.Context, org, app, previous string) {
 
 	// Record first: a log read that rebuilds the Scrubber after the drop must find it.
 	if previous != "" {
-		s.retired.record(retiredKey{user: st.userID, org: org, app: app}, []string{previous})
+		s.retired.record(retiredKey{org: org, app: app}, st.userID, []string{previous})
 	}
 
-	s.scrub.drop(scrubKey{user: st.userID, org: org, kind: grants.KindApp, id: app})
+	s.scrub.dropApp(org, app)
+}
+
+// afterEnvWrite runs once the write of one variable succeeded: a Scrubber built
+// by a log read while the write was in flight may lack the new value, so the
+// cached ones of the application are dropped again.
+func (s *Server) afterEnvWrite(org, app string) {
+	s.scrub.dropApp(org, app)
 }

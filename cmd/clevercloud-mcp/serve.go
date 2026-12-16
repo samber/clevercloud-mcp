@@ -244,7 +244,15 @@ func revokeConnection(ctx context.Context, acct *accounts.Service, ts *tools.Ser
 		ts.ForgetUser(userID)
 	}
 
-	if _, err := acct.RevokeClient(ctx, userID, clientID); err != nil {
+	userDeleted, err := acct.RevokeClient(ctx, userID, clientID)
+
+	// The old values of secrets the user replaced cannot be rebuilt from the
+	// environment and serve their other connections: they go only with the user.
+	if userDeleted && ts != nil {
+		ts.UserDeleted(userID)
+	}
+
+	if err != nil {
 		return fmt.Errorf("revoke connection: %w", err)
 	}
 

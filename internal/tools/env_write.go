@@ -132,17 +132,21 @@ func (s *Server) setEnvVars(ctx context.Context, c *clever.UserClient, in setEnv
 			return batchResult{}, preReadFailure(err)
 		}
 
-		if err := c.PutEnvVar(ctx, it.OrganisationID, it.ApplicationID, clever.EnvVar{Name: it.Name, Value: it.Value}); err != nil {
-			return batchResult{}, err
-		}
-
 		// A value set again to what it was needs no second life in the store.
 		previous := hidden[it.Name]
 		if previous == it.Value {
 			previous = ""
 		}
 
-		s.afterEnvWrite(ctx, it.OrganisationID, it.ApplicationID, previous)
+		// Before the write: if it times out after Clever Cloud applied it, the old
+		// value must already be kept.
+		s.beforeEnvWrite(ctx, it.OrganisationID, it.ApplicationID, previous)
+
+		if err := c.PutEnvVar(ctx, it.OrganisationID, it.ApplicationID, clever.EnvVar{Name: it.Name, Value: it.Value}); err != nil {
+			return batchResult{}, err
+		}
+
+		s.afterEnvWrite(it.OrganisationID, it.ApplicationID)
 
 		return batchResult{Name: it.Name}, nil
 	})
@@ -209,11 +213,14 @@ func (s *Server) deleteEnvVars(ctx context.Context, c *clever.UserClient, in del
 			return batchResult{}, preReadFailure(err)
 		}
 
+		// Before the delete, for the reason given in setEnvVars.
+		s.beforeEnvWrite(ctx, it.OrganisationID, it.ApplicationID, hidden[it.Name])
+
 		if err := c.DeleteEnvVar(ctx, it.OrganisationID, it.ApplicationID, it.Name); err != nil {
 			return batchResult{}, err
 		}
 
-		s.afterEnvWrite(ctx, it.OrganisationID, it.ApplicationID, hidden[it.Name])
+		s.afterEnvWrite(it.OrganisationID, it.ApplicationID)
 
 		return batchResult{Name: it.Name}, nil
 	})

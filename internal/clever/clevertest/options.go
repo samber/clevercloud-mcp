@@ -15,16 +15,20 @@ type config struct {
 	body          map[string]string
 	retryAfter    map[string]int
 	delay         map[string]time.Duration
+	// appliedFailure maps "METHOD path" to a status: the request is applied, then
+	// answered with that error.
+	appliedFailure map[string]int
 }
 
 func newConfig(opts []Option) config {
 	c := config{
-		status:       map[string]int{},
-		methodStatus: map[string]int{},
-		echoStatus:   map[string]int{},
-		body:         map[string]string{},
-		retryAfter:   map[string]int{},
-		delay:        map[string]time.Duration{},
+		appliedFailure: map[string]int{},
+		status:         map[string]int{},
+		methodStatus:   map[string]int{},
+		echoStatus:     map[string]int{},
+		body:           map[string]string{},
+		retryAfter:     map[string]int{},
+		delay:          map[string]time.Duration{},
 	}
 
 	for _, o := range opts {
@@ -76,6 +80,12 @@ func WithDelay(path string, d time.Duration) Option {
 // while the read of the same path still works.
 func WithMethodStatus(method, path string, code int) Option {
 	return func(c *config) { c.methodStatus[method+" "+path] = code }
+}
+
+// WithAppliedFailure makes requests with method on path take effect and then
+// answer code, as when the answer is lost after Clever Cloud applied the change.
+func WithAppliedFailure(method, path string, code int) Option {
+	return func(c *config) { c.appliedFailure[method+" "+path] = code }
 }
 
 // WithEchoedBody makes requests with method on path fail with code and an error

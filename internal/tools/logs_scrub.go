@@ -164,6 +164,21 @@ func (c *scrubCache) sweepLocked() {
 	}
 }
 
+// dropApp forgets the entries of every user for one application, after a write
+// changed its environment.
+func (c *scrubCache) dropApp(org, app string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for key := range c.entries {
+		if key.org == org && key.kind == grants.KindApp && key.id == app {
+			delete(c.entries, key)
+		}
+	}
+
+	c.epoch++
+}
+
 // dropUser forgets every entry of a user.
 func (c *scrubCache) dropUser(userID string) {
 	c.mu.Lock()
@@ -198,12 +213,21 @@ func (s *Server) Run(ctx context.Context) {
 	}
 }
 
-// ForgetUser drops what the server remembers about a user (the values hidden
-// from their log lines, replaced and removed values included); the app calls it when the user's last connection is
-// revoked or the user is deleted.
+// ForgetUser drops the cached Scrubbers of a user (the values hidden from their log
+// lines); the app calls it on every revoked connection, and the next read of a
+// remaining one rebuilds them. It keeps the old values of replaced and removed
+// secrets: they cannot be rebuilt, and the user's other connections need them.
 func (s *Server) ForgetUser(userID string) {
 	s.scrub.dropUser(userID)
-	s.retired.dropUser(userID)
+}
+
+// UserDeleted drops the old values of replaced and removed secrets that a user's
+// changes kept; the app calls it once their last connection ended and the user was
+// deleted. Their application's other readers lose that scrubbing early, which the
+// 24 h TTL would have ended anyway.
+func (s *Server) UserDeleted(userID string) {
+	s.scrub.dropUser(userID)
+	s.retired.dropWriter(userID)
 }
 
 // hiddenValues returns the values mask would hide from the answers of list_env:
@@ -308,7 +332,7 @@ func (s *Server) scrubValuesPaid(ctx context.Context, c *clever.UserClient, org 
 	if kind == grants.KindApp {
 		var retired []string
 
-		retired, retiredOverflow = s.retired.values(retiredKey{user: st.userID, org: org, app: id})
+		retired, retiredOverflow = s.retired.values(retiredKey{org: org, app: id})
 		values = append(values, retired...)
 	}
 

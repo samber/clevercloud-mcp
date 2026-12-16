@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
+	"github.com/samber/clevercloud-mcp/internal/grants"
 	"github.com/samber/clevercloud-mcp/internal/mask"
 )
 
@@ -65,7 +66,7 @@ func readLogs(t *testing.T, h *harness) ([]string, string) {
 	return messagesOf(t, out), dump(t, res)
 }
 
-func retiredKeyOf(app string) retiredKey { return retiredKey{user: testUserID, org: orgA, app: app} }
+func retiredKeyOf(app string) retiredKey { return retiredKey{org: orgA, app: app} }
 
 func retiredCount(h *harness) int {
 	h.server.retired.mu.Lock()
@@ -168,7 +169,28 @@ func TestRetired_ValueExpiresWithTheInjectedClock(t *testing.T) {
 	}
 }
 
-func TestRetired_ForgetUserClearsTheValues(t *testing.T) {
+// Revoking one connection of a user must not unscrub what their other connections
+// changed: the old values cannot be rebuilt from the environment.
+func TestRetired_RevokeOfAnotherConnectionKeepsTheValues(t *testing.T) {
+	t.Parallel()
+
+	h := newRetiredHarness(t)
+
+	h.ok(toolSetEnvVars, items(setItem(orgA, appOne, retiredEnvName, secretValue)), nil)
+
+	// Another connection of the same user is revoked: serve.go calls ForgetUser.
+	h.server.ForgetUser(testUserID)
+
+	msgs, raw := readLogs(t, h)
+	if want := "login with " + maskedValue + " ok"; msgs[0] != want {
+		t.Errorf("line 0 = %q, want %q: the old value was printed after an unrelated revoke", msgs[0], want)
+	}
+
+	requireNoLeak(t, h, []string{leakDBValue}, raw)
+}
+
+// The values go when the user is deleted (their last connection ended).
+func TestRetired_UserDeletedClearsTheirValues(t *testing.T) {
 	t.Parallel()
 
 	h := newRetiredHarness(t)
@@ -179,16 +201,16 @@ func TestRetired_ForgetUserClearsTheValues(t *testing.T) {
 		t.Fatalf("setup: %d values kept, want 1", retiredCount(h))
 	}
 
-	h.server.ForgetUser("someone_else")
+	h.server.UserDeleted("someone_else")
 
 	if retiredCount(h) != 1 {
-		t.Errorf("another user's revoke cleared this user's value")
+		t.Errorf("another user's deletion cleared this user's value")
 	}
 
-	h.server.ForgetUser(testUserID)
+	h.server.UserDeleted(testUserID)
 
 	if retiredCount(h) != 0 {
-		t.Errorf("%d values kept after ForgetUser, want 0", retiredCount(h))
+		t.Errorf("%d values kept after UserDeleted, want 0", retiredCount(h))
 	}
 
 	if msgs, _ := readLogs(t, h); msgs[0] != retiredLines()[0] {
@@ -196,11 +218,37 @@ func TestRetired_ForgetUserClearsTheValues(t *testing.T) {
 	}
 }
 
+// A teammate with their own connection to the same application reads its logs
+// too: the value the first user replaced is scrubbed for them as well.
+func TestRetired_ValuesAreSharedByEveryReaderOfTheApplication(t *testing.T) {
+	t.Parallel()
+
+	h := newRetiredHarness(t)
+
+	h.ok(toolSetEnvVars, items(setItem(orgA, appOne, retiredEnvName, secretValue)), nil)
+
+	uc, err := h.clients.Client(context.Background(), testUserID, writeAll())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	teammate := context.WithValue(context.Background(), callStateKey{}, callState{userID: "user_teammate"})
+
+	scrubber, err := h.server.scrubValuesPaid(teammate, uc, orgA, grants.KindApp, appOne, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := scrubber.Scrub("login with " + leakDBValue + " ok"); strings.Contains(got, leakDBValue) {
+		t.Errorf("the teammate's Scrubber prints the old value: %q", got)
+	}
+}
+
 func TestRetired_RunClearsTheStoreWhenItStops(t *testing.T) {
 	t.Parallel()
 
 	s := newServer(offlineDeps(), nil)
-	s.retired.record(retiredKeyOf(appOne), []string{"old-secret-value"})
+	s.retired.record(retiredKeyOf(appOne), testUserID, []string{"old-secret-value"})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -221,7 +269,10 @@ func TestRetired_RunClearsTheStoreWhenItStops(t *testing.T) {
 
 // ---------------------------------------------------------------- what is not kept
 
-func TestRetired_NothingIsKeptWhenTheWriteFails(t *testing.T) {
+// The old value is kept before the write is sent, so a write that fails is kept
+// too (the value is still live, scrubbed anyway), and one that was applied but
+// whose answer was lost is covered.
+func TestRetired_ValueIsKeptWhateverBecomesOfTheWrite(t *testing.T) {
 	t.Parallel()
 
 	path := envRoute(appOne, retiredEnvName)
@@ -235,25 +286,72 @@ func TestRetired_NothingIsKeptWhenTheWriteFails(t *testing.T) {
 		"delete": {toolDeleteEnvVars, http.MethodDelete, items(obj{argOrg: orgA, argApp: appOne, argName: retiredEnvName})},
 	}
 
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			h := newRetiredHarness(t, withFake(clevertest.WithMethodStatus(c.method, path, http.StatusInternalServerError)))
-
-			var out obj
-
-			h.ok(c.tool, c.args, &out)
-
-			if r := resultsOf(t, out)[0]; r[keyStatus] != statusItemError {
-				t.Fatalf("result = %v, want the write to fail", r)
-			}
-
-			if n := retiredCount(h); n != 0 {
-				t.Errorf("%d values kept for a failed write, want 0", n)
-			}
-		})
+	faults := map[string]func(method string) clevertest.Option{
+		"refused": func(method string) clevertest.Option {
+			return clevertest.WithMethodStatus(method, path, http.StatusInternalServerError)
+		},
+		"applied, answer lost": func(method string) clevertest.Option {
+			return clevertest.WithAppliedFailure(method, path, http.StatusInternalServerError)
+		},
 	}
+
+	for name, c := range cases {
+		for faultName, fault := range faults {
+			t.Run(name+"/"+faultName, func(t *testing.T) {
+				t.Parallel()
+
+				h := newRetiredHarness(t, withFake(fault(c.method)))
+
+				var out obj
+
+				h.ok(c.tool, c.args, &out)
+
+				if r := resultsOf(t, out)[0]; r[keyStatus] != statusItemError {
+					t.Fatalf("result = %v, want the write to fail", r)
+				}
+
+				if n := retiredCount(h); n != 1 {
+					t.Errorf("%d values kept for a failed write, want 1 (kept before the write)", n)
+				}
+
+				msgs, raw := readLogs(t, h)
+				if want := "login with " + maskedValue + " ok"; msgs[0] != want {
+					t.Errorf("line 0 = %q, want %q", msgs[0], want)
+				}
+
+				requireNoLeak(t, h, []string{leakDBValue}, raw)
+			})
+		}
+	}
+}
+
+// The value is kept before the request leaves, not when it returns: a log read
+// that lands while the write is in flight, after the change was applied, finds it.
+func TestRetired_ValueIsKeptBeforeTheWriteIsSent(t *testing.T) {
+	t.Parallel()
+
+	path := envRoute(appOne, retiredEnvName)
+	h := newRetiredHarness(t, withFake(clevertest.WithDelay(path, 2*time.Second)))
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		h.call(toolSetEnvVars, items(setItem(orgA, appOne, retiredEnvName, secretValue)))
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for requestsTo(h, http.MethodPut, path) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if n := retiredCount(h); n != 1 {
+		t.Errorf("%d values kept while the PUT is in flight, want 1", n)
+	}
+
+	<-done
 }
 
 func TestRetired_SettingTheSameValueKeepsNothing(t *testing.T) {
@@ -358,24 +456,107 @@ func TestRetired_PerApplicationCapFailsTheLogReadClosed(t *testing.T) {
 	requireNoLeak(t, h, []string{"pw-39-value"}, text)
 }
 
-func TestRetiredStore_GlobalCapMarksTheApplicationOverflowed(t *testing.T) {
+// recordMany retires n distinct values of writer, spread over applications of
+// at most maxRetiredPerApp values each.
+func recordMany(r *retiredStore, writer string, n int) {
+	for i := 0; i < n; i += maxRetiredPerApp {
+		vals := make([]string, 0, maxRetiredPerApp)
+		for j := i; j < min(i+maxRetiredPerApp, n); j++ {
+			vals = append(vals, fmt.Sprintf("%s-value-%04d", writer, j))
+		}
+
+		r.record(retiredKey{org: "orga_" + writer, app: fmt.Sprintf("app_%d", i/maxRetiredPerApp)}, writer, vals)
+	}
+}
+
+// One tenant exhausting its own cap overflows its own applications only: another
+// tenant keeps recording, and its log reads keep working.
+func TestRetiredStore_PerUserCapLeavesOtherTenantsAlone(t *testing.T) {
 	t.Parallel()
 
 	r := newRetiredStore()
 
-	for i := range maxRetiredTotal {
-		r.record(retiredKey{user: fmt.Sprintf("u%d", i), org: orgA, app: appOne}, []string{fmt.Sprintf("value-%04d", i)})
+	recordMany(r, "user_attacker", maxRetiredPerUser)
+
+	// An application with room left: only the per-user cap can refuse here.
+	attackerApp := retiredKey{org: "orga_user_attacker", app: "app_extra"}
+	r.record(attackerApp, "user_attacker", []string{"one-more-attacker-value"})
+
+	if _, overflowed := r.values(attackerApp); !overflowed {
+		t.Errorf("the abusive user's own application must fail closed once their cap is reached")
 	}
 
-	last := retiredKey{user: "late", org: orgA, app: appOne}
-	r.record(last, []string{"value-late"})
+	victim := retiredKey{org: "orga_v", app: "app_v"}
+	r.record(victim, "user_victim", []string{"victim-old-secret"})
 
-	if vals, overflowed := r.values(last); len(vals) != 0 || !overflowed {
-		t.Errorf("late application: %d values, overflowed = %v; want none kept and the overflow flagged", len(vals), overflowed)
+	vals, overflowed := r.values(victim)
+	if overflowed || len(vals) != 1 {
+		t.Errorf("another tenant's writes broke the victim's application: values = %v, overflowed = %v", vals, overflowed)
+	}
+
+	if r.perWriter["user_attacker"] != maxRetiredPerUser {
+		t.Errorf("the attacker holds %d values, want its cap %d", r.perWriter["user_attacker"], maxRetiredPerUser)
+	}
+}
+
+// The global cap is a memory backstop: when it is reached, the oldest value of the
+// user holding the most goes, and the victim's application is never marked.
+func TestRetiredStore_GlobalBackstopEvictsTheHeaviestUser(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := start
+	r := newRetiredStore()
+	r.now = func() time.Time { return now }
+
+	writers := maxRetiredTotal / maxRetiredPerUser
+
+	for w := range writers {
+		now = start.Add(time.Duration(w) * time.Minute)
+
+		recordMany(r, fmt.Sprintf("user_%d", w), maxRetiredPerUser)
 	}
 
 	if r.count != maxRetiredTotal {
-		t.Errorf("count = %d, want %d", r.count, maxRetiredTotal)
+		t.Fatalf("setup: %d values, want the backstop %d", r.count, maxRetiredTotal)
+	}
+
+	now = start.Add(time.Hour)
+
+	victim := retiredKey{org: "orga_v", app: "app_v"}
+	r.record(victim, "user_victim", []string{"victim-old-secret"})
+
+	if vals, overflowed := r.values(victim); overflowed || len(vals) != 1 {
+		t.Errorf("the victim's application was marked or lost its value: %v, overflowed = %v", vals, overflowed)
+	}
+
+	if r.count != maxRetiredTotal {
+		t.Errorf("count = %d, want %d: one value in, one out", r.count, maxRetiredTotal)
+	}
+
+	// user_0 is the heaviest (a tie goes to the smallest name) and wrote first.
+	if got := r.perWriter["user_0"]; got != maxRetiredPerUser-1 {
+		t.Errorf("user_0 holds %d values, want %d", got, maxRetiredPerUser-1)
+	}
+
+	// The values of one application share a deadline, so which of the heaviest
+	// user's applications lost one is not fixed: exactly one fails closed, none of the others.
+	flagged := 0
+
+	for i := range maxRetiredPerUser / maxRetiredPerApp {
+		if _, overflowed := r.values(retiredKey{org: "orga_user_0", app: fmt.Sprintf("app_%d", i)}); overflowed {
+			flagged++
+		}
+	}
+
+	if flagged != 1 {
+		t.Errorf("%d applications of the heaviest user fail closed, want exactly the one that lost a value", flagged)
+	}
+
+	for w := 1; w < writers; w++ {
+		if n := r.perWriter[fmt.Sprintf("user_%d", w)]; n != maxRetiredPerUser {
+			t.Errorf("user_%d lost values: %d, want %d", w, n, maxRetiredPerUser)
+		}
 	}
 }
 
@@ -388,12 +569,12 @@ func TestRetiredStore_ExpiryRenewalAndSweep(t *testing.T) {
 	r.now = func() time.Time { return now }
 
 	key := retiredKeyOf(appOne)
-	r.record(key, []string{retiredSample})
+	r.record(key, testUserID, []string{retiredSample})
 
 	now = start.Add(retiredTTL / 2)
 
 	// The same value again renews its expiry and is kept once.
-	r.record(key, []string{retiredSample})
+	r.record(key, testUserID, []string{retiredSample})
 
 	if vals, _ := r.values(key); len(vals) != 1 || r.count != 1 {
 		t.Fatalf("values = %v, count = %d, want one value", vals, r.count)
@@ -409,8 +590,8 @@ func TestRetiredStore_ExpiryRenewalAndSweep(t *testing.T) {
 
 	r.sweep()
 
-	if vals, _ := r.values(key); len(vals) != 0 || r.count != 0 || len(r.apps) != 0 {
-		t.Errorf("after the sweep: values = %v, count = %d, apps = %d", vals, r.count, len(r.apps))
+	if vals, _ := r.values(key); len(vals) != 0 || r.count != 0 || len(r.apps) != 0 || len(r.perWriter) != 0 {
+		t.Errorf("after the sweep: values = %v, count = %d, apps = %d, writers = %d", vals, r.count, len(r.apps), len(r.perWriter))
 	}
 }
 
