@@ -6,7 +6,7 @@ export const SITE_NAME = 'Clever Cloud MCP';
 
 /** One-sentence description of the service, reused by structured data and llms.txt. */
 export const SITE_SUMMARY =
-  'A remote MCP server that lets Claude and ChatGPT inspect your Clever Cloud applications and add-ons, read their logs and metrics, and redeploy them, within a selection you choose for each connection.';
+  'A remote MCP server that lets Claude and ChatGPT inspect your Clever Cloud applications and add-ons, read their logs and metrics, and manage them (redeploy, restart, scale, domains, environment variables), within a selection you choose for each connection.';
 
 /** Connector URL users paste into Claude or ChatGPT: the MCP server's endpoint. */
 export const MCP_URL = 'https://mcp.clevercloud-mcp.samber.dev/mcp';
@@ -68,34 +68,59 @@ export const TOOLS: readonly Tool[] = [
   { name: 'list_organisations', summary: 'The organisations this connection can reach, your personal space included.', group: 'browse' },
   { name: 'list_applications', summary: 'The applications of one organisation, with their state.', group: 'browse' },
   { name: 'get_application', summary: 'One application: state, runtime, instances, domains and its latest deployments.', group: 'browse' },
+  { name: 'get_application_status', summary: 'Is my application healthy: state, latest deployment, running instances against the configured limits, in one call.', group: 'browse' },
+  { name: 'list_instances', summary: 'The running, starting and stopping instances of one application, with size and deployment.', group: 'browse' },
+  { name: 'list_scalers', summary: 'The configured scaling of one application: instance and size limits, and whether it scales on its own.', group: 'browse' },
+  { name: 'list_domains', summary: 'The domains routing to one application, the free default one and custom ones.', group: 'browse' },
+  { name: 'get_app_exposure', summary: 'Domains, TCP and UDP redirections and exposed variables of one application, values masked.', group: 'browse' },
+  { name: 'list_ssh_access', summary: 'The git address to push to, the deployment type and the branch of one application. Never keys.', group: 'browse' },
   { name: 'list_addons', summary: 'The add-ons (databases and other managed services) of one organisation, with provider and plan.', group: 'browse' },
   { name: 'get_addon', summary: 'One add-on: provider and plan, never its credentials.', group: 'browse' },
+  { name: 'list_addon_providers', summary: 'The kinds of add-on Clever Cloud can create, with their plans.', group: 'browse' },
+  { name: 'get_zone_info', summary: 'The zones Clever Cloud runs in, optionally filtered by name.', group: 'browse' },
 
   // Why something fails or is slow.
   { name: 'list_deployments', summary: 'The deployments of one application, newest first, with state and commit.', group: 'diagnose' },
-  { name: 'list_env', summary: 'The environment variable names of one application, with secret-looking values masked.', group: 'diagnose' },
+  { name: 'get_deployment', summary: 'One deployment: state, action, commit, start time and the recorded cause.', group: 'diagnose' },
+  { name: 'diff_deployments', summary: 'Two deployments of one application compared field by field.', group: 'diagnose' },
+  { name: 'get_deployment_logs', summary: 'What one deployment printed, oldest line first, scrubbed of masked values.', group: 'diagnose' },
   { name: 'get_logs', summary: 'A bounded window of the logs of an application or add-on, scrubbed of masked values.', group: 'diagnose' },
+  { name: 'search_logs', summary: 'A text searched in the logs of up to 5 applications of one organisation.', group: 'diagnose' },
+  { name: 'list_env', summary: 'The environment variable names of one application, with secret-looking values masked.', group: 'diagnose' },
+  { name: 'compare_environments', summary: 'The variable names of two applications compared: only in one, only in the other, in both. Never values.', group: 'diagnose' },
+  { name: 'health_report', summary: 'Up to 10 applications of one organisation checked at once, with the ones that have a problem.', group: 'diagnose' },
+  { name: 'list_metrics', summary: 'The metrics query_metrics can answer, with units and ranges, when the connection allows metrics.', group: 'diagnose' },
   { name: 'query_metrics', summary: 'CPU, memory, disk or network of an application or add-on over 1 hour to 7 days, when the connection allows metrics.', group: 'diagnose' },
 
-  // The only tool that changes something.
-  { name: 'redeploy_applications', summary: 'Rebuild and restart up to 10 applications on their current commit, on a read-write connection.', group: 'change' },
+  // What changes something: read-write connections only.
+  { name: 'redeploy_applications', summary: 'Rebuild and restart up to 10 applications on their current commit, optionally without the build cache.', group: 'change' },
+  { name: 'restart_applications', summary: 'Restart up to 10 applications now, keeping the build cache.', group: 'change' },
+  { name: 'stop_applications', summary: 'Stop up to 10 applications. They go offline until started.', group: 'change' },
+  { name: 'start_applications', summary: 'Start up to 5 stopped applications.', group: 'change' },
+  { name: 'cancel_deployments', summary: 'Cancel up to 10 deployments still in progress.', group: 'change' },
+  { name: 'scale_applications', summary: 'Change the instance and size limits of up to 3 applications. Scaling up costs money.', group: 'change' },
+  { name: 'add_domains', summary: 'Attach up to 10 domains to applications. It does not change DNS.', group: 'change' },
+  { name: 'remove_domains', summary: 'Detach up to 10 domains from applications.', group: 'change' },
+  { name: 'set_env_vars', summary: 'Write up to 10 environment variables. Values are write-only: never returned and never logged.', group: 'change' },
+  { name: 'delete_env_vars', summary: 'Remove up to 10 environment variables by name.', group: 'change' },
+  { name: 'rollback_applications', summary: 'Redeploy up to 10 applications at a commit you name.', group: 'change' },
 ];
 
 export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; description: string }[] = [
   {
     group: 'browse',
     title: 'See what you run',
-    description: 'List organisations, applications and add-ons, and read one in detail, within the selection you made.',
+    description: 'List organisations, applications and add-ons, and read one in detail: state, instances, scaling, domains, catalogs. Within the selection you made.',
   },
   {
     group: 'diagnose',
     title: 'Find out why',
-    description: 'Deployments, environment variable names with secrets masked, bounded logs and a fixed list of metrics.',
+    description: 'Deployments and their differences, environment variable names with secrets masked, bounded and searchable logs, a health report and a fixed list of metrics.',
   },
   {
     group: 'change',
-    title: 'Redeploy',
-    description: 'Rebuild an application on the commit it already runs. Read-write connections only.',
+    title: 'Change',
+    description: 'Redeploy, restart, stop, start, scale, domains, environment variables and rollback to a commit. Read-write connections only.',
   },
 ];
 
@@ -129,7 +154,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'What can the assistant do on my Clever Cloud account?',
     answer:
-      'It can list your organisations, applications and add-ons, read an application and its deployments, list environment variable names with secret values masked, read a bounded window of logs, read CPU, memory, disk and network metrics, and, on a read-write connection, redeploy applications. It cannot create, delete, scale or configure anything, or reach billing, members or SSH keys.',
+      'It can list your organisations, applications and add-ons, read an application and its deployments, list environment variable names with secret values masked, read a bounded window of logs, read CPU, memory, disk and network metrics, check the health of several applications at once, and, on a read-write connection, redeploy, restart, stop, start and scale applications, cancel deployments, add and remove domains, write and delete environment variables, and redeploy at a commit you name. It cannot create or delete applications or add-ons, or reach billing, members or SSH keys.',
   },
   {
     question: 'Can it see my secrets?',
@@ -139,7 +164,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'Can it deploy my code?',
     answer:
-      'Only a redeploy. The redeploy tool rebuilds and restarts the commit an application already runs, optionally without the build cache, for up to 10 applications per call. It cannot deploy a branch, a commit or an archive. A redeploy briefly interrupts the application and can cost money, and it is available only on a read-write connection.',
+      'It rebuilds code Clever Cloud already holds. Redeploy and restart use the commit an application already runs, and rollback redeploys a commit you name from the deployment list. It cannot deploy a branch or an archive. A redeploy, restart or rollback briefly interrupts the application and can cost money, and these tools are available only on a read-write connection. Environment variables can be written but never read back.',
   },
   {
     question: 'How do I limit what it can reach?',
@@ -154,7 +179,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'Is it free?',
     answer:
-      'Yes. The hosted service is free, with no promise of availability, and the server is open source under the MIT license. You can also run your own copy. Anything your assistant redeploys is billed by Clever Cloud as usual.',
+      'Yes. The hosted service is free, with no promise of availability, and the server is open source under the MIT license. You can also run your own copy. Anything your assistant redeploys or scales is billed by Clever Cloud as usual.',
   },
   {
     question: 'How do I revoke access and erase my data?',
@@ -172,4 +197,4 @@ export const FAQ: readonly FaqEntry[] = [
 ];
 
 /** Date (YYYY-MM-DD) of the last change to the privacy policy or the terms. Update it with every edit of either page. */
-export const LEGAL_UPDATED = '2026-12-04';
+export const LEGAL_UPDATED = '2026-12-16';

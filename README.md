@@ -1,6 +1,6 @@
 # Clever Cloud MCP
 
-> Connect ChatGPT or Claude to your Clever Cloud account. Your assistant can then tell you which applications and add-ons you run, whether an application is up, what was deployed last, what its logs say and how much CPU or memory it uses, and redeploy an application when you ask. You choose, for each connection, exactly what it can reach.
+> Connect ChatGPT or Claude to your Clever Cloud account. Your assistant can then tell you which applications and add-ons you run, whether an application is up, what was deployed last, what its logs say and how much CPU or memory it uses, and change an application (redeploy, restart, scale, domains, environment variables) when you ask. You choose, for each connection, exactly what it can reach.
 
 [![tag](https://img.shields.io/github/tag/samber/clevercloud-mcp.svg)](https://github.com/samber/clevercloud-mcp/releases)
 ![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.26-%23007d9c)
@@ -19,20 +19,59 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 ## 🛠️ Tools
 
-10 tools: 9 that only read and 1 that changes something. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
+35 tools: 24 that only read and 11 that change something. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
 
-| Tool                    | What it does                                                                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_organisations`    | The organisations this connection can reach, your personal space included.                                                                                                                                    |
-| `list_applications`     | The applications of one organisation, with their state.                                                                                                                                                       |
-| `get_application`       | One application: state, runtime, instance count, domains, last deployment and the most recent deployments.                                                                                                    |
-| `list_addons`           | The add-ons (databases and other managed services) of one organisation, with provider and plan.                                                                                                               |
-| `get_addon`             | One add-on: provider and plan. Never its credentials.                                                                                                                                                         |
-| `list_deployments`      | The deployments of one application, newest first, with state (`OK`, `WIP`, `FAIL`) and commit (default 10, up to 100).                                                                                        |
-| `list_env`              | The environment variable names of one application, with secret-looking values masked. Optionally the variables of its linked add-ons, all masked.                                                             |
-| `get_logs`              | A window of the logs of one application or add-on: the last hour by default, at most 24 hours and 200 lines per call, with an optional text filter. Lines are scrubbed of masked values.                      |
-| `query_metrics`         | One metric (`cpu`, `memory`, `disk`, `network_in` or `network_out`) of one application or add-on, averaged over `1h`, `6h`, `24h` or `7d`. Only when the connection allows metrics.                           |
-| `redeploy_applications` | Rebuilds and restarts up to 10 applications on their current commit, optionally without the build cache. Runs at once, briefly interrupts each application, one result per item. Read-write connections only. |
+**Read: see what you run**
+
+| Tool                     | What it does                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `list_organisations`     | The organisations this connection can reach, your personal space included.                                         |
+| `list_applications`      | The applications of one organisation, with their state.                                                            |
+| `get_application`        | One application: state, runtime, instances, domains and its latest deployments.                                    |
+| `get_application_status` | Is my application healthy: state, latest deployment, running instances against the configured limits, in one call. |
+| `list_instances`         | The running, starting and stopping instances of one application, with size and deployment.                         |
+| `list_scalers`           | The configured scaling of one application: instance and size limits, and whether it scales on its own.             |
+| `list_domains`           | The domains routing to one application, the free default one and custom ones.                                      |
+| `get_app_exposure`       | Domains, TCP and UDP redirections and exposed variables of one application, values masked.                         |
+| `list_ssh_access`        | The git address to push to, the deployment type and the branch of one application. Never keys.                     |
+| `list_addons`            | The add-ons (databases and other managed services) of one organisation, with provider and plan.                    |
+| `get_addon`              | One add-on: provider and plan, never its credentials.                                                              |
+| `list_addon_providers`   | The kinds of add-on Clever Cloud can create, with their plans.                                                     |
+| `get_zone_info`          | The zones Clever Cloud runs in, optionally filtered by name.                                                       |
+
+**Read: find out why**
+
+| Tool                   | What it does                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `list_deployments`     | The deployments of one application, newest first, with state and commit.                                            |
+| `get_deployment`       | One deployment: state, action, commit, start time and the recorded cause.                                           |
+| `diff_deployments`     | Two deployments of one application compared field by field.                                                         |
+| `get_deployment_logs`  | What one deployment printed, oldest line first, scrubbed of masked values.                                          |
+| `get_logs`             | A bounded window of the logs of an application or add-on, scrubbed of masked values.                                |
+| `search_logs`          | A text searched in the logs of up to 5 applications of one organisation.                                            |
+| `list_env`             | The environment variable names of one application, with secret-looking values masked.                               |
+| `compare_environments` | The variable names of two applications compared: only in one, only in the other, in both. Never values.             |
+| `health_report`        | Up to 10 applications of one organisation checked at once, with the ones that have a problem.                       |
+| `list_metrics`         | The metrics query_metrics can answer, with units and ranges, when the connection allows metrics.                    |
+| `query_metrics`        | CPU, memory, disk or network of an application or add-on over 1 hour to 7 days, when the connection allows metrics. |
+
+**Write: read-write connections only**
+
+| Tool                    | What it does                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `redeploy_applications` | Rebuild and restart up to 10 applications on their current commit, optionally without the build cache. |
+| `restart_applications`  | Restart up to 10 applications now, keeping the build cache.                                            |
+| `stop_applications`     | Stop up to 10 applications. They go offline until started.                                             |
+| `start_applications`    | Start up to 5 stopped applications.                                                                    |
+| `cancel_deployments`    | Cancel up to 10 deployments still in progress.                                                         |
+| `scale_applications`    | Change the instance and size limits of up to 3 applications. Scaling up costs money.                   |
+| `add_domains`           | Attach up to 10 domains to applications. It does not change DNS.                                       |
+| `remove_domains`        | Detach up to 10 domains from applications.                                                             |
+| `set_env_vars`          | Write up to 10 environment variables. Values are write-only: never returned and never logged.          |
+| `delete_env_vars`       | Remove up to 10 environment variables by name.                                                         |
+| `rollback_applications` | Redeploy up to 10 applications at a commit you name.                                                   |
+
+The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (3 to scale, 5 to start, 10 for the others).
 
 ## 🎛️ You choose what each connection can reach
 
@@ -40,7 +79,7 @@ After you sign in to Clever Cloud, and before you return to your assistant, a se
 
 - **Organisations**: all of them (including ones you join later), or only the ones you tick. Your personal space is listed first.
 - **Applications and add-ons**: all of them (including ones you create later), or only the ones you tick, such as `my-api` and `pg-main`.
-- **Access**: read-only, or read-write. A read-only connection never sees `redeploy_applications`, and the server refuses any change.
+- **Access**: read-only, or read-write. A read-only connection never sees a write tool, and the server refuses any change.
 - **Metrics**: a switch, on by default. Off, `query_metrics` disappears and no metrics token is ever requested.
 
 The defaults are all organisations, all resources, read-only, metrics on. The selection belongs to that one connection: connecting ChatGPT and Claude gives two independent selections. To change a selection, disconnect the connector and connect again.
@@ -50,8 +89,9 @@ The server checks the selection on every request it sends to Clever Cloud, befor
 ## 🚫 What it cannot do
 
 - **Show secret values.** Values of variables whose name contains `PASSWORD`, `SECRET`, `TOKEN`, `KEY`, `URI`, `URL`, `DSN`, `CERT`, `PASS`, `PWD`, `CRED`, `AUTH`, `PRIVATE`, `SALT`, `SIGN`, `WEBHOOK` or `CONN`, values shaped like credentials (`scheme://user:password@host`, `user:pass@tcp(...)`, `password=...`, PEM, JWT), and every add-on variable read `[masked]`. Masking is best effort: a secret stored under another name can still show. See [Security notes](docs/security.md#secrets).
-- **Deploy chosen code.** `redeploy_applications` only rebuilds the commit an application already runs. It cannot deploy a branch, a commit or an archive.
-- **Create, delete, scale or configure.** No tool creates or deletes applications or add-ons, changes scaling, sets environment variables, or touches billing, members, SSH keys or domains.
+- **Deploy chosen code.** `redeploy_applications` and `restart_applications` rebuild the commit an application already runs. Only `rollback_applications` takes a commit, and Clever Cloud must already know it. No tool deploys a branch or an archive.
+- **Create or delete.** No tool creates or deletes applications or add-ons, or touches billing, members or SSH keys.
+- **Read back a variable value.** `set_env_vars` writes a value and never returns it; its arguments are never logged. A variable written under a plain name (one without a secret-looking fragment) is not scrubbed from later logs.
 - **Run free-form queries.** Metrics come from a fixed list; logs from a bounded window.
 
 ## 🚀 Getting started
@@ -82,6 +122,8 @@ Available plans change often: check OpenAI's documentation before you start.
 - "Which environment variables does my-api have? Is `DATABASE_URL` set?"
 - "How much CPU has pg-main used over the last 24 hours?"
 - "Redeploy my-api without the build cache."
+- "Which of my applications have a problem right now?"
+- "Search the logs of my-api and web-front for `timeout`."
 
 ## 😰 Known limits
 

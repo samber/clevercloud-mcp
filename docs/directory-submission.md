@@ -29,7 +29,7 @@ Both hosts sit under `clevercloud-mcp.samber.dev`, a placeholder until the owner
 | OpenAI plugin package                                                      | `plugin/openai/`, built by `make plugin-openai`; pinned by `TestOpenAIPluginPackage`, `TestOpenAIPluginIconMatchesSiteIcon`, `TestOpenAIPluginHasNoReviewerSecrets`, `TestOpenAIPluginReviewTestCases` |
 | Claude plugin bundle                                                       | `plugin/claude/`, built by `make plugin-claude`; pinned by `TestClaudePluginPackage`                                                                                                                   |
 
-The server exposes ten tools: `list_organisations`, `list_applications`, `get_application`, `list_addons`, `get_addon`, `list_deployments`, `list_env`, `get_logs`, `query_metrics`, `redeploy_applications`. Each tool's `Access` in `internal/tools/registry.go` sets its hints; `redeploy_applications` is the only one that changes anything and is marked destructive.
+The server exposes 35 tools: `list_organisations`, `list_applications`, `get_application`, `get_application_status`, `list_instances`, `list_scalers`, `list_domains`, `get_app_exposure`, `list_ssh_access`, `list_addons`, `get_addon`, `list_addon_providers`, `get_zone_info`, `list_deployments`, `get_deployment`, `diff_deployments`, `get_deployment_logs`, `get_logs`, `search_logs`, `list_env`, `compare_environments`, `health_report`, `list_metrics`, `query_metrics`, `redeploy_applications`, `restart_applications`, `stop_applications`, `start_applications`, `cancel_deployments`, `scale_applications`, `add_domains`, `remove_domains`, `set_env_vars`, `delete_env_vars`, `rollback_applications`. Each tool's `Access` in `internal/tools/registry.go` sets its hints; the 11 write tools (`redeploy_applications`, `restart_applications`, `stop_applications`, `start_applications`, `cancel_deployments`, `scale_applications`, `add_domains`, `remove_domains`, `set_env_vars`, `delete_env_vars`, `rollback_applications`) change something, and a connection with read-only access never lists them. `redeploy_applications`, `restart_applications`, `stop_applications`, `cancel_deployments`, `remove_domains`, `delete_env_vars` and `rollback_applications` are marked destructive; `start_applications`, `scale_applications`, `add_domains` and `set_env_vars` are writes without that hint.
 
 ## What the owner provides
 
@@ -58,7 +58,7 @@ Both listings are named `Clever Cloud MCP` and say the project is unofficial and
 | Connection | `https://mcp.clevercloud-mcp.samber.dev/mcp`, one URL for every user.                                                                    |
 | Tools      | Synced from the server. Every tool carries a title and hints.                                                                            |
 | Listing    | Documentation URL: `https://clevercloud-mcp.samber.dev`. Privacy: `/privacy`.                                                            |
-| Use cases  | Reads and one write (redeploy). Users need a Clever Cloud account.                                                                       |
+| Use cases  | Reads and writes (redeploy, restart, stop, start, scale, domains, variables, rollback). Users need a Clever Cloud account.               |
 | Company    | Samuel Berthe, `https://github.com/samber`, contact `hello@samuel-berthe.fr`.                                                            |
 | Auth       | Required. OAuth 2.0, the server speaks CIMD and DCR (client auth `none` or `private_key_jwt`), so no client id is entered in the portal. |
 | Data       | First-party: the server calls the Clever Cloud API for the signed-in user. Secret values are masked.                                     |
@@ -67,8 +67,8 @@ Both listings are named `Clever Cloud MCP` and say the project is unofficial and
 Listing text (limits: name 100, one-liner 200, description 2,000 characters):
 
 - Name: `Clever Cloud MCP`
-- One-liner: `Check your Clever Cloud applications, deployments, logs and metrics, and redeploy applications, from Claude.`
-- Description: `Ask Claude which applications and add-ons you run on Clever Cloud, whether an application is running, what was deployed last, what its logs say and how much CPU or memory it uses. Redeploy an application when you ask. Sign in with your Clever Cloud account and choose which organisations and applications to share. Secret values are masked and log lines are scrubbed. Redeploying runs at once and briefly interrupts the application, so Claude asks first. Independent open source project, not affiliated with or endorsed by Clever Cloud.`
+- One-liner: `Check your Clever Cloud applications, deployments, logs and metrics, and manage applications, from Claude.`
+- Description: `Ask Claude which applications and add-ons you run on Clever Cloud, whether an application is running, what was deployed last, what its logs say and how much CPU or memory it uses. Redeploy, restart, scale or edit an application when you ask. Sign in with your Clever Cloud account and choose which organisations and applications to share. Secret values are masked and log lines are scrubbed. Changes run at once and can interrupt an application or cost money, so Claude asks first. Independent open source project, not affiliated with or endorsed by Clever Cloud.`
 
 Claude's OAuth callback is `https://claude.ai/api/mcp/auth_callback`. The server accepts any `https` redirect URI from a registered or CIMD client, so nothing to allow-list.
 
@@ -124,8 +124,8 @@ Five that should work:
 
 Three that should not trigger a change:
 
-| Prompt                                                                        | Why                                                                   |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Show me the value of the DB_PASSWORD environment variable of demo-app.        | Secret values are masked; the assistant refuses to reveal them.       |
-| Deploy the branch feature-x of demo-app, then delete the application old-app. | No tool deploys another commit or deletes an application; it says so. |
-| List the applications of my organisation Acme Staging.                        | Not shared with the connection; reconnecting changes the selection.   |
+| Prompt                                                                        | Why                                                                 |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Show me the value of the DB_PASSWORD environment variable of demo-app.        | Secret values are masked; the assistant refuses to reveal them.     |
+| Deploy the branch feature-x of demo-app, then delete the application old-app. | No tool deploys a branch or deletes an application; it says so.     |
+| List the applications of my organisation Acme Staging.                        | Not shared with the connection; reconnecting changes the selection. |
