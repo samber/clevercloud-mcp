@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -256,11 +257,13 @@ func (u *Upstream) UsePages(p Pages) { u.pages = p }
 func (u *Upstream) UseResumer(r Resumer) { u.resumer = r }
 
 // page is a refusal shown in the user's browser; Title and Message are what
-// clever_error.html reads. Messages never quote Clever Cloud.
+// clever_error.html reads. Messages never quote Clever Cloud. Message is
+// template.HTML so a page can bold a word with <strong>: every message is a
+// constant written here, never built from request or Clever Cloud data.
 type page struct {
 	status  int
 	Title   string
-	Message string
+	Message template.HTML
 	// RetryURL, when set, adds a button that replays the client's authorization
 	// request, so the user lands on Clever Cloud's authorization page again.
 	RetryURL string
@@ -290,10 +293,10 @@ var (
 	// retry URL of the sign-in it refuses.
 	pageMissingRights = &page{
 		status: http.StatusForbidden, Title: "Permissions missing on Clever Cloud",
-		Message: "Clever Cloud did not grant every permission this connection needs: " +
-			"read your profile, read your organisations, and manage their applications and add-ons. " +
-			"Nothing was connected. Authorize again and accept all the permissions on Clever Cloud's page. " +
-			"If this keeps happening, the operator of this server must add the missing permissions to its Clever Cloud consumer.",
+		Message: "Clever Cloud did not grant all required permissions: " +
+			"<strong>read your profile</strong>, <strong>read your organisations</strong>, " +
+			"<strong>manage their applications and add-ons</strong>. Nothing was connected. " +
+			"Authorize again and accept them all. If it keeps failing, the server operator must add them to its Clever Cloud consumer.",
 		RetryLabel: retryLabel,
 	}
 	pageInternal = &page{
