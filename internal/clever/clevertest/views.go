@@ -43,7 +43,7 @@ func selfView(id string) map[string]any {
 		"preferredMFA":   "NONE",
 		"hasPassword":    true,
 		"lang":           "en",
-		"creationDate":   fixedCreationDate,
+		keyCreationDate:  fixedCreationDate,
 	}
 }
 
@@ -84,7 +84,7 @@ func flavorView() map[string]any {
 	return map[string]any{
 		keyName:                "XS",
 		"gpus":                 0,
-		"price":                0.0,
+		keyPrice:               0.0,
 		"available":            true,
 		"microservice":         false,
 		"nice":                 0,
@@ -114,8 +114,8 @@ func appView(o *orgState, a *appState) map[string]any {
 			"type":                instanceTypeNode,
 			"version":             "24",
 			"variant":             map[string]any{"id": "variant_node", "slug": instanceTypeNode, keyName: "Node.js", "deployType": "git"},
-			"minInstances":        1,
-			"maxInstances":        1,
+			"minInstances":        a.minInstances,
+			"maxInstances":        a.maxInstances,
 			"maxAllowedInstances": appMaxInstances,
 			"flavors":             []any{flavorView()},
 			"defaultEnv":          map[string]any{},
@@ -129,9 +129,9 @@ func appView(o *orgState, a *appState) map[string]any {
 			"url":          "git+ssh://git@push.example.test/" + a.ID + ".git",
 			"httpUrl":      "https://push.example.test/" + a.ID + ".git",
 		},
-		"vhosts":                    []any{map[string]any{"fqdn": strings.ToLower(name) + ".example.test"}},
+		"vhosts":                    vhostViews(a, name),
 		"env":                       envPairs(a.Env),
-		"creationDate":              fixedCreationDate,
+		keyCreationDate:             fixedCreationDate,
 		"last_deploy":               fixedLastDeploy,
 		"archived":                  false,
 		"stickySessions":            false,
@@ -141,7 +141,7 @@ func appView(o *orgState, a *appState) map[string]any {
 		"redeployOnLinkedEnvChange": false,
 		"separateBuild":             false,
 		"ownerId":                   o.id,
-		"state":                     appStateUp,
+		keyState:                    appStateUp,
 		"forceHttps":                "DISABLED",
 		"branch":                    "master",
 	}
@@ -154,14 +154,14 @@ func addonView(a *addonState) map[string]any {
 	}
 
 	return map[string]any{
-		"id":           a.ID,
-		"realId":       a.RealID,
-		keyName:        a.Name,
-		"region":       zoneID,
-		"zoneId":       zoneID,
-		"creationDate": fixedCreationDate,
-		"configKeys":   slices.Sorted(maps.Keys(a.Env)),
-		"tags":         []any{},
+		"id":            a.ID,
+		"realId":        a.RealID,
+		keyName:         a.Name,
+		"region":        zoneID,
+		"zoneId":        zoneID,
+		keyCreationDate: fixedCreationDate,
+		"configKeys":    slices.Sorted(maps.Keys(a.Env)),
+		"tags":          []any{},
 		"provider": map[string]any{
 			"id":           provider,
 			keyName:        provider,
@@ -174,7 +174,7 @@ func addonView(a *addonState) map[string]any {
 			"id":       "plan_dev",
 			keyName:    "DEV",
 			"slug":     "dev",
-			"price":    0.0,
+			keyPrice:   0.0,
 			"zones":    []any{zoneID},
 			"features": []any{map[string]any{keyName: "storage", "type": "BYTES", keyValue: "268435456"}},
 		},
@@ -190,7 +190,7 @@ func deploymentView(userID string, d deploymentState) map[string]any {
 	return map[string]any{
 		"id":        d.seq,
 		"uuid":      d.UUID,
-		"state":     state,
+		keyState:    state,
 		"action":    "DEPLOY",
 		"instances": 1,
 		"author":    map[string]any{"id": userID, keyName: "User " + userID},
@@ -209,7 +209,7 @@ func summaryApp(a *appState) map[string]any {
 		"variantSlug":     instanceTypeNode,
 		"archived":        false,
 		"homogeneous":     false,
-		"state":           appStateUp,
+		keyState:          appStateUp,
 		"commit":          "",
 		"variantLogoUrl":  "https://assets.example.test/node.svg",
 		"systemTags":      []any{},
@@ -296,4 +296,19 @@ func summaryView(userID string, personal *orgState, orgs []*orgState) map[string
 		},
 		"organisations": out,
 	}
+}
+
+// vhostViews lists the application's domains; an application with none seeded
+// has one default domain, as every real application does.
+func vhostViews(a *appState, name string) []any {
+	if len(a.Domains) == 0 {
+		return []any{map[string]any{"fqdn": strings.ToLower(name) + ".example.test"}}
+	}
+
+	out := make([]any, 0, len(a.Domains))
+	for _, d := range a.Domains {
+		out = append(out, map[string]any{"fqdn": d})
+	}
+
+	return out
 }

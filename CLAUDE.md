@@ -26,21 +26,22 @@
 - `internal/accounts`: ends a user's connection. `Disconnect` (CLI): delete rows, then revoke the Clever Cloud token. `RevokeClient` (one client; last one deletes the user), called by the revoke hook. `Disconnect` deletes under the token it read (`DeleteUserIfToken`), retries once.
 - `internal/brand`: site `tokens.css`, `favicon.svg`, Schibsted Grotesk font (OFL), embedded for authorization pages; `ProductName` "Clever Cloud MCP". Tests keep copies byte-identical to `site/`.
 - `internal/clever`: Clever Cloud API client and the wall.
-  - `Operations` (`operations.go`) = allowlist. Each `Op`: name, method, path, `Class`, `OrgParam`, `ResourceParam`/`ResourceKind`, flags `PreGrant`, `NotInSpec`, `Stream`, `ResourceArg`.
+  - `Operations` (`operations.go`) = allowlist. Each `Op`: name, method, path, `Class`, `OrgParam`, `ResourceParam`/`ResourceKind`, flags `PreGrant`, `NotInSpec`, `Stream`, `ResourceArg`, `Catalog`, `ExtraParams` (deployment id, domain, env name).
   - `endpoints.txt` derived from `Operations` (`TestEndpointsFileMatchesOperations`). `NotInSpec` ops (`stats_token`) stay out of it.
   - `Client.do` builds, signs (`oauth1.go`, HMAC-SHA1), walls, retries, sends every API request. Method+path outside the table: `KindNotAllowed`, no network call.
   - Only other egress: `sendMetrics` (PromQL proxy, basic auth with the stats token, no OAuth signature). Caller checks the grant first.
   - `wall.go`: checks every non-`PreGrant` call against its `grants.Grant` before building it. Org from route, resource from path or `ResourceArg`. No grant: `ErrNoGrant`.
   - Add-on ids: wall resolves a provider real id to the public `addon_...` id via `get_addon`, cache 2 min per grant-bound client, which lives one tool call (`Client.For` per call): in practice one lookup per add-on call. Under a resource selection an unselected public `addon_...` id is refused before any lookup. Lookup failure refuses (`ErrAddonLookup`, fail closed).
-  - `UserClient` (`userclient.go`): grant-bound client from `Client.For(cred, grant)`. List results filtered by the grant.
+  - `UserClient` (`userclient.go`, `userclient_manage.go`): grant-bound client from `Client.For(cred, grant)`. List results filtered by the grant.
+  - Writes (all on one application, class `write`): redeploy (`RedeployCommit` takes an optional commit hash), stop, cancel deployment, update scaling, domains, env variables. `write` drains the answer unread (Clever Cloud answers with the whole application, env included). `PutEnvVar` values never reach an error or a log (`envValueBody` redacts). Catalog reads (`Catalog` ops: add-on providers, flavors, zones) need a usable grant, no organisation.
   - `LinkedAddonEnvForScrub`: reads every linked add-on's env, granted or not, for log scrubbing only. Never returned to a tool.
-  - Retries: 429 with `Retry-After` <= 10 s for GET and DELETE; 5xx for GET only, backoff + jitter. POST never retried. Redirects never followed. 30 s per attempt, 8 MiB body cap.
+  - Retries: 429 with `Retry-After` <= 10 s for GET and DELETE; 5xx for GET only, backoff + jitter. No write (POST, PUT, DELETE) retried on 5xx; POST and PUT never retried on 429. Redirects never followed. 30 s per attempt, 8 MiB body cap.
   - 401 on a grant-bound call: `ErrUpstreamAuth` (tools answer "reconnect"). User kept.
-  - `api/` generated (never edit). `make generate`: `gen/filterspec` filters the spec, rewrites OpenAPI 3.1 to 3.0.3, runs `oapi-codegen`. Generated client sends through `apiDoer`, which refuses `PreGrant`, `NotInSpec`, `Stream` ops.
+  - `api/` generated (never edit). `make generate`: `gen/filterspec` filters the spec, rewrites OpenAPI 3.1 and 3.2 to 3.0.3, runs `oapi-codegen`. Generated client sends through `apiDoer`, which refuses `PreGrant`, `NotInSpec`, `Stream` ops and, unless the grant selects every organisation, the account list (`Catalog` ops need no such selection).
   - `ReadSSE` (`sse.go`) reads log streams with hard caps (`maxLogEvents`, `maxLogBytes`); `StreamSSE` ends a stream at `streamTimeout` (20 s) with the events read and `more`. Log lines come back uncut (the tools scrub, then cut).
   - Stats tokens: grant checked before the cache, keyed by user id, kept `statsTokenCacheTTL` (4 min) at most.
   - `metrics.go`: stats token mint, PromQL templates, series filter. Every upstream shape there is a GUESS (see GUESS list).
-  - `clevertest/`: fake Clever Cloud (OAuth1 with signature check, summary, lists, env, logs SSE, redeploy, stats token, PromQL). Tests using it live in `package clever_test`.
+  - `clevertest/`: fake Clever Cloud (OAuth1 with signature check, summary, lists, env, logs SSE, redeploy and the application management routes, product catalogs, stats token, PromQL). Tests using it live in `package clever_test`.
 - `internal/cleverauth`: Clever Cloud sign-in behind `mcpauth` (`mcpauth.Upstream`) plus the selection page.
   - `Start`: request token, secret sealed with the keyring before parking, `state=<pending id>` appended to `oauth_callback` (OAuth 1.0a has no `state`).
   - `Finish`: verifier exchange, `/v2/self`, account read, user + sealed token swapped in one transaction (`SwapCleverToken`), the replaced token revoked. Page and step are built before the swap. Failure after the exchange revokes the new token (detached context, `RevokeTimeout`).
@@ -124,7 +125,7 @@ Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-
 - **Grant**: one connection's selection, keyed (user, MCP client): access `read`/`write`, org mode `all`/`only`, resource mode `all`/`only`, `metrics_enabled`, listed ids. "All" covers resources created later.
 - **Selection page**: `cleverauth` page between Clever Cloud sign-in and the redirect to the client. Changing a selection = reconnecting.
 - **Wall**: the grant check inside `internal/clever` before any request. Source of truth. Registry gate in `internal/tools` only hides tools and words errors.
-- **Class**: what an operation needs: `read`, `write` (refused read-only), `secret` (env reads, allowed read-only, values masked), `metrics` (refused when metrics off).
+- **Class**: what an operation needs: `read`, `write` (refused read-only), `secret` (env reads incl. exposed env, allowed read-only, values masked), `metrics` (refused when metrics off).
 - **Masking**: env values replaced by `[masked]` (name fragments, credential value shapes, every add-on value). Best effort. Fragments and shapes: `internal/mask/mask.go`, `docs/security.md` "Secrets".
 - **Scrubber**: removes noted secret values (raw, query-, path-, JSON-escaped, trimmed, per line) from log lines. Overflow fails closed.
 - **Warp 10 / PromQL proxy**: Clever Cloud's metrics store, queried here only through a Prometheus-compatible proxy with templated queries. No free-form query.

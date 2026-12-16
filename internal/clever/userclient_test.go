@@ -25,9 +25,11 @@ const (
 	orgA     = "orga_1"
 	orgB     = "orga_2"
 
-	appOne   = "app_1"
-	appTwo   = "app_2"
-	appForgn = "app_x"
+	appOne = "app_1"
+	// appOneName is the name the fixture gives appOne.
+	appOneName = "web"
+	appTwo     = "app_2"
+	appForgn   = "app_x"
 
 	addonOne     = "addon_1"
 	addonOneReal = "real_1"
@@ -100,9 +102,12 @@ func fixture() []clevertest.Org {
 			ID: orgA, Name: "Acme",
 			Apps: []clevertest.App{
 				{
-					ID: appOne, Name: "web", Logs: logLines,
-					Env:    map[string]string{"DB_PASSWORD": passwordValue, "A_PLAIN": "x"},
-					Linked: []string{addonOne, addonTwo},
+					ID: appOne, Name: appOneName, Logs: logLines,
+					Env:     map[string]string{"DB_PASSWORD": passwordValue, "A_PLAIN": "x"},
+					Linked:  []string{addonOne, addonTwo},
+					Exposed: map[string]string{"EXPOSED_B": "b-value", "EXPOSED_A": "a-value"},
+					TCP:     []clevertest.Redirection{{Namespace: namespaceDefault, Port: 5000}},
+					UDP:     []clevertest.Redirection{{Namespace: namespaceDefault, Port: 5001}},
 					Deployments: []clevertest.Deployment{
 						{UUID: "dep_1", State: "OK", Commit: "abc123", Date: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)},
 					},
@@ -316,7 +321,7 @@ func TestApplications_FilteredByGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(apps) != 1 || apps[0].ID != appOne || apps[0].Name != "web" {
+	if len(apps) != 1 || apps[0].ID != appOne || apps[0].Name != appOneName {
 		t.Fatalf("apps = %+v", apps)
 	}
 
@@ -386,7 +391,7 @@ func TestDetails_DecodeTheFieldsTheToolsNeed(t *testing.T) {
 	}
 
 	want := clever.ApplicationDetail{
-		Application:  clever.Application{ID: appOne, Name: "web", State: "SHOULD_BE_UP", Zone: "par", Branch: "master", VariantSlug: "node"},
+		Application:  clever.Application{ID: appOne, Name: appOneName, State: "SHOULD_BE_UP", Zone: zoneParis, Branch: "master", VariantSlug: "node"},
 		Version:      "24",
 		MinInstances: 1, MaxInstances: 1,
 		Domains: []string{"web.example.test"},
@@ -416,7 +421,7 @@ func TestAddonAndDeployments_DecodeTheFieldsTheToolsNeed(t *testing.T) {
 	}
 
 	wantAddon := clever.AddonDetail{
-		Addon:  clever.Addon{ID: addonOne, Name: "db", ProviderID: "postgresql-addon", PlanSlug: "dev", Zone: "par"},
+		Addon:  clever.Addon{ID: addonOne, Name: "db", ProviderID: "postgresql-addon", PlanSlug: "dev", Zone: zoneParis},
 		RealID: addonOneReal, PlanName: "DEV",
 	}
 	if addon != wantAddon {

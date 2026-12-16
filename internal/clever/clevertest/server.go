@@ -58,6 +58,10 @@ const (
 	keyMessage = "message"
 	keyType    = "type"
 	keyValue   = "value"
+	// keyState, keyPrice and keyCreationDate repeat across the views.
+	keyState        = "state"
+	keyPrice        = "price"
+	keyCreationDate = "creationDate"
 	// statusClientGone is nginx's convention for a request the client abandoned;
 	// it only labels the record, nothing is sent.
 	statusClientGone = 499
@@ -183,6 +187,8 @@ type call struct {
 	params map[string]string
 	userID string
 	auth   authResult
+	// body is the request body, capped at maxRequestBody.
+	body []byte
 }
 
 // ServeHTTP implements http.Handler.
@@ -259,7 +265,7 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	case !matched:
 		writeError(w, http.StatusNotFound, "no such route")
 	default:
-		s.dispatch(&call{s: s, w: w, r: r, op: op, params: params, userID: auth.userID, auth: auth})
+		s.dispatch(&call{s: s, w: w, r: r, op: op, params: params, userID: auth.userID, auth: auth, body: body})
 	}
 }
 

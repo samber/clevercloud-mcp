@@ -42,23 +42,9 @@ func (c *Client) apiClient(cred Credentials, g *grants.Grant) (*api.ClientWithRe
 
 // Do implements api.HttpRequestDoer.
 func (d apiDoer) Do(req *http.Request) (*http.Response, error) {
-	base, err := url.Parse(d.c.baseURL)
+	op, params, err := d.route(req)
 	if err != nil {
-		return nil, &Error{Kind: KindNotAllowed, Cause: stripURL(err)}
-	}
-
-	if req.URL.Scheme != base.Scheme || req.URL.Host != base.Host {
-		return nil, &Error{Kind: KindNotAllowed}
-	}
-
-	path, ok := strings.CutPrefix(req.URL.EscapedPath(), strings.TrimRight(base.EscapedPath(), "/"))
-	if !ok {
-		return nil, &Error{Kind: KindNotAllowed}
-	}
-
-	op, params, ok := matchOp(req.Method, path)
-	if !ok {
-		return nil, &Error{Kind: KindNotAllowed}
+		return nil, err
 	}
 
 	// The sign-in routes skip the grant wall, the stats token has no generated
@@ -69,7 +55,9 @@ func (d apiDoer) Do(req *http.Request) (*http.Response, error) {
 
 	// The account-wide list is filtered by the typed method, which the generated
 	// client bypasses: only a selection of every organisation may see it as is.
-	if op.OrgParam == "" && (d.grant == nil || d.grant.OrgMode != grants.ModeAll) {
+	// A public catalog holds nothing to filter, so it needs no such selection
+	// (the wall still wants a usable grant).
+	if op.OrgParam == "" && !op.Catalog && (d.grant == nil || d.grant.OrgMode != grants.ModeAll) {
 		return nil, &Error{Kind: KindNotAllowed}
 	}
 
@@ -90,6 +78,31 @@ func (d apiDoer) Do(req *http.Request) (*http.Response, error) {
 	resp.Body = &cappedBody{ReadCloser: resp.Body, remaining: d.c.maxResponseBytes}
 
 	return resp, nil
+}
+
+// route maps a request to its Operations entry and path parameters; a request
+// for another host or for a route outside the table is refused.
+func (d apiDoer) route(req *http.Request) (Op, map[string]string, error) {
+	base, err := url.Parse(d.c.baseURL)
+	if err != nil {
+		return Op{}, nil, &Error{Kind: KindNotAllowed, Cause: stripURL(err)}
+	}
+
+	if req.URL.Scheme != base.Scheme || req.URL.Host != base.Host {
+		return Op{}, nil, &Error{Kind: KindNotAllowed}
+	}
+
+	path, ok := strings.CutPrefix(req.URL.EscapedPath(), strings.TrimRight(base.EscapedPath(), "/"))
+	if !ok {
+		return Op{}, nil, &Error{Kind: KindNotAllowed}
+	}
+
+	op, params, ok := matchOp(req.Method, path)
+	if !ok {
+		return Op{}, nil, &Error{Kind: KindNotAllowed}
+	}
+
+	return op, params, nil
 }
 
 // cappedBody fails a read with a KindMalformed *Error once more than the allowed

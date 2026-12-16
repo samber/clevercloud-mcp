@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -29,7 +30,11 @@ const (
 	// cache. Clever Cloud treats any other value, or none, as "use the cache".
 	useCacheOff   = "no"
 	paramUseCache = "useCache"
+	paramCommit   = "commit"
 )
+
+// commitPattern accepts a git commit hash, abbreviated or full (SHA-1 or SHA-256).
+var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
 var (
 	opListOrganisations = mustOp("list_organisations")
@@ -429,9 +434,25 @@ func (u *UserClient) AddonEnv(ctx context.Context, org, addonID string) (EnvSet,
 // its id. useCache false builds without the build cache. The request is never
 // retried: a retry could start a second deployment.
 func (u *UserClient) Redeploy(ctx context.Context, org, app string, useCache bool) (string, error) {
-	var query url.Values
+	return u.RedeployCommit(ctx, org, app, "", useCache)
+}
+
+// RedeployCommit is Redeploy for a given commit (a hash, which also rolls the
+// application back to it); an empty commit deploys the current one. A commit that
+// is not a hex hash is refused before any request.
+func (u *UserClient) RedeployCommit(ctx context.Context, org, app, commit string, useCache bool) (string, error) {
+	query := url.Values{}
+
+	if commit != "" {
+		if !commitPattern.MatchString(commit) {
+			return "", grants.ErrInvalidRequest
+		}
+
+		query.Set(paramCommit, commit)
+	}
+
 	if !useCache {
-		query = url.Values{paramUseCache: {useCacheOff}}
+		query.Set(paramUseCache, useCacheOff)
 	}
 
 	var wire struct {

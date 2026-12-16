@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestOperations_AllPathsAreOrganisationScoped(t *testing.T) {
 			continue
 		}
 
-		scoped := strings.HasPrefix(op.PathTemplate, "/v2/organisations") ||
+		scoped := op.Catalog || strings.HasPrefix(op.PathTemplate, "/v2/organisations") ||
 			strings.HasPrefix(op.PathTemplate, "/v4/logs/organisations/{orgId}/") ||
 			strings.HasPrefix(op.PathTemplate, "/v4/stats/organisations/{orgId}/")
 		if !scoped {
@@ -45,9 +46,9 @@ func TestOperations_AllPathsAreOrganisationScoped(t *testing.T) {
 			t.Errorf("%s: %s must not use a /self route", op.Name, op.PathTemplate)
 		}
 
-		// Only the organisation list has no organisation in its path.
+		// Only the organisation list and the public catalogs have no organisation in their path.
 		if op.OrgParam == "" {
-			if op.PathTemplate != "/v2/organisations" {
+			if op.PathTemplate != "/v2/organisations" && !op.Catalog {
 				t.Errorf("%s: no OrgParam", op.Name)
 			}
 
@@ -75,7 +76,7 @@ func TestOperations_SelfRoutesAreOnlySignIn(t *testing.T) {
 	}
 }
 
-func TestOperations_WriteOpsAreOnlyRedeploy(t *testing.T) {
+func TestOperations_WriteOpsAreTheKnownSet(t *testing.T) {
 	t.Parallel()
 
 	var writes []string
@@ -83,17 +84,75 @@ func TestOperations_WriteOpsAreOnlyRedeploy(t *testing.T) {
 	for _, op := range Operations {
 		if op.Class == grants.ClassWrite {
 			writes = append(writes, op.Method+" "+op.PathTemplate)
+
+			// Every write acts on one application: no organisation-level or account-level write.
+			if op.OrgParam == "" || op.ResourceParam == "" || op.ResourceKind != grants.KindApp {
+				t.Errorf("%s: a write must name an organisation and an application", op.Name)
+			}
 		}
 
-		// Any non-GET operation outside the sign-in must be the redeploy or the stats token.
+		// Any non-GET operation outside the sign-in must be a write or the stats token.
 		if op.Method != http.MethodGet && !op.PreGrant && op.Class != grants.ClassWrite && op.Class != grants.ClassMetrics {
 			t.Errorf("%s: non-GET with class %v", op.Name, op.Class)
 		}
 	}
 
-	want := "POST /v2/organisations/{id}/applications/{appId}/instances"
-	if len(writes) != 1 || writes[0] != want {
-		t.Fatalf("write operations = %v, want only %q", writes, want)
+	want := []string{
+		"POST /v2/organisations/{id}/applications/{appId}/instances",
+		"DELETE /v2/organisations/{id}/applications/{appId}/instances",
+		"DELETE /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId}/instances",
+		"PUT /v2/organisations/{id}/applications/{appId}",
+		"PUT /v2/organisations/{id}/applications/{appId}/vhosts/{domain}",
+		"DELETE /v2/organisations/{id}/applications/{appId}/vhosts/{domain}",
+		"PUT /v2/organisations/{id}/applications/{appId}/env/{envName}",
+		"DELETE /v2/organisations/{id}/applications/{appId}/env/{envName}",
+	}
+
+	slices.Sort(writes)
+	slices.Sort(want)
+
+	if !slices.Equal(writes, want) {
+		t.Fatalf("write operations = %v, want %v", writes, want)
+	}
+}
+
+// isPlainCatalogRead reports whether op is a GET of class read that names nothing.
+func isPlainCatalogRead(op Op) bool {
+	return op.Method == http.MethodGet && op.Class == grants.ClassRead && !op.PreGrant && !op.NotInSpec &&
+		op.OrgParam == "" && op.ResourceParam == "" && !op.ResourceArg && len(pathParams(op.PathTemplate)) == 0
+}
+
+func TestOperations_CatalogOpsAreReadOnlyGets(t *testing.T) {
+	t.Parallel()
+
+	var names []string
+
+	for _, op := range Operations {
+		if !op.Catalog {
+			continue
+		}
+
+		names = append(names, op.Name)
+
+		if !isPlainCatalogRead(op) {
+			t.Errorf("%s: a catalog op must be a plain GET of class read with no parameter, got %+v", op.Name, op)
+		}
+	}
+
+	slices.Sort(names)
+
+	if want := []string{"list_addon_providers", "list_flavors", "list_zones"}; !slices.Equal(names, want) {
+		t.Fatalf("catalog ops = %v, want %v", names, want)
+	}
+}
+
+func TestOperations_OnlyAccountListAndCatalogsHaveNoOrganisation(t *testing.T) {
+	t.Parallel()
+
+	for _, op := range Operations {
+		if !op.PreGrant && !op.Catalog && op.OrgParam == "" && op.Name != "list_organisations" {
+			t.Errorf("%s: no organisation and not a catalog", op.Name)
+		}
 	}
 }
 
@@ -115,7 +174,8 @@ func TestOperations_ClassSecretOnEnvOps(t *testing.T) {
 	t.Parallel()
 
 	for _, op := range Operations {
-		isEnv := strings.HasSuffix(op.PathTemplate, "/env")
+		// GET routes only: the env write routes (PUT, DELETE) are writes, not secret reads.
+		isEnv := op.Method == http.MethodGet && (strings.HasSuffix(op.PathTemplate, "/env") || strings.HasSuffix(op.PathTemplate, "/exposed_env"))
 		if isEnv && op.Class != grants.ClassSecret {
 			t.Errorf("%s: env route with class %v, want secret", op.Name, op.Class)
 		}
@@ -133,7 +193,7 @@ func TestOperations_ClassSecretOnEnvOps(t *testing.T) {
 		}
 	}
 
-	const envOps = 3 // application env, linked add-on env, add-on env
+	const envOps = 4 // application env, exposed env, linked add-on env, add-on env
 	if n != envOps {
 		t.Fatalf("secret ops = %d, want %d", n, envOps)
 	}

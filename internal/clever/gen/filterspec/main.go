@@ -15,7 +15,7 @@
 //  3. Keep only "tags" used by a kept operation.
 //  4. Prune "components" entries not reachable through a "$ref" from the kept
 //     operations; every security scheme is kept.
-//  5. Only for an OpenAPI 3.1 input: rewrite 3.1 schema keywords that
+//  5. Only for an OpenAPI 3.1 or 3.2 input: rewrite 3.1 schema keywords that
 //     oapi-codegen (OpenAPI 3.0) cannot read, and set "openapi" to 3.0.3:
 //     type arrays with "null" become "nullable", numeric exclusive bounds
 //     become minimum/maximum plus boolean flags, "const" becomes a
@@ -57,8 +57,10 @@ const (
 	// downgradedVersion is the OpenAPI version written after a 3.1 input is
 	// rewritten into 3.0 keywords, the latest 3.0 patch oapi-codegen reads.
 	downgradedVersion = "3.0.3"
-	// openAPI31Prefix identifies inputs that need the 3.1 to 3.0 rewrite.
+	// openAPI31Prefix and openAPI32Prefix identify inputs that need the 3.1 to
+	// 3.0 rewrite: 3.2 keeps the 3.1 schema dialect, so the same rewrite applies.
 	openAPI31Prefix = "3.1."
+	openAPI32Prefix = "3.2."
 	// endpointsFileName and filteredSpecFileName live in internal/clever.
 	endpointsFileName    = "endpoints.txt"
 	filteredSpecFileName = "openapi.filtered.json"
@@ -253,7 +255,7 @@ func filterSpec(spec map[string]any, endpoints []endpoint) (map[string]any, erro
 		out["components"] = pruned
 	}
 
-	if version, ok := out["openapi"].(string); ok && strings.HasPrefix(version, openAPI31Prefix) {
+	if version, ok := out["openapi"].(string); ok && needsDowngrade(version) {
 		out["paths"] = downgradeSchemas(out["paths"])
 		if components, ok := out["components"]; ok {
 			out["components"] = downgradeSchemas(components)
@@ -745,4 +747,10 @@ func dropNullMembers(schema map[string]any) {
 			schema[key] = kept
 		}
 	}
+}
+
+// needsDowngrade reports whether an "openapi" version uses the 3.1 schema
+// dialect (3.1.x and 3.2.x) that oapi-codegen cannot read.
+func needsDowngrade(version string) bool {
+	return strings.HasPrefix(version, openAPI31Prefix) || strings.HasPrefix(version, openAPI32Prefix)
 }

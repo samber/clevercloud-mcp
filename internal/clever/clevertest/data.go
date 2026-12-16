@@ -39,6 +39,18 @@ type App struct {
 	Linked []string
 	// Deployments seeds the deployment list.
 	Deployments []Deployment
+	// Domains seeds the application's domains (fqdn); empty serves one default domain.
+	Domains []string
+	// Exposed is the environment the application exposes to its dependents.
+	Exposed map[string]string
+	// TCP and UDP seed the port redirections.
+	TCP, UDP []Redirection
+}
+
+// Redirection is a TCP or UDP port redirection of an App.
+type Redirection struct {
+	Namespace string
+	Port      int
 }
 
 // Addon is an add-on of an Org.
@@ -81,6 +93,11 @@ type orgState struct {
 type appState struct {
 	App
 	deployments []deploymentState
+	// stopped is true after an undeploy: no instance is listed.
+	stopped bool
+	// scaling holds the last update's bounds, served back by the application views.
+	minInstances, maxInstances int
+	minFlavor, maxFlavor       string
 }
 
 type deploymentState struct {
@@ -172,8 +189,12 @@ func newOrgState(o Org) *orgState {
 		a.Env = maps.Clone(a.Env)
 		a.Logs = slices.Clone(a.Logs)
 		a.Linked = slices.Clone(a.Linked)
+		a.Domains = slices.Clone(a.Domains)
+		a.Exposed = maps.Clone(a.Exposed)
+		a.TCP = slices.Clone(a.TCP)
+		a.UDP = slices.Clone(a.UDP)
 
-		as := &appState{App: a}
+		as := &appState{App: a, minInstances: 1, maxInstances: 1}
 		for i, d := range a.Deployments {
 			as.deployments = append(as.deployments, deploymentState{Deployment: d, seq: i + 1})
 		}
@@ -241,6 +262,8 @@ func (s *Server) dispatch(c *call) {
 		c.handleListOrganisations()
 	case "stats_token":
 		c.handleStatsToken()
+	case "list_addon_providers", "list_flavors", "list_zones":
+		c.handleCatalog()
 	case "application_logs", "resource_logs":
 		c.handleLogs()
 	default:
@@ -292,6 +315,10 @@ func (c *call) handleOrgScoped() {
 
 			return http.StatusOK, addonView(a)
 		default:
+			if status, body, handled := c.handleManage(o); handled {
+				return status, body
+			}
+
 			return errorAnswer(http.StatusNotFound, "no such route")
 		}
 	})
@@ -375,6 +402,7 @@ func (c *call) redeploy(a *appState) any {
 		seq:        c.s.deploySeq,
 	}
 	a.deployments = append(a.deployments, d)
+	a.stopped = false
 
 	return map[string]any{
 		"id":           c.s.deploySeq,

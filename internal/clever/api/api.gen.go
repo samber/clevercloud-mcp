@@ -4,6 +4,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -40,6 +42,33 @@ func (e AddonProviderEmbeddedStatus) Valid() bool {
 	case AddonProviderEmbeddedStatusRELEASE:
 		return true
 	case AddonProviderEmbeddedStatusUNKNOWN:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AddonProviderStatus.
+const (
+	AddonProviderStatusALPHA    AddonProviderStatus = "ALPHA"
+	AddonProviderStatusBETAPRIV AddonProviderStatus = "BETA_PRIV"
+	AddonProviderStatusBETAPUB  AddonProviderStatus = "BETA_PUB"
+	AddonProviderStatusDELETED  AddonProviderStatus = "DELETED"
+	AddonProviderStatusRELEASE  AddonProviderStatus = "RELEASE"
+)
+
+// Valid indicates whether the value is a known member of the AddonProviderStatus enum.
+func (e AddonProviderStatus) Valid() bool {
+	switch e {
+	case AddonProviderStatusALPHA:
+		return true
+	case AddonProviderStatusBETAPRIV:
+		return true
+	case AddonProviderStatusBETAPUB:
+		return true
+	case AddonProviderStatusDELETED:
+		return true
+	case AddonProviderStatusRELEASE:
 		return true
 	default:
 		return false
@@ -304,6 +333,72 @@ func (e ErrorContext9Type) Valid() bool {
 	}
 }
 
+// Defines values for InstanceLifetime.
+const (
+	MIGRATION InstanceLifetime = "MIGRATION"
+	REGULAR   InstanceLifetime = "REGULAR"
+	TASK      InstanceLifetime = "TASK"
+)
+
+// Valid indicates whether the value is a known member of the InstanceLifetime enum.
+func (e InstanceLifetime) Valid() bool {
+	switch e {
+	case MIGRATION:
+		return true
+	case REGULAR:
+		return true
+	case TASK:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceState.
+const (
+	InstanceStateBOOTING             InstanceState = "BOOTING"
+	InstanceStateDELETED             InstanceState = "DELETED"
+	InstanceStateDEPLOYING           InstanceState = "DEPLOYING"
+	InstanceStateGHOST               InstanceState = "GHOST"
+	InstanceStateMIGRATIONINPROGRESS InstanceState = "MIGRATION_IN_PROGRESS"
+	InstanceStateNEW                 InstanceState = "NEW"
+	InstanceStateREADY               InstanceState = "READY"
+	InstanceStateSTARTING            InstanceState = "STARTING"
+	InstanceStateSTOPPING            InstanceState = "STOPPING"
+	InstanceStateTASKINPROGRESS      InstanceState = "TASK_IN_PROGRESS"
+	InstanceStateUP                  InstanceState = "UP"
+)
+
+// Valid indicates whether the value is a known member of the InstanceState enum.
+func (e InstanceState) Valid() bool {
+	switch e {
+	case InstanceStateBOOTING:
+		return true
+	case InstanceStateDELETED:
+		return true
+	case InstanceStateDEPLOYING:
+		return true
+	case InstanceStateGHOST:
+		return true
+	case InstanceStateMIGRATIONINPROGRESS:
+		return true
+	case InstanceStateNEW:
+		return true
+	case InstanceStateREADY:
+		return true
+	case InstanceStateSTARTING:
+		return true
+	case InstanceStateSTOPPING:
+		return true
+	case InstanceStateTASKINPROGRESS:
+		return true
+	case InstanceStateUP:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MfaKind.
 const (
 	MfaKindNONE MfaKind = "NONE"
@@ -430,6 +525,18 @@ type AddonFeatureInstanceView struct {
 	Value *string `json:"value,omitempty"`
 }
 
+// AddonFeatureView A feature an add-on provider describes its plans with, such as a memory size or a number of connections.
+type AddonFeatureView struct {
+	// Name Display name of the feature.
+	Name string `json:"name"`
+
+	// NameCode Stable code of the feature, when the provider defines one.
+	NameCode *string `json:"name_code,omitempty"`
+
+	// Type Type of the feature's value.
+	Type string `json:"type"`
+}
+
 // AddonPlanView A plan of an add-on provider: its price, the zones it is available in and the value of each feature.
 type AddonPlanView struct {
 	// Features Values the plan gives to the provider features.
@@ -503,6 +610,35 @@ type AddonProviderEmbeddedView struct {
 	// Website Public website of the provider.
 	Website *string `json:"website,omitempty"`
 }
+
+// AddonProviderInfoFullView An add-on provider with its catalogue: identity, contact and display details, the regions it serves, its plans and the features they are described with.
+type AddonProviderInfoFullView struct {
+	AnalyticsId *string `json:"analyticsId,omitempty"`
+	CanUpgrade  bool    `json:"canUpgrade"`
+
+	// Features Features the provider's plans are described by.
+	Features       []AddonFeatureView `json:"features"`
+	GooglePlusName *string            `json:"googlePlusName,omitempty"`
+	Id             string             `json:"id"`
+	LogoUrl        *string            `json:"logoUrl,omitempty"`
+	LongDesc       *string            `json:"longDesc,omitempty"`
+	Name           *string            `json:"name,omitempty"`
+	OpenInNewTab   bool               `json:"openInNewTab"`
+
+	// Plans Pricing plans offered by the provider.
+	Plans     []AddonPlanView `json:"plans"`
+	Regions   []string        `json:"regions"`
+	ShortDesc *string         `json:"shortDesc,omitempty"`
+
+	// Status Release status of an add-on provider.
+	Status       AddonProviderStatus `json:"status"`
+	SupportEmail *string             `json:"supportEmail,omitempty"`
+	TwitterName  *string             `json:"twitterName,omitempty"`
+	Website      *string             `json:"website,omitempty"`
+}
+
+// AddonProviderStatus Release status of an add-on provider.
+type AddonProviderStatus string
 
 // AddonView An add-on: its identifiers, region, provider, plan, creation date, the names of the environment variables it exposes and its tags.
 type AddonView struct {
@@ -873,6 +1009,12 @@ type Information = int64
 // InstanceCount A number of instances.
 type InstanceCount = int32
 
+// InstanceLifetime Lifetime of the instances of an application.
+type InstanceLifetime string
+
+// InstanceState Lifecycle state of an instance.
+type InstanceState string
+
 // InstanceVariantView A variant of an instance type, such as a runtime or framework: its identifier, slug, display name, deployment type and logo.
 type InstanceVariantView struct {
 	// DeployType Deployment type recorded on the variant, informative only; the methods an application may use are the instance type's `deployments`.
@@ -1098,6 +1240,20 @@ type OrganisationView struct {
 // PartnerFlag A restriction a partner imposes on its users and their organisations: `DENY_ORGA_CREATION` (no organisation creation), `DENY_ORGA_UPDATE` (no change to an organisation's information), `DENY_ORGA_DELETION` (no organisation deletion), `DENY_ORGA_MEMBER_UPDATE` (no change to an organisation's members or invitations), `DENY_ORGA_MEMBER_LIST` (no listing of an organisation's members), `DENY_SELF_ACCOUNT_DELETION` (no deletion of one's own account), `DENY_PERSONAL_RESOURCES` (the user's personal space is read-only).
 type PartnerFlag string
 
+// Region Region view returned by region endpoints.
+//
+// Source: ovd modules/ipam/types/Region.scala — `Region`
+type Region struct {
+	Id       string  `json:"id"`
+	Name     *string `json:"name,omitempty"`
+	OwnerId  string  `json:"ownerId"`
+	Provider string  `json:"provider"`
+
+	// Tags Semantic tags (Flyway V5).
+	Tags      *[]string `json:"tags,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 // RepoState Provisioning state of the deployment repository of an application.
 type RepoState string
 
@@ -1297,6 +1453,55 @@ type SummaryView struct {
 	User SummaryUserView `json:"user"`
 }
 
+// SuperNovaFlavor The flavor a running instance uses: its name, memory, CPUs and price.
+type SuperNovaFlavor struct {
+	// Cpus A number of virtual CPUs.
+	Cpus  Vcpus   `json:"cpus"`
+	Mem   int32   `json:"mem"`
+	Name  string  `json:"name"`
+	Price float64 `json:"price"`
+}
+
+// SuperNovaInstanceView A running instance of an application: its state, address, flavor, and the deployment and commit it runs.
+type SuperNovaInstanceView struct {
+	AppId   string `json:"appId"`
+	AppPort *int32 `json:"appPort,omitempty"`
+
+	// Commit Identifier of the commit deployed on the instance.
+	Commit *string `json:"commit,omitempty"`
+
+	// CreationDate When the instance was created, as a Unix timestamp in milliseconds.
+	CreationDate *int64 `json:"creationDate,omitempty"`
+
+	// DeployId Identifier of the deployment that created the instance; `null` when not recorded.
+	DeployId *string `json:"deployId,omitempty"`
+
+	// DeployNumber Sequence number, within the application, of the deployment that created the instance; `null` when unknown.
+	DeployNumber *int32 `json:"deployNumber,omitempty"`
+
+	// DisplayName Human-readable name the platform assigned to the instance when it started; `null` when none was assigned.
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Flavor The flavor a running instance uses: its name, memory, CPUs and price.
+	Flavor *SuperNovaFlavor `json:"flavor,omitempty"`
+
+	// Id Identifier of the instance, a bare UUID.
+	Id string `json:"id"`
+
+	// InstanceNumber Index of the instance among the instances of its application, starting at 0; 0 when unknown, and not guaranteed unique.
+	InstanceNumber *int32  `json:"instanceNumber,omitempty"`
+	Ip             *string `json:"ip,omitempty"`
+
+	// State Lifecycle state of an instance.
+	State InstanceState `json:"state"`
+}
+
+// TcpRedirView A TCP or UDP redirection of an application: the namespace and the port allocated in it.
+type TcpRedirView struct {
+	Namespace string `json:"namespace"`
+	Port      int64  `json:"port"`
+}
+
 // UserView A user's profile: identity, contact and postal details, account status, preferred multi-factor authentication and partner.
 type UserView struct {
 	// Address Street address of the user; `null` until they fill it.
@@ -1378,6 +1583,79 @@ type VhostView struct {
 	Fqdn string `json:"fqdn"`
 }
 
+// WannabeApplication Settings of an application to create or update: name, runtime, region, scaling, build and deployment options, linked repository and environment variables.
+type WannabeApplication struct {
+	// ApplianceId Identifier of the appliance whose repository the application deploys from.
+	ApplianceId  *string `json:"applianceId,omitempty"`
+	Archived     *bool   `json:"archived,omitempty"`
+	Branch       *string `json:"branch,omitempty"`
+	BuildFlavor  *string `json:"buildFlavor,omitempty"`
+	CancelOnPush *bool   `json:"cancelOnPush,omitempty"`
+	Deploy       *string `json:"deploy,omitempty"`
+	Description  *string `json:"description,omitempty"`
+
+	// Env Environment variables of the application, as an object mapping each name to its
+	// value. A number or boolean value is stored as its text.
+	Env         interface{} `json:"env,omitempty"`
+	Favourite   *bool       `json:"favourite,omitempty"`
+	ForceHttps  *string     `json:"forceHttps,omitempty"`
+	Homogeneous *bool       `json:"homogeneous,omitempty"`
+
+	// InstanceLifetime Lifetime of the instances of an application.
+	InstanceLifetime *InstanceLifetime `json:"instanceLifetime,omitempty"`
+	InstanceType     *string           `json:"instanceType,omitempty"`
+	InstanceVariant  *string           `json:"instanceVariant,omitempty"`
+	InstanceVersion  *string           `json:"instanceVersion,omitempty"`
+	MaxFlavor        *string           `json:"maxFlavor,omitempty"`
+
+	// MaxInstances A number of instances.
+	MaxInstances *InstanceCount `json:"maxInstances,omitempty"`
+	MinFlavor    *string        `json:"minFlavor,omitempty"`
+
+	// MinInstances A number of instances.
+	MinInstances *InstanceCount `json:"minInstances,omitempty"`
+
+	// Name Application name. Required on creation, optional on update.
+	Name *string `json:"name,omitempty"`
+
+	// OauthApp A repository on a Git hosting service, identified by its owner and its name.
+	OauthApp *WannabeOauthApp `json:"oauthApp,omitempty"`
+
+	// OauthAppId Identifier of the repository on that Git hosting service.
+	OauthAppId *string `json:"oauthAppId,omitempty"`
+
+	// OauthService Git hosting service the application's repository is linked through, such as `github`.
+	OauthService *string `json:"oauthService,omitempty"`
+
+	// PublicGitRepositoryUrl URL of a public Git repository the application deploys from.
+	PublicGitRepositoryUrl *string `json:"publicGitRepositoryUrl,omitempty"`
+
+	// RedeployOnLinkedEnvChange Whether the application is redeployed when the environment of a linked add-on or of
+	// an application it depends on changes. Defaults to `true` on creation; absent on
+	// update keeps the stored value. When false, such a change is read at the
+	// application's next deployment, and the skipped redeploy is not notified. An add-on
+	// migration (new plan or zone) redeploys the application whatever this says.
+	RedeployOnLinkedEnvChange *bool          `json:"redeployOnLinkedEnvChange,omitempty"`
+	SeparateBuild             *bool          `json:"separateBuild,omitempty"`
+	Shutdownable              *bool          `json:"shutdownable,omitempty"`
+	StickySessions            *bool          `json:"stickySessions,omitempty"`
+	Tags                      *[]SemanticTag `json:"tags,omitempty"`
+	Zone                      *string        `json:"zone,omitempty"`
+}
+
+// WannabeOauthApp A repository on a Git hosting service, identified by its owner and its name.
+type WannabeOauthApp struct {
+	Name  *string `json:"name,omitempty"`
+	Owner *string `json:"owner,omitempty"`
+}
+
+// WannabeValue The new value of an environment variable.
+type WannabeValue struct {
+	// Value Value of the variable. A number or boolean is stored as its text; `null`, an
+	// object or an array is rejected.
+	Value string `json:"value"`
+}
+
 // ListApplicationDeploymentsParams defines parameters for ListApplicationDeployments.
 type ListApplicationDeploymentsParams struct {
 	// Limit Maximum number of deployments (default 20, between 1 and 1000)
@@ -1387,6 +1665,21 @@ type ListApplicationDeploymentsParams struct {
 	Offset *int64 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// SetApplicationEnvironmentVariableParams defines parameters for SetApplicationEnvironmentVariable.
+type SetApplicationEnvironmentVariableParams struct {
+	// Check When `true`, validate the variable against the environment schema of the application's runtime first
+	Check *bool `form:"check,omitempty" json:"check,omitempty"`
+}
+
+// ListApplicationInstancesParams defines parameters for ListApplicationInstances.
+type ListApplicationInstancesParams struct {
+	// DeploymentId Only the instances of this deployment
+	DeploymentId *string `form:"deploymentId,omitempty" json:"deploymentId,omitempty"`
+
+	// WithDeleted Accepted for compatibility; `true` is only allowed together with `deploymentId`
+	WithDeleted *string `form:"withDeleted,omitempty" json:"withDeleted,omitempty"`
+}
+
 // DeployApplicationParams defines parameters for DeployApplication.
 type DeployApplicationParams struct {
 	// Commit Git commit SHA to deploy, or `HEAD` for the head of the branch of a GitHub-linked application
@@ -1394,6 +1687,18 @@ type DeployApplicationParams struct {
 
 	// UseCache `no` builds without the build cache; any other value, or none, uses it
 	UseCache *string `form:"useCache,omitempty" json:"useCache,omitempty"`
+}
+
+// ListProductAddonsParams defines parameters for ListProductAddons.
+type ListProductAddonsParams struct {
+	// OrgaId Organisation ID (`orga_…`) to read the catalogue as: its granted zones, allowed hidden plans and prices
+	OrgaId *string `form:"orgaId,omitempty" json:"orgaId,omitempty"`
+}
+
+// ListProductFlavorsParams defines parameters for ListProductFlavors.
+type ListProductFlavorsParams struct {
+	// Context Flavor context: absent or empty for 'default', 'all' for every context
+	Context *string `form:"context,omitempty" json:"context,omitempty"`
 }
 
 // GetOrganisationSummaryParams defines parameters for GetOrganisationSummary.
@@ -1493,11 +1798,36 @@ type StreamResourceRuntimeLogdefaultJSONResponseBody struct {
 	union json.RawMessage
 }
 
+// ListZonesParams defines parameters for ListZones.
+type ListZonesParams struct {
+	// Tag Only the zones carrying this tag (e.g. `infra:clever-cloud`)
+	Tag *string `form:"tag,omitempty" json:"tag,omitempty"`
+
+	// OwnerId Only consider this one of the caller's organisations or account (`orga_…` or `user_…`); an owner the caller does not belong to leaves only the public zones
+	OwnerId *string `form:"ownerId,omitempty" json:"ownerId,omitempty"`
+}
+
+// ListZones400JSONResponseBody defines parameters for ListZones.
+type ListZones400JSONResponseBody struct {
+	union json.RawMessage
+}
+
+// ListZonesdefaultJSONResponseBody defines parameters for ListZones.
+type ListZonesdefaultJSONResponseBody struct {
+	union json.RawMessage
+}
+
 // CreateOauthAccessTokenFormdataRequestBody defines body for CreateOauthAccessToken for application/x-www-form-urlencoded ContentType.
 type CreateOauthAccessTokenFormdataRequestBody = OAuthAccessTokenParams
 
 // CreateOauthRequestTokenFormdataRequestBody defines body for CreateOauthRequestToken for application/x-www-form-urlencoded ContentType.
 type CreateOauthRequestTokenFormdataRequestBody = OAuthRequestTokenParams
+
+// UpdateApplicationJSONRequestBody defines body for UpdateApplication for application/json ContentType.
+type UpdateApplicationJSONRequestBody = WannabeApplication
+
+// SetApplicationEnvironmentVariableJSONRequestBody defines body for SetApplicationEnvironmentVariable for application/json ContentType.
+type SetApplicationEnvironmentVariableJSONRequestBody = WannabeValue
 
 // AsErrorContext0 returns the union data inside the ErrorContext as a ErrorContext0
 func (t ErrorContext) AsErrorContext0() (ErrorContext0, error) {
@@ -1955,6 +2285,130 @@ func (t *StreamResourceRuntimeLogdefaultJSONResponseBody) UnmarshalJSON(b []byte
 	return err
 }
 
+// AsHTTPErrorBody returns the union data inside the ListZones400JSONResponseBody as a HTTPErrorBody
+func (t ListZones400JSONResponseBody) AsHTTPErrorBody() (HTTPErrorBody, error) {
+	var body HTTPErrorBody
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHTTPErrorBody overwrites any union data inside the ListZones400JSONResponseBody as the provided HTTPErrorBody
+func (t *ListZones400JSONResponseBody) FromHTTPErrorBody(v HTTPErrorBody) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHTTPErrorBody performs a merge with any union data inside the ListZones400JSONResponseBody, using the provided HTTPErrorBody
+func (t *ListZones400JSONResponseBody) MergeHTTPErrorBody(v HTTPErrorBody) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMessage returns the union data inside the ListZones400JSONResponseBody as a Message
+func (t ListZones400JSONResponseBody) AsMessage() (Message, error) {
+	var body Message
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMessage overwrites any union data inside the ListZones400JSONResponseBody as the provided Message
+func (t *ListZones400JSONResponseBody) FromMessage(v Message) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMessage performs a merge with any union data inside the ListZones400JSONResponseBody, using the provided Message
+func (t *ListZones400JSONResponseBody) MergeMessage(v Message) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ListZones400JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ListZones400JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsHTTPErrorBody returns the union data inside the ListZonesdefaultJSONResponseBody as a HTTPErrorBody
+func (t ListZonesdefaultJSONResponseBody) AsHTTPErrorBody() (HTTPErrorBody, error) {
+	var body HTTPErrorBody
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHTTPErrorBody overwrites any union data inside the ListZonesdefaultJSONResponseBody as the provided HTTPErrorBody
+func (t *ListZonesdefaultJSONResponseBody) FromHTTPErrorBody(v HTTPErrorBody) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHTTPErrorBody performs a merge with any union data inside the ListZonesdefaultJSONResponseBody, using the provided HTTPErrorBody
+func (t *ListZonesdefaultJSONResponseBody) MergeHTTPErrorBody(v HTTPErrorBody) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMessage returns the union data inside the ListZonesdefaultJSONResponseBody as a Message
+func (t ListZonesdefaultJSONResponseBody) AsMessage() (Message, error) {
+	var body Message
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMessage overwrites any union data inside the ListZonesdefaultJSONResponseBody as the provided Message
+func (t *ListZonesdefaultJSONResponseBody) FromMessage(v Message) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMessage performs a merge with any union data inside the ListZonesdefaultJSONResponseBody, using the provided Message
+func (t *ListZonesdefaultJSONResponseBody) MergeMessage(v Message) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ListZonesdefaultJSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ListZonesdefaultJSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
@@ -2107,6 +2561,24 @@ type ClientInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/applications/{appId} (the `GetApplication` operationId).
 	GetApplication(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// UpdateApplicationWithBody Update an application of an organisation
+	//
+	// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+	UpdateApplicationWithBody(ctx context.Context, id string, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateApplication Update an application of an organisation
+	//
+	// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+	UpdateApplication(ctx context.Context, id string, appId string, body UpdateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApplicationAddonEnvironment List the environment variables of the linked add-ons
 	//
 	// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -2121,6 +2593,20 @@ type ClientInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/deployments (the `ListApplicationDeployments` operationId).
 	ListApplicationDeployments(ctx context.Context, id string, appId string, params *ListApplicationDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApplicationDeployment Get a deployment of an application
+	//
+	// Returns one deployment of an organisation's application. An unknown deployment ID answers 400 (error id 4102). Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId} (the `GetApplicationDeployment` operationId).
+	GetApplicationDeployment(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelApplicationDeployment Cancel a deployment of an application
+	//
+	// Cancels a deployment of an organisation's application that is still in progress, designated by its ID or its number; answers 400 (error id 4101) when it is not in progress. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId}/instances (the `CancelApplicationDeployment` operationId).
+	CancelApplicationDeployment(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApplicationEnvironment List the environment variables of an application
 	//
 	// Returns the environment variables set on an organisation's application, as name/value pairs. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -2128,12 +2614,107 @@ type ClientInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/env (the `GetApplicationEnvironment` operationId).
 	GetApplicationEnvironment(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeleteApplicationEnvironmentVariable Delete an environment variable of an application
+	//
+	// Removes one environment variable from an organisation's application and returns the edited application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/env/{envName} (the `DeleteApplicationEnvironmentVariable` operationId).
+	DeleteApplicationEnvironmentVariable(ctx context.Context, id string, appId string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetApplicationEnvironmentVariableWithBody Set an environment variable of an application
+	//
+	// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+	SetApplicationEnvironmentVariableWithBody(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetApplicationEnvironmentVariable Set an environment variable of an application
+	//
+	// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+	SetApplicationEnvironmentVariable(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, body SetApplicationEnvironmentVariableJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApplicationExposedEnvironment Get the exposed environment variables of an application
+	//
+	// Returns the variables an organisation's application exposes to the applications that depend on it, as a name-to-value map. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/exposed_env (the `GetApplicationExposedEnvironment` operationId).
+	GetApplicationExposedEnvironment(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UndeployApplication Stop an application of an organisation
+	//
+	// Stops every instance of an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/instances (the `UndeployApplication` operationId).
+	UndeployApplication(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListApplicationInstances List the instances of an application
+	//
+	// Returns the running instances of an organisation's application, optionally only those of one deployment. Requires membership of the organisation; a member without the ADMIN, MANAGER or DEVELOPER role gets an empty list.
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/instances (the `ListApplicationInstances` operationId).
+	ListApplicationInstances(ctx context.Context, id string, appId string, params *ListApplicationInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeployApplication Redeploy an application of an organisation
 	//
 	// Starts a new deployment of an organisation's application and returns its deployment ID; without `commit`, the application's current commit is deployed. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active.
 	//
 	// Corresponds with POST /v2/organisations/{id}/applications/{appId}/instances (the `DeployApplication` operationId).
 	DeployApplication(ctx context.Context, id string, appId string, params *DeployApplicationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListApplicationTcpRedirections List the TCP redirections of an application
+	//
+	// Returns the TCP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/tcpRedirs (the `ListApplicationTcpRedirections` operationId).
+	ListApplicationTcpRedirections(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListApplicationUdpRedirections List the UDP redirections of an application
+	//
+	// Returns the UDP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/udpRedirs (the `ListApplicationUdpRedirections` operationId).
+	ListApplicationUdpRedirections(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListApplicationDomains List the domain names of an application
+	//
+	// Returns the virtual hosts (domain names) routed to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/vhosts (the `ListApplicationDomains` operationId).
+	ListApplicationDomains(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteApplicationDomain Remove a domain name from an application
+	//
+	// Stops routing the given domain name to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by platform services.
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `DeleteApplicationDomain` operationId).
+	DeleteApplicationDomain(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateApplicationDomain Add a domain name to an application
+	//
+	// Routes the given domain name to an organisation's application. Refused when the domain is already used by another application or is not allowed. Requires a user holding the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `CreateApplicationDomain` operationId).
+	CreateApplicationDomain(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListProductAddons List the add-on providers
+	//
+	// Returns the add-on catalogue: providers with their plans, features and zones. Without a credential, or with a refused one other than an API token, it lists the publicly released providers (an API token that is unknown, expired or malformed answers 401); for an authenticated user, it also lists the alpha providers of their organisations and the private betas they test. `orgaId` reads the catalogue as that organisation, with its granted zones, allowed hidden plans and prices: it requires a credential and membership (403, error id 6200), and an unknown `orgaId` is ignored.
+	//
+	// Corresponds with GET /v2/products/addonproviders (the `ListProductAddons` operationId).
+	ListProductAddons(ctx context.Context, params *ListProductAddonsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListProductFlavors List the flavors
+	//
+	// Returns the flavors (CPU and memory sizes) offered to every customer, sorted by CPUs then memory. `context` selects the catalogue: absent or empty for `default`, `all` for every context; any other value returns the flavors of that context only, possibly none. No authentication.
+	//
+	// Corresponds with GET /v2/products/flavors (the `ListProductFlavors` operationId).
+	ListProductFlavors(ctx context.Context, params *ListProductFlavorsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetProfile Get the current user
 	//
@@ -2169,6 +2750,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /v4/logs/organisations/{orgId}/resources/{resourceId}/logs (the `StreamResourceRuntimeLog` operationId).
 	StreamResourceRuntimeLog(ctx context.Context, orgId string, resourceId string, params *StreamResourceRuntimeLogParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListZones List the available zones
+	//
+	// Returns the active zones the caller may deploy to. No credential is required: an anonymous caller gets the public zones, and an OAuth1 caller also gets the private zones granted to their organisations, minus the zones those organisations are restricted from. An API token that is unknown, expired or malformed answers 401. A repeated or malformed query parameter answers 400 (plain text).
+	//
+	// Corresponds with GET /v4/products/zones (the `ListZones` operationId).
+	ListZones(ctx context.Context, params *ListZonesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // CreateOauthAccessTokenWithBody Exchange an authorized OAuth 1.0a request token for an access token
@@ -2349,6 +2937,44 @@ func (c *Client) GetApplication(ctx context.Context, id string, appId string, re
 	return c.Client.Do(req)
 }
 
+// UpdateApplicationWithBody Update an application of an organisation
+//
+// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+func (c *Client) UpdateApplicationWithBody(ctx context.Context, id string, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateApplicationRequestWithBody(c.Server, id, appId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateApplication Update an application of an organisation
+//
+// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+func (c *Client) UpdateApplication(ctx context.Context, id string, appId string, body UpdateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateApplicationRequest(c.Server, id, appId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetApplicationAddonEnvironment List the environment variables of the linked add-ons
 //
 // Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -2383,6 +3009,40 @@ func (c *Client) ListApplicationDeployments(ctx context.Context, id string, appI
 	return c.Client.Do(req)
 }
 
+// GetApplicationDeployment Get a deployment of an application
+//
+// Returns one deployment of an organisation's application. An unknown deployment ID answers 400 (error id 4102). Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId} (the `GetApplicationDeployment` operationId).
+func (c *Client) GetApplicationDeployment(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApplicationDeploymentRequest(c.Server, id, appId, deploymentId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelApplicationDeployment Cancel a deployment of an application
+//
+// Cancels a deployment of an organisation's application that is still in progress, designated by its ID or its number; answers 400 (error id 4101) when it is not in progress. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId}/instances (the `CancelApplicationDeployment` operationId).
+func (c *Client) CancelApplicationDeployment(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelApplicationDeploymentRequest(c.Server, id, appId, deploymentId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetApplicationEnvironment List the environment variables of an application
 //
 // Returns the environment variables set on an organisation's application, as name/value pairs. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -2400,6 +3060,112 @@ func (c *Client) GetApplicationEnvironment(ctx context.Context, id string, appId
 	return c.Client.Do(req)
 }
 
+// DeleteApplicationEnvironmentVariable Delete an environment variable of an application
+//
+// Removes one environment variable from an organisation's application and returns the edited application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/env/{envName} (the `DeleteApplicationEnvironmentVariable` operationId).
+func (c *Client) DeleteApplicationEnvironmentVariable(ctx context.Context, id string, appId string, envName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteApplicationEnvironmentVariableRequest(c.Server, id, appId, envName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetApplicationEnvironmentVariableWithBody Set an environment variable of an application
+//
+// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+func (c *Client) SetApplicationEnvironmentVariableWithBody(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetApplicationEnvironmentVariableRequestWithBody(c.Server, id, appId, envName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetApplicationEnvironmentVariable Set an environment variable of an application
+//
+// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+func (c *Client) SetApplicationEnvironmentVariable(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, body SetApplicationEnvironmentVariableJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetApplicationEnvironmentVariableRequest(c.Server, id, appId, envName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetApplicationExposedEnvironment Get the exposed environment variables of an application
+//
+// Returns the variables an organisation's application exposes to the applications that depend on it, as a name-to-value map. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/exposed_env (the `GetApplicationExposedEnvironment` operationId).
+func (c *Client) GetApplicationExposedEnvironment(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApplicationExposedEnvironmentRequest(c.Server, id, appId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UndeployApplication Stop an application of an organisation
+//
+// Stops every instance of an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/instances (the `UndeployApplication` operationId).
+func (c *Client) UndeployApplication(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUndeployApplicationRequest(c.Server, id, appId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListApplicationInstances List the instances of an application
+//
+// Returns the running instances of an organisation's application, optionally only those of one deployment. Requires membership of the organisation; a member without the ADMIN, MANAGER or DEVELOPER role gets an empty list.
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/instances (the `ListApplicationInstances` operationId).
+func (c *Client) ListApplicationInstances(ctx context.Context, id string, appId string, params *ListApplicationInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListApplicationInstancesRequest(c.Server, id, appId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // DeployApplication Redeploy an application of an organisation
 //
 // Starts a new deployment of an organisation's application and returns its deployment ID; without `commit`, the application's current commit is deployed. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active.
@@ -2407,6 +3173,125 @@ func (c *Client) GetApplicationEnvironment(ctx context.Context, id string, appId
 // Corresponds with POST /v2/organisations/{id}/applications/{appId}/instances (the `DeployApplication` operationId).
 func (c *Client) DeployApplication(ctx context.Context, id string, appId string, params *DeployApplicationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeployApplicationRequest(c.Server, id, appId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListApplicationTcpRedirections List the TCP redirections of an application
+//
+// Returns the TCP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/tcpRedirs (the `ListApplicationTcpRedirections` operationId).
+func (c *Client) ListApplicationTcpRedirections(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListApplicationTcpRedirectionsRequest(c.Server, id, appId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListApplicationUdpRedirections List the UDP redirections of an application
+//
+// Returns the UDP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/udpRedirs (the `ListApplicationUdpRedirections` operationId).
+func (c *Client) ListApplicationUdpRedirections(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListApplicationUdpRedirectionsRequest(c.Server, id, appId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListApplicationDomains List the domain names of an application
+//
+// Returns the virtual hosts (domain names) routed to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/vhosts (the `ListApplicationDomains` operationId).
+func (c *Client) ListApplicationDomains(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListApplicationDomainsRequest(c.Server, id, appId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteApplicationDomain Remove a domain name from an application
+//
+// Stops routing the given domain name to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by platform services.
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `DeleteApplicationDomain` operationId).
+func (c *Client) DeleteApplicationDomain(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteApplicationDomainRequest(c.Server, id, appId, domain)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateApplicationDomain Add a domain name to an application
+//
+// Routes the given domain name to an organisation's application. Refused when the domain is already used by another application or is not allowed. Requires a user holding the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `CreateApplicationDomain` operationId).
+func (c *Client) CreateApplicationDomain(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateApplicationDomainRequest(c.Server, id, appId, domain)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListProductAddons List the add-on providers
+//
+// Returns the add-on catalogue: providers with their plans, features and zones. Without a credential, or with a refused one other than an API token, it lists the publicly released providers (an API token that is unknown, expired or malformed answers 401); for an authenticated user, it also lists the alpha providers of their organisations and the private betas they test. `orgaId` reads the catalogue as that organisation, with its granted zones, allowed hidden plans and prices: it requires a credential and membership (403, error id 6200), and an unknown `orgaId` is ignored.
+//
+// Corresponds with GET /v2/products/addonproviders (the `ListProductAddons` operationId).
+func (c *Client) ListProductAddons(ctx context.Context, params *ListProductAddonsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProductAddonsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListProductFlavors List the flavors
+//
+// Returns the flavors (CPU and memory sizes) offered to every customer, sorted by CPUs then memory. `context` selects the catalogue: absent or empty for `default`, `all` for every context; any other value returns the flavors of that context only, possibly none. No authentication.
+//
+// Corresponds with GET /v2/products/flavors (the `ListProductFlavors` operationId).
+func (c *Client) ListProductFlavors(ctx context.Context, params *ListProductFlavorsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProductFlavorsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2492,6 +3377,23 @@ func (c *Client) StreamApplicationRuntimeLog(ctx context.Context, orgId string, 
 // Corresponds with GET /v4/logs/organisations/{orgId}/resources/{resourceId}/logs (the `StreamResourceRuntimeLog` operationId).
 func (c *Client) StreamResourceRuntimeLog(ctx context.Context, orgId string, resourceId string, params *StreamResourceRuntimeLogParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStreamResourceRuntimeLogRequest(c.Server, orgId, resourceId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListZones List the available zones
+//
+// Returns the active zones the caller may deploy to. No credential is required: an anonymous caller gets the public zones, and an OAuth1 caller also gets the private zones granted to their organisations, minus the zones those organisations are restricted from. An API token that is unknown, expired or malformed answers 401. A repeated or malformed query parameter answers 400 (plain text).
+//
+// Corresponds with GET /v4/products/zones (the `ListZones` operationId).
+func (c *Client) ListZones(ctx context.Context, params *ListZonesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListZonesRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2800,6 +3702,60 @@ func NewGetApplicationRequest(server string, id string, appId string) (*http.Req
 	return req, nil
 }
 
+// NewUpdateApplicationRequest calls the generic UpdateApplication builder with application/json body
+func NewUpdateApplicationRequest(server string, id string, appId string, body UpdateApplicationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateApplicationRequestWithBody(server, id, appId, "application/json", bodyReader)
+}
+
+// NewUpdateApplicationRequestWithBody constructs an http.Request for the UpdateApplication method, with any body, and a specified content type
+func NewUpdateApplicationRequestWithBody(server string, id string, appId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetApplicationAddonEnvironmentRequest constructs an http.Request for the GetApplicationAddonEnvironment method
 func NewGetApplicationAddonEnvironmentRequest(server string, id string, appId string) (*http.Request, error) {
 	var err error
@@ -2921,6 +3877,102 @@ func NewListApplicationDeploymentsRequest(server string, id string, appId string
 	return req, nil
 }
 
+// NewGetApplicationDeploymentRequest constructs an http.Request for the GetApplicationDeployment method
+func NewGetApplicationDeploymentRequest(server string, id string, appId string, deploymentId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "deploymentId", deploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/deployments/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCancelApplicationDeploymentRequest constructs an http.Request for the CancelApplicationDeployment method
+func NewCancelApplicationDeploymentRequest(server string, id string, appId string, deploymentId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "deploymentId", deploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/deployments/%s/instances", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetApplicationEnvironmentRequest constructs an http.Request for the GetApplicationEnvironment method
 func NewGetApplicationEnvironmentRequest(server string, id string, appId string) (*http.Request, error) {
 	var err error
@@ -2952,6 +4004,304 @@ func NewGetApplicationEnvironmentRequest(server string, id string, appId string)
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteApplicationEnvironmentVariableRequest constructs an http.Request for the DeleteApplicationEnvironmentVariable method
+func NewDeleteApplicationEnvironmentVariableRequest(server string, id string, appId string, envName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/env/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetApplicationEnvironmentVariableRequest calls the generic SetApplicationEnvironmentVariable builder with application/json body
+func NewSetApplicationEnvironmentVariableRequest(server string, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, body SetApplicationEnvironmentVariableJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetApplicationEnvironmentVariableRequestWithBody(server, id, appId, envName, params, "application/json", bodyReader)
+}
+
+// NewSetApplicationEnvironmentVariableRequestWithBody constructs an http.Request for the SetApplicationEnvironmentVariable method, with any body, and a specified content type
+func NewSetApplicationEnvironmentVariableRequestWithBody(server string, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "envName", envName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/env/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Check != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "check", *params.Check, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetApplicationExposedEnvironmentRequest constructs an http.Request for the GetApplicationExposedEnvironment method
+func NewGetApplicationExposedEnvironmentRequest(server string, id string, appId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/exposed_env", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUndeployApplicationRequest constructs an http.Request for the UndeployApplication method
+func NewUndeployApplicationRequest(server string, id string, appId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/instances", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListApplicationInstancesRequest constructs an http.Request for the ListApplicationInstances method
+func NewListApplicationInstancesRequest(server string, id string, appId string, params *ListApplicationInstancesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/instances", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.DeploymentId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "deploymentId", *params.DeploymentId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.WithDeleted != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "withDeleted", *params.WithDeleted, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -3035,6 +4385,333 @@ func NewDeployApplicationRequest(server string, id string, appId string, params 
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListApplicationTcpRedirectionsRequest constructs an http.Request for the ListApplicationTcpRedirections method
+func NewListApplicationTcpRedirectionsRequest(server string, id string, appId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/tcpRedirs", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListApplicationUdpRedirectionsRequest constructs an http.Request for the ListApplicationUdpRedirections method
+func NewListApplicationUdpRedirectionsRequest(server string, id string, appId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/udpRedirs", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListApplicationDomainsRequest constructs an http.Request for the ListApplicationDomains method
+func NewListApplicationDomainsRequest(server string, id string, appId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/vhosts", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteApplicationDomainRequest constructs an http.Request for the DeleteApplicationDomain method
+func NewDeleteApplicationDomainRequest(server string, id string, appId string, domain string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "domain", domain, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/vhosts/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateApplicationDomainRequest constructs an http.Request for the CreateApplicationDomain method
+func NewCreateApplicationDomainRequest(server string, id string, appId string, domain string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "domain", domain, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s/vhosts/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListProductAddonsRequest constructs an http.Request for the ListProductAddons method
+func NewListProductAddonsRequest(server string, params *ListProductAddonsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/products/addonproviders")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.OrgaId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "orgaId", *params.OrgaId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListProductFlavorsRequest constructs an http.Request for the ListProductFlavors method
+func NewListProductFlavorsRequest(server string, params *ListProductFlavorsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/products/flavors")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Context != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "context", *params.Context, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -3569,6 +5246,72 @@ func NewStreamResourceRuntimeLogRequest(server string, orgId string, resourceId 
 	return req, nil
 }
 
+// NewListZonesRequest constructs an http.Request for the ListZones method
+func NewListZonesRequest(server string, params *ListZonesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v4/products/zones")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Tag != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "tag", *params.Tag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.OwnerId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "ownerId", *params.OwnerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -3703,6 +5446,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/applications/{appId} (the `GetApplication` operationId).
 	GetApplicationWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*GetApplicationResponse, error)
 
+	// UpdateApplicationWithBodyWithResponse Update an application of an organisation
+	//
+	// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+	UpdateApplicationWithBodyWithResponse(ctx context.Context, id string, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateApplicationResponse, error)
+
+	// UpdateApplicationWithResponse Update an application of an organisation
+	//
+	// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+	UpdateApplicationWithResponse(ctx context.Context, id string, appId string, body UpdateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateApplicationResponse, error)
+
 	// GetApplicationAddonEnvironmentWithResponse List the environment variables of the linked add-ons
 	//
 	// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -3721,6 +5482,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/deployments (the `ListApplicationDeployments` operationId).
 	ListApplicationDeploymentsWithResponse(ctx context.Context, id string, appId string, params *ListApplicationDeploymentsParams, reqEditors ...RequestEditorFn) (*ListApplicationDeploymentsResponse, error)
 
+	// GetApplicationDeploymentWithResponse Get a deployment of an application
+	//
+	// Returns one deployment of an organisation's application. An unknown deployment ID answers 400 (error id 4102). Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId} (the `GetApplicationDeployment` operationId).
+	GetApplicationDeploymentWithResponse(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*GetApplicationDeploymentResponse, error)
+
+	// CancelApplicationDeploymentWithResponse Cancel a deployment of an application
+	//
+	// Cancels a deployment of an organisation's application that is still in progress, designated by its ID or its number; answers 400 (error id 4101) when it is not in progress. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId}/instances (the `CancelApplicationDeployment` operationId).
+	CancelApplicationDeploymentWithResponse(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*CancelApplicationDeploymentResponse, error)
+
 	// GetApplicationEnvironmentWithResponse List the environment variables of an application
 	//
 	// Returns the environment variables set on an organisation's application, as name/value pairs. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -3730,6 +5509,60 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/env (the `GetApplicationEnvironment` operationId).
 	GetApplicationEnvironmentWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*GetApplicationEnvironmentResponse, error)
 
+	// DeleteApplicationEnvironmentVariableWithResponse Delete an environment variable of an application
+	//
+	// Removes one environment variable from an organisation's application and returns the edited application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/env/{envName} (the `DeleteApplicationEnvironmentVariable` operationId).
+	DeleteApplicationEnvironmentVariableWithResponse(ctx context.Context, id string, appId string, envName string, reqEditors ...RequestEditorFn) (*DeleteApplicationEnvironmentVariableResponse, error)
+
+	// SetApplicationEnvironmentVariableWithBodyWithResponse Set an environment variable of an application
+	//
+	// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+	SetApplicationEnvironmentVariableWithBodyWithResponse(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetApplicationEnvironmentVariableResponse, error)
+
+	// SetApplicationEnvironmentVariableWithResponse Set an environment variable of an application
+	//
+	// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+	SetApplicationEnvironmentVariableWithResponse(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, body SetApplicationEnvironmentVariableJSONRequestBody, reqEditors ...RequestEditorFn) (*SetApplicationEnvironmentVariableResponse, error)
+
+	// GetApplicationExposedEnvironmentWithResponse Get the exposed environment variables of an application
+	//
+	// Returns the variables an organisation's application exposes to the applications that depend on it, as a name-to-value map. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/exposed_env (the `GetApplicationExposedEnvironment` operationId).
+	GetApplicationExposedEnvironmentWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*GetApplicationExposedEnvironmentResponse, error)
+
+	// UndeployApplicationWithResponse Stop an application of an organisation
+	//
+	// Stops every instance of an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/instances (the `UndeployApplication` operationId).
+	UndeployApplicationWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*UndeployApplicationResponse, error)
+
+	// ListApplicationInstancesWithResponse List the instances of an application
+	//
+	// Returns the running instances of an organisation's application, optionally only those of one deployment. Requires membership of the organisation; a member without the ADMIN, MANAGER or DEVELOPER role gets an empty list.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/instances (the `ListApplicationInstances` operationId).
+	ListApplicationInstancesWithResponse(ctx context.Context, id string, appId string, params *ListApplicationInstancesParams, reqEditors ...RequestEditorFn) (*ListApplicationInstancesResponse, error)
+
 	// DeployApplicationWithResponse Redeploy an application of an organisation
 	//
 	// Starts a new deployment of an organisation's application and returns its deployment ID; without `commit`, the application's current commit is deployed. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active.
@@ -3738,6 +5571,69 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /v2/organisations/{id}/applications/{appId}/instances (the `DeployApplication` operationId).
 	DeployApplicationWithResponse(ctx context.Context, id string, appId string, params *DeployApplicationParams, reqEditors ...RequestEditorFn) (*DeployApplicationResponse, error)
+
+	// ListApplicationTcpRedirectionsWithResponse List the TCP redirections of an application
+	//
+	// Returns the TCP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/tcpRedirs (the `ListApplicationTcpRedirections` operationId).
+	ListApplicationTcpRedirectionsWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*ListApplicationTcpRedirectionsResponse, error)
+
+	// ListApplicationUdpRedirectionsWithResponse List the UDP redirections of an application
+	//
+	// Returns the UDP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/udpRedirs (the `ListApplicationUdpRedirections` operationId).
+	ListApplicationUdpRedirectionsWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*ListApplicationUdpRedirectionsResponse, error)
+
+	// ListApplicationDomainsWithResponse List the domain names of an application
+	//
+	// Returns the virtual hosts (domain names) routed to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/vhosts (the `ListApplicationDomains` operationId).
+	ListApplicationDomainsWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*ListApplicationDomainsResponse, error)
+
+	// DeleteApplicationDomainWithResponse Remove a domain name from an application
+	//
+	// Stops routing the given domain name to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by platform services.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `DeleteApplicationDomain` operationId).
+	DeleteApplicationDomainWithResponse(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*DeleteApplicationDomainResponse, error)
+
+	// CreateApplicationDomainWithResponse Add a domain name to an application
+	//
+	// Routes the given domain name to an organisation's application. Refused when the domain is already used by another application or is not allowed. Requires a user holding the ADMIN, MANAGER or DEVELOPER role in the organisation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `CreateApplicationDomain` operationId).
+	CreateApplicationDomainWithResponse(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*CreateApplicationDomainResponse, error)
+
+	// ListProductAddonsWithResponse List the add-on providers
+	//
+	// Returns the add-on catalogue: providers with their plans, features and zones. Without a credential, or with a refused one other than an API token, it lists the publicly released providers (an API token that is unknown, expired or malformed answers 401); for an authenticated user, it also lists the alpha providers of their organisations and the private betas they test. `orgaId` reads the catalogue as that organisation, with its granted zones, allowed hidden plans and prices: it requires a credential and membership (403, error id 6200), and an unknown `orgaId` is ignored.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/products/addonproviders (the `ListProductAddons` operationId).
+	ListProductAddonsWithResponse(ctx context.Context, params *ListProductAddonsParams, reqEditors ...RequestEditorFn) (*ListProductAddonsResponse, error)
+
+	// ListProductFlavorsWithResponse List the flavors
+	//
+	// Returns the flavors (CPU and memory sizes) offered to every customer, sorted by CPUs then memory. `context` selects the catalogue: absent or empty for `default`, `all` for every context; any other value returns the flavors of that context only, possibly none. No authentication.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/products/flavors (the `ListProductFlavors` operationId).
+	ListProductFlavorsWithResponse(ctx context.Context, params *ListProductFlavorsParams, reqEditors ...RequestEditorFn) (*ListProductFlavorsResponse, error)
 
 	// GetProfileWithResponse Get the current user
 	//
@@ -3783,6 +5679,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /v4/logs/organisations/{orgId}/resources/{resourceId}/logs (the `StreamResourceRuntimeLog` operationId).
 	StreamResourceRuntimeLogWithResponse(ctx context.Context, orgId string, resourceId string, params *StreamResourceRuntimeLogParams, reqEditors ...RequestEditorFn) (*StreamResourceRuntimeLogResponse, error)
+
+	// ListZonesWithResponse List the available zones
+	//
+	// Returns the active zones the caller may deploy to. No credential is required: an anonymous caller gets the public zones, and an OAuth1 caller also gets the private zones granted to their organisations, minus the zones those organisations are restricted from. An API token that is unknown, expired or malformed answers 401. A repeated or malformed query parameter answers 400 (plain text).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v4/products/zones (the `ListZones` operationId).
+	ListZonesWithResponse(ctx context.Context, params *ListZonesParams, reqEditors ...RequestEditorFn) (*ListZonesResponse, error)
 }
 
 type CreateOauthAccessTokenResponse struct {
@@ -4281,6 +6186,82 @@ func (r GetApplicationResponse) ContentType() string {
 	return ""
 }
 
+type UpdateApplicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ApplicationView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Message
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateApplicationResponse) GetJSON200() *ApplicationView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateApplicationResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r UpdateApplicationResponse) GetJSON413() *Message {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r UpdateApplicationResponse) GetJSON415() *Message {
+	return r.JSON415
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateApplicationResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UpdateApplicationResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateApplicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateApplicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateApplicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateApplicationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetApplicationAddonEnvironmentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4412,6 +6393,130 @@ func (r ListApplicationDeploymentsResponse) ContentType() string {
 	return ""
 }
 
+type GetApplicationDeploymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DeploymentView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetApplicationDeploymentResponse) GetJSON200() *DeploymentView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetApplicationDeploymentResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetApplicationDeploymentResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetApplicationDeploymentResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetApplicationDeploymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApplicationDeploymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApplicationDeploymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApplicationDeploymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CancelApplicationDeploymentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Message
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CancelApplicationDeploymentResponse) GetJSON200() *Message {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CancelApplicationDeploymentResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CancelApplicationDeploymentResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CancelApplicationDeploymentResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelApplicationDeploymentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelApplicationDeploymentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelApplicationDeploymentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelApplicationDeploymentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetApplicationEnvironmentResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4474,6 +6579,344 @@ func (r GetApplicationEnvironmentResponse) ContentType() string {
 	return ""
 }
 
+type DeleteApplicationEnvironmentVariableResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ApplicationView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteApplicationEnvironmentVariableResponse) GetJSON200() *ApplicationView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteApplicationEnvironmentVariableResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteApplicationEnvironmentVariableResponse) GetJSON404() *Message {
+	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteApplicationEnvironmentVariableResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteApplicationEnvironmentVariableResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteApplicationEnvironmentVariableResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteApplicationEnvironmentVariableResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteApplicationEnvironmentVariableResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteApplicationEnvironmentVariableResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetApplicationEnvironmentVariableResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ApplicationView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Message
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Message
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetApplicationEnvironmentVariableResponse) GetJSON200() *ApplicationView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SetApplicationEnvironmentVariableResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SetApplicationEnvironmentVariableResponse) GetJSON404() *Message {
+	return r.JSON404
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r SetApplicationEnvironmentVariableResponse) GetJSON413() *Message {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r SetApplicationEnvironmentVariableResponse) GetJSON415() *Message {
+	return r.JSON415
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r SetApplicationEnvironmentVariableResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetApplicationEnvironmentVariableResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetApplicationEnvironmentVariableResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetApplicationEnvironmentVariableResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetApplicationEnvironmentVariableResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetApplicationEnvironmentVariableResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApplicationExposedEnvironmentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *map[string]string
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetApplicationExposedEnvironmentResponse) GetJSON200() *map[string]string {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetApplicationExposedEnvironmentResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetApplicationExposedEnvironmentResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetApplicationExposedEnvironmentResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetApplicationExposedEnvironmentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApplicationExposedEnvironmentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApplicationExposedEnvironmentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApplicationExposedEnvironmentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UndeployApplicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Message
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UndeployApplicationResponse) GetJSON200() *Message {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UndeployApplicationResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UndeployApplicationResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UndeployApplicationResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UndeployApplicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UndeployApplicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UndeployApplicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UndeployApplicationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListApplicationInstancesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]SuperNovaInstanceView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListApplicationInstancesResponse) GetJSON200() *[]SuperNovaInstanceView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListApplicationInstancesResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListApplicationInstancesResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListApplicationInstancesResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListApplicationInstancesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListApplicationInstancesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListApplicationInstancesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListApplicationInstancesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeployApplicationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4530,6 +6973,412 @@ func (r DeployApplicationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r DeployApplicationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListApplicationTcpRedirectionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]TcpRedirView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListApplicationTcpRedirectionsResponse) GetJSON200() *[]TcpRedirView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListApplicationTcpRedirectionsResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListApplicationTcpRedirectionsResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListApplicationTcpRedirectionsResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListApplicationTcpRedirectionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListApplicationTcpRedirectionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListApplicationTcpRedirectionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListApplicationTcpRedirectionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListApplicationUdpRedirectionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]TcpRedirView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListApplicationUdpRedirectionsResponse) GetJSON200() *[]TcpRedirView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListApplicationUdpRedirectionsResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListApplicationUdpRedirectionsResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListApplicationUdpRedirectionsResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListApplicationUdpRedirectionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListApplicationUdpRedirectionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListApplicationUdpRedirectionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListApplicationUdpRedirectionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListApplicationDomainsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]VhostView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListApplicationDomainsResponse) GetJSON200() *[]VhostView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListApplicationDomainsResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListApplicationDomainsResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListApplicationDomainsResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListApplicationDomainsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListApplicationDomainsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListApplicationDomainsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListApplicationDomainsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteApplicationDomainResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Message
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteApplicationDomainResponse) GetJSON200() *Message {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteApplicationDomainResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteApplicationDomainResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteApplicationDomainResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteApplicationDomainResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteApplicationDomainResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteApplicationDomainResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteApplicationDomainResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateApplicationDomainResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Message
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateApplicationDomainResponse) GetJSON200() *Message {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateApplicationDomainResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateApplicationDomainResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateApplicationDomainResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateApplicationDomainResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateApplicationDomainResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateApplicationDomainResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListProductAddonsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]AddonProviderInfoFullView
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListProductAddonsResponse) GetJSON200() *[]AddonProviderInfoFullView {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListProductAddonsResponse) GetJSON401() *Message {
+	return r.JSON401
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListProductAddonsResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListProductAddonsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProductAddonsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProductAddonsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListProductAddonsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListProductFlavorsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]Flavor
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListProductFlavorsResponse) GetJSON200() *[]Flavor {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListProductFlavorsResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListProductFlavorsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProductFlavorsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProductFlavorsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListProductFlavorsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -4853,6 +7702,68 @@ func (r StreamResourceRuntimeLogResponse) ContentType() string {
 	return ""
 }
 
+type ListZonesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]Region
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ListZones400JSONResponseBody
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *ListZonesdefaultJSONResponseBody
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListZonesResponse) GetJSON200() *[]Region {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListZonesResponse) GetJSON400() *ListZones400JSONResponseBody {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListZonesResponse) GetJSON401() *Message {
+	return r.JSON401
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListZonesResponse) GetJSONDefault() *ListZonesdefaultJSONResponseBody {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListZonesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListZonesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListZonesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListZonesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // CreateOauthAccessTokenWithBodyWithResponse Exchange an authorized OAuth 1.0a request token for an access token
 //
 // Last step of the OAuth 1.0a flow: exchanges a request token a user authorized, with its `oauth_verifier`, for an access token carrying the rights the user granted. The access token lasts the duration configured on the consumer, 90 days by default (between one hour and ten years). The OAuth parameters are read from the `Authorization: OAuth` header and the form body, the body winning on duplicates; parameters in the URL's query string are neither read nor part of the signature. The request is signed with the consumer secret and the request token secret; `oauth_signature_method` defaults to `PLAINTEXT`. The answer is `application/x-www-form-urlencoded`, so the `Accept` header must allow that media type.
@@ -5003,6 +7914,36 @@ func (c *ClientWithResponses) GetApplicationWithResponse(ctx context.Context, id
 	return ParseGetApplicationResponse(rsp)
 }
 
+// UpdateApplicationWithBodyWithResponse Update an application of an organisation
+//
+// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+func (c *ClientWithResponses) UpdateApplicationWithBodyWithResponse(ctx context.Context, id string, appId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateApplicationResponse, error) {
+	rsp, err := c.UpdateApplicationWithBody(ctx, id, appId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateApplicationResponse(rsp)
+}
+
+// UpdateApplicationWithResponse Update an application of an organisation
+//
+// Edits an organisation's application from the given application definition and returns the updated application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation. When the definition carries `tags`, a member restricted by tags may only add or remove its own tags and must keep at least one of them (403 otherwise).
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId} (the `UpdateApplication` operationId).
+func (c *ClientWithResponses) UpdateApplicationWithResponse(ctx context.Context, id string, appId string, body UpdateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateApplicationResponse, error) {
+	rsp, err := c.UpdateApplication(ctx, id, appId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateApplicationResponse(rsp)
+}
+
 // GetApplicationAddonEnvironmentWithResponse List the environment variables of the linked add-ons
 //
 // Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -5033,6 +7974,36 @@ func (c *ClientWithResponses) ListApplicationDeploymentsWithResponse(ctx context
 	return ParseListApplicationDeploymentsResponse(rsp)
 }
 
+// GetApplicationDeploymentWithResponse Get a deployment of an application
+//
+// Returns one deployment of an organisation's application. An unknown deployment ID answers 400 (error id 4102). Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId} (the `GetApplicationDeployment` operationId).
+func (c *ClientWithResponses) GetApplicationDeploymentWithResponse(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*GetApplicationDeploymentResponse, error) {
+	rsp, err := c.GetApplicationDeployment(ctx, id, appId, deploymentId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApplicationDeploymentResponse(rsp)
+}
+
+// CancelApplicationDeploymentWithResponse Cancel a deployment of an application
+//
+// Cancels a deployment of an organisation's application that is still in progress, designated by its ID or its number; answers 400 (error id 4101) when it is not in progress. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/deployments/{deploymentId}/instances (the `CancelApplicationDeployment` operationId).
+func (c *ClientWithResponses) CancelApplicationDeploymentWithResponse(ctx context.Context, id string, appId string, deploymentId string, reqEditors ...RequestEditorFn) (*CancelApplicationDeploymentResponse, error) {
+	rsp, err := c.CancelApplicationDeployment(ctx, id, appId, deploymentId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelApplicationDeploymentResponse(rsp)
+}
+
 // GetApplicationEnvironmentWithResponse List the environment variables of an application
 //
 // Returns the environment variables set on an organisation's application, as name/value pairs. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
@@ -5048,6 +8019,96 @@ func (c *ClientWithResponses) GetApplicationEnvironmentWithResponse(ctx context.
 	return ParseGetApplicationEnvironmentResponse(rsp)
 }
 
+// DeleteApplicationEnvironmentVariableWithResponse Delete an environment variable of an application
+//
+// Removes one environment variable from an organisation's application and returns the edited application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/env/{envName} (the `DeleteApplicationEnvironmentVariable` operationId).
+func (c *ClientWithResponses) DeleteApplicationEnvironmentVariableWithResponse(ctx context.Context, id string, appId string, envName string, reqEditors ...RequestEditorFn) (*DeleteApplicationEnvironmentVariableResponse, error) {
+	rsp, err := c.DeleteApplicationEnvironmentVariable(ctx, id, appId, envName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteApplicationEnvironmentVariableResponse(rsp)
+}
+
+// SetApplicationEnvironmentVariableWithBodyWithResponse Set an environment variable of an application
+//
+// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+func (c *ClientWithResponses) SetApplicationEnvironmentVariableWithBodyWithResponse(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetApplicationEnvironmentVariableResponse, error) {
+	rsp, err := c.SetApplicationEnvironmentVariableWithBody(ctx, id, appId, envName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetApplicationEnvironmentVariableResponse(rsp)
+}
+
+// SetApplicationEnvironmentVariableWithResponse Set an environment variable of an application
+//
+// Creates or updates one environment variable of an organisation's application and returns the edited application. The body carries the value in `value`; with `check=true`, the variable is validated first. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/env/{envName} (the `SetApplicationEnvironmentVariable` operationId).
+func (c *ClientWithResponses) SetApplicationEnvironmentVariableWithResponse(ctx context.Context, id string, appId string, envName string, params *SetApplicationEnvironmentVariableParams, body SetApplicationEnvironmentVariableJSONRequestBody, reqEditors ...RequestEditorFn) (*SetApplicationEnvironmentVariableResponse, error) {
+	rsp, err := c.SetApplicationEnvironmentVariable(ctx, id, appId, envName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetApplicationEnvironmentVariableResponse(rsp)
+}
+
+// GetApplicationExposedEnvironmentWithResponse Get the exposed environment variables of an application
+//
+// Returns the variables an organisation's application exposes to the applications that depend on it, as a name-to-value map. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/exposed_env (the `GetApplicationExposedEnvironment` operationId).
+func (c *ClientWithResponses) GetApplicationExposedEnvironmentWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*GetApplicationExposedEnvironmentResponse, error) {
+	rsp, err := c.GetApplicationExposedEnvironment(ctx, id, appId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApplicationExposedEnvironmentResponse(rsp)
+}
+
+// UndeployApplicationWithResponse Stop an application of an organisation
+//
+// Stops every instance of an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/instances (the `UndeployApplication` operationId).
+func (c *ClientWithResponses) UndeployApplicationWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*UndeployApplicationResponse, error) {
+	rsp, err := c.UndeployApplication(ctx, id, appId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUndeployApplicationResponse(rsp)
+}
+
+// ListApplicationInstancesWithResponse List the instances of an application
+//
+// Returns the running instances of an organisation's application, optionally only those of one deployment. Requires membership of the organisation; a member without the ADMIN, MANAGER or DEVELOPER role gets an empty list.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/instances (the `ListApplicationInstances` operationId).
+func (c *ClientWithResponses) ListApplicationInstancesWithResponse(ctx context.Context, id string, appId string, params *ListApplicationInstancesParams, reqEditors ...RequestEditorFn) (*ListApplicationInstancesResponse, error) {
+	rsp, err := c.ListApplicationInstances(ctx, id, appId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListApplicationInstancesResponse(rsp)
+}
+
 // DeployApplicationWithResponse Redeploy an application of an organisation
 //
 // Starts a new deployment of an organisation's application and returns its deployment ID; without `commit`, the application's current commit is deployed. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active.
@@ -5061,6 +8122,111 @@ func (c *ClientWithResponses) DeployApplicationWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseDeployApplicationResponse(rsp)
+}
+
+// ListApplicationTcpRedirectionsWithResponse List the TCP redirections of an application
+//
+// Returns the TCP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/tcpRedirs (the `ListApplicationTcpRedirections` operationId).
+func (c *ClientWithResponses) ListApplicationTcpRedirectionsWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*ListApplicationTcpRedirectionsResponse, error) {
+	rsp, err := c.ListApplicationTcpRedirections(ctx, id, appId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListApplicationTcpRedirectionsResponse(rsp)
+}
+
+// ListApplicationUdpRedirectionsWithResponse List the UDP redirections of an application
+//
+// Returns the UDP redirections of an organisation's application, each as a namespace and the port allocated in it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/udpRedirs (the `ListApplicationUdpRedirections` operationId).
+func (c *ClientWithResponses) ListApplicationUdpRedirectionsWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*ListApplicationUdpRedirectionsResponse, error) {
+	rsp, err := c.ListApplicationUdpRedirections(ctx, id, appId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListApplicationUdpRedirectionsResponse(rsp)
+}
+
+// ListApplicationDomainsWithResponse List the domain names of an application
+//
+// Returns the virtual hosts (domain names) routed to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/organisations/{id}/applications/{appId}/vhosts (the `ListApplicationDomains` operationId).
+func (c *ClientWithResponses) ListApplicationDomainsWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*ListApplicationDomainsResponse, error) {
+	rsp, err := c.ListApplicationDomains(ctx, id, appId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListApplicationDomainsResponse(rsp)
+}
+
+// DeleteApplicationDomainWithResponse Remove a domain name from an application
+//
+// Stops routing the given domain name to an organisation's application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by platform services.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `DeleteApplicationDomain` operationId).
+func (c *ClientWithResponses) DeleteApplicationDomainWithResponse(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*DeleteApplicationDomainResponse, error) {
+	rsp, err := c.DeleteApplicationDomain(ctx, id, appId, domain, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteApplicationDomainResponse(rsp)
+}
+
+// CreateApplicationDomainWithResponse Add a domain name to an application
+//
+// Routes the given domain name to an organisation's application. Refused when the domain is already used by another application or is not allowed. Requires a user holding the ADMIN, MANAGER or DEVELOPER role in the organisation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /v2/organisations/{id}/applications/{appId}/vhosts/{domain} (the `CreateApplicationDomain` operationId).
+func (c *ClientWithResponses) CreateApplicationDomainWithResponse(ctx context.Context, id string, appId string, domain string, reqEditors ...RequestEditorFn) (*CreateApplicationDomainResponse, error) {
+	rsp, err := c.CreateApplicationDomain(ctx, id, appId, domain, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateApplicationDomainResponse(rsp)
+}
+
+// ListProductAddonsWithResponse List the add-on providers
+//
+// Returns the add-on catalogue: providers with their plans, features and zones. Without a credential, or with a refused one other than an API token, it lists the publicly released providers (an API token that is unknown, expired or malformed answers 401); for an authenticated user, it also lists the alpha providers of their organisations and the private betas they test. `orgaId` reads the catalogue as that organisation, with its granted zones, allowed hidden plans and prices: it requires a credential and membership (403, error id 6200), and an unknown `orgaId` is ignored.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/products/addonproviders (the `ListProductAddons` operationId).
+func (c *ClientWithResponses) ListProductAddonsWithResponse(ctx context.Context, params *ListProductAddonsParams, reqEditors ...RequestEditorFn) (*ListProductAddonsResponse, error) {
+	rsp, err := c.ListProductAddons(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProductAddonsResponse(rsp)
+}
+
+// ListProductFlavorsWithResponse List the flavors
+//
+// Returns the flavors (CPU and memory sizes) offered to every customer, sorted by CPUs then memory. `context` selects the catalogue: absent or empty for `default`, `all` for every context; any other value returns the flavors of that context only, possibly none. No authentication.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/products/flavors (the `ListProductFlavors` operationId).
+func (c *ClientWithResponses) ListProductFlavorsWithResponse(ctx context.Context, params *ListProductFlavorsParams, reqEditors ...RequestEditorFn) (*ListProductFlavorsResponse, error) {
+	rsp, err := c.ListProductFlavors(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProductFlavorsResponse(rsp)
 }
 
 // GetProfileWithResponse Get the current user
@@ -5136,6 +8302,21 @@ func (c *ClientWithResponses) StreamResourceRuntimeLogWithResponse(ctx context.C
 		return nil, err
 	}
 	return ParseStreamResourceRuntimeLogResponse(rsp)
+}
+
+// ListZonesWithResponse List the available zones
+//
+// Returns the active zones the caller may deploy to. No credential is required: an anonymous caller gets the public zones, and an OAuth1 caller also gets the private zones granted to their organisations, minus the zones those organisations are restricted from. An API token that is unknown, expired or malformed answers 401. A repeated or malformed query parameter answers 400 (plain text).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v4/products/zones (the `ListZones` operationId).
+func (c *ClientWithResponses) ListZonesWithResponse(ctx context.Context, params *ListZonesParams, reqEditors ...RequestEditorFn) (*ListZonesResponse, error) {
+	rsp, err := c.ListZones(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListZonesResponse(rsp)
 }
 
 // ParseCreateOauthAccessTokenResponse parses an HTTP response from a CreateOauthAccessTokenWithResponse call
@@ -5547,6 +8728,76 @@ func ParseGetApplicationResponse(rsp *http.Response) (*GetApplicationResponse, e
 	return response, nil
 }
 
+// ParseUpdateApplicationResponse parses an HTTP response from a UpdateApplicationWithResponse call
+func ParseUpdateApplicationResponse(rsp *http.Response) (*UpdateApplicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateApplicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApplicationView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+	// Content-type (text/plain) unsupported
+
+	case rsp.StatusCode == 413:
+	// Content-type (text/plain) unsupported
+
+	case rsp.StatusCode == 415:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
 // ParseGetApplicationAddonEnvironmentResponse parses an HTTP response from a GetApplicationAddonEnvironmentWithResponse call
 func ParseGetApplicationAddonEnvironmentResponse(rsp *http.Response) (*GetApplicationAddonEnvironmentResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -5654,6 +8905,106 @@ func ParseListApplicationDeploymentsResponse(rsp *http.Response) (*ListApplicati
 	return response, nil
 }
 
+// ParseGetApplicationDeploymentResponse parses an HTTP response from a GetApplicationDeploymentWithResponse call
+func ParseGetApplicationDeploymentResponse(rsp *http.Response) (*GetApplicationDeploymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApplicationDeploymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DeploymentView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseCancelApplicationDeploymentResponse parses an HTTP response from a CancelApplicationDeploymentWithResponse call
+func ParseCancelApplicationDeploymentResponse(rsp *http.Response) (*CancelApplicationDeploymentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelApplicationDeploymentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
 // ParseGetApplicationEnvironmentResponse parses an HTTP response from a GetApplicationEnvironmentWithResponse call
 func ParseGetApplicationEnvironmentResponse(rsp *http.Response) (*GetApplicationEnvironmentResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -5670,6 +9021,290 @@ func ParseGetApplicationEnvironmentResponse(rsp *http.Response) (*GetApplication
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest []AddonEnvironmentView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteApplicationEnvironmentVariableResponse parses an HTTP response from a DeleteApplicationEnvironmentVariableWithResponse call
+func ParseDeleteApplicationEnvironmentVariableResponse(rsp *http.Response) (*DeleteApplicationEnvironmentVariableResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteApplicationEnvironmentVariableResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApplicationView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseSetApplicationEnvironmentVariableResponse parses an HTTP response from a SetApplicationEnvironmentVariableWithResponse call
+func ParseSetApplicationEnvironmentVariableResponse(rsp *http.Response) (*SetApplicationEnvironmentVariableResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetApplicationEnvironmentVariableResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApplicationView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+	// Content-type (text/plain) unsupported
+
+	case rsp.StatusCode == 413:
+	// Content-type (text/plain) unsupported
+
+	case rsp.StatusCode == 415:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApplicationExposedEnvironmentResponse parses an HTTP response from a GetApplicationExposedEnvironmentWithResponse call
+func ParseGetApplicationExposedEnvironmentResponse(rsp *http.Response) (*GetApplicationExposedEnvironmentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApplicationExposedEnvironmentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]string
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseUndeployApplicationResponse parses an HTTP response from a UndeployApplicationWithResponse call
+func ParseUndeployApplicationResponse(rsp *http.Response) (*UndeployApplicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UndeployApplicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseListApplicationInstancesResponse parses an HTTP response from a ListApplicationInstancesWithResponse call
+func ParseListApplicationInstancesResponse(rsp *http.Response) (*ListApplicationInstancesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListApplicationInstancesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []SuperNovaInstanceView
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -5748,6 +9383,322 @@ func ParseDeployApplicationResponse(rsp *http.Response) (*DeployApplicationRespo
 
 	case rsp.StatusCode == 400:
 		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseListApplicationTcpRedirectionsResponse parses an HTTP response from a ListApplicationTcpRedirectionsWithResponse call
+func ParseListApplicationTcpRedirectionsResponse(rsp *http.Response) (*ListApplicationTcpRedirectionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListApplicationTcpRedirectionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []TcpRedirView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseListApplicationUdpRedirectionsResponse parses an HTTP response from a ListApplicationUdpRedirectionsWithResponse call
+func ParseListApplicationUdpRedirectionsResponse(rsp *http.Response) (*ListApplicationUdpRedirectionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListApplicationUdpRedirectionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []TcpRedirView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseListApplicationDomainsResponse parses an HTTP response from a ListApplicationDomainsWithResponse call
+func ParseListApplicationDomainsResponse(rsp *http.Response) (*ListApplicationDomainsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListApplicationDomainsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []VhostView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteApplicationDomainResponse parses an HTTP response from a DeleteApplicationDomainWithResponse call
+func ParseDeleteApplicationDomainResponse(rsp *http.Response) (*DeleteApplicationDomainResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteApplicationDomainResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateApplicationDomainResponse parses an HTTP response from a CreateApplicationDomainWithResponse call
+func ParseCreateApplicationDomainResponse(rsp *http.Response) (*CreateApplicationDomainResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateApplicationDomainResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseListProductAddonsResponse parses an HTTP response from a ListProductAddonsWithResponse call
+func ParseListProductAddonsResponse(rsp *http.Response) (*ListProductAddonsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProductAddonsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []AddonProviderInfoFullView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProductFlavorsResponse parses an HTTP response from a ListProductFlavorsWithResponse call
+func ParseListProductFlavorsResponse(rsp *http.Response) (*ListProductFlavorsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProductFlavorsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []Flavor
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
 
 	}
 
@@ -5995,6 +9946,59 @@ func ParseStreamResourceRuntimeLogResponse(rsp *http.Response) (*StreamResourceR
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest StreamResourceRuntimeLogdefaultJSONResponseBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseListZonesResponse parses an HTTP response from a ListZonesWithResponse call
+func ParseListZonesResponse(rsp *http.Response) (*ListZonesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListZonesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []Region
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ListZones400JSONResponseBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case rsp.StatusCode == 500:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ListZonesdefaultJSONResponseBody
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
