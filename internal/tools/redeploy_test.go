@@ -176,7 +176,7 @@ func TestRedeploy_PartialFailureReportsPerItem(t *testing.T) {
 	}
 }
 
-func TestRedeploy_ForeignAppRefusedPerItem(t *testing.T) {
+func TestRedeploy_ForeignAppRefusesTheWholeCall(t *testing.T) {
 	t.Parallel()
 
 	g := onlyGrant([]string{appOne}, nil)
@@ -184,17 +184,13 @@ func TestRedeploy_ForeignAppRefusedPerItem(t *testing.T) {
 
 	h := newHarness(t, withGrant(g), withOnlyTools(toolRedeploy))
 
-	var out obj
+	text := h.failText(toolRedeploy, items(item(orgA, appOne), item(orgA, appTwo), item(orgB, appForgn)))
 
-	h.ok(toolRedeploy, items(item(orgA, appOne), item(orgA, appTwo), item(orgB, appForgn)), &out)
+	requireWholeRefusal(t, text, "item 1", msgNotGrantedResource)
+	requireWholeRefusal(t, text, "item 2", msgNotGrantedOrg)
 
-	results := list(t, out, "results")
-	if results[0]["status"] != "ok" || results[1]["error"] != msgNotGrantedResource || results[2]["error"] != msgNotGrantedOrg {
-		t.Fatalf("results = %v", results)
-	}
-
-	if n := len(fakeOps(h, opRedeploy)); n != 1 {
-		t.Errorf("%d POSTs reached the fake, want only the granted one", n)
+	if n := len(h.fake.Requests()); n != 0 {
+		t.Errorf("%d request(s) reached the fake, want none, not even for the granted item", n)
 	}
 }
 

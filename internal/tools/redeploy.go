@@ -102,14 +102,16 @@ func registerRedeploy(s *Server) {
 // failed item never stops the others, and a failed POST is never repeated: the
 // client does not retry a POST, and neither does this loop.
 func redeploy(ctx context.Context, c *clever.UserClient, in redeployInput) (redeployOutput, error) {
-	if n := len(in.Items); n < minRedeployItems || n > maxRedeployItems {
+	if !validRedeployItems(in.Items) {
 		return redeployOutput{}, newToolError(msgBadRedeployInput)
 	}
 
-	for _, it := range in.Items {
-		if !validID(it.OrganisationID) || !validID(it.ApplicationID) {
-			return redeployOutput{}, newToolError(msgBadRedeployInput)
-		}
+	// An item outside the grant refuses the whole call, before any charge.
+	targets := indexedTargets("item", len(in.Items), func(i int) (string, string) {
+		return in.Items[i].OrganisationID, in.Items[i].ApplicationID
+	})
+	if err := checkGrant(ctx, grants.ClassWrite, targets); err != nil {
+		return redeployOutput{}, err
 	}
 
 	firstOf := firstOccurrences(in.Items)
@@ -154,6 +156,22 @@ func redeploy(ctx context.Context, c *clever.UserClient, in redeployInput) (rede
 	out.Note = redeployNote
 
 	return out, nil
+}
+
+// validRedeployItems reports whether items holds the accepted number of items,
+// each with well-formed ids.
+func validRedeployItems(items []redeployItem) bool {
+	if n := len(items); n < minRedeployItems || n > maxRedeployItems {
+		return false
+	}
+
+	for _, it := range items {
+		if !validID(it.OrganisationID) || !validID(it.ApplicationID) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // firstOccurrences maps each item to the index of the first item naming the

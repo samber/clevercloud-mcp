@@ -493,7 +493,7 @@ func TestBatch_NoGrant(t *testing.T) {
 	}
 }
 
-func TestBatch_UngrantedApplicationAndOrganisationAreItemErrors(t *testing.T) {
+func TestBatch_UngrantedItemRefusesTheWholeCall(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range batchCases() {
@@ -503,19 +503,35 @@ func TestBatch_UngrantedApplicationAndOrganisationAreItemErrors(t *testing.T) {
 			g := onlyGrant([]string{tc.apps[0]}, nil)
 			g.Access = grants.AccessWrite
 
-			h := newBatchHarness(t, tc.tool, withGrant(g))
+			h := newBatchHarness(t, tc.tool, withGrant(g), withTools(testWriteTool(nil)), withLimiter(limits.New(testRateBudget, probeBudget)))
 
-			var out obj
+			// Item 0 is granted: it must not run while items 1 and 2 are refused.
+			text := h.failText(tc.tool, items(tc.item(0), tc.mk(orgA, ungranted, 1), tc.mk(orgB, appForgn, 0)))
 
-			h.ok(tc.tool, items(tc.item(0), tc.mk(orgA, ungranted, 1), tc.mk(orgB, appForgn, 0)), &out)
+			requireWholeRefusal(t, text, "item 1", msgNotGrantedResource)
+			requireWholeRefusal(t, text, "item 2", msgNotGrantedOrg)
 
-			results := resultsOf(t, out)
-			if results[0][keyStatus] != statusItemOK || results[1][keyError] != msgNotGrantedResource || results[2][keyError] != msgNotGrantedOrg {
-				t.Fatalf("results = %v", results)
+			if strings.Contains(text, "item 0") {
+				t.Errorf("the granted item 0 is named in the refusal: %q", text)
 			}
 
-			if n := requestsOn(h, ungranted) + requestsOn(h, appForgn); n != 0 {
-				t.Errorf("%d requests reached Clever Cloud for ungranted items", n)
+			if n := len(h.fake.Requests()); n != 0 {
+				t.Errorf("%d request(s) reached Clever Cloud for a refused call", n)
+			}
+
+			// The only token the call took is the admission token every call pays.
+			left := 0
+
+			for range probeBudget {
+				if h.call(toolTestWrite, obj{}).IsError {
+					break
+				}
+
+				left++
+			}
+
+			if spent := probeBudget - left; spent != 1 {
+				t.Errorf("the refused call took %d write tokens, want only the admission token", spent)
 			}
 		})
 	}

@@ -470,13 +470,12 @@ func TestSetEnv_GrantAndRoutingFailuresLeakNothing(t *testing.T) {
 
 		h := newSecretHarness(t, withGrant(g))
 
-		var out obj
-
-		res := h.ok(toolSetEnvVars, items(setItem(orgA, ungranted, envSecretName, secretValue)), &out)
-		if r := resultsOf(t, out)[0]; r[keyError] != msgNotGrantedResource || len(h.fake.Requests()) != 0 {
-			t.Errorf("result = %v, requests = %d", r, len(h.fake.Requests()))
+		res := h.call(toolSetEnvVars, items(setItem(orgA, ungranted, envSecretName, secretValue)))
+		if !res.IsError || len(h.fake.Requests()) != 0 {
+			t.Errorf("result = %q, requests = %d", resultText(res), len(h.fake.Requests()))
 		}
 
+		requireWholeRefusal(t, resultText(res), "item 0", msgNotGrantedResource)
 		requireNoLeak(t, h, []string{secretValue}, dump(t, res))
 	})
 

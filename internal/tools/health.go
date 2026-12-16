@@ -136,21 +136,38 @@ func healthTargets(ctx context.Context, c *clever.UserClient, in healthReportInp
 	return ids, remaining, true, nil
 }
 
+// checkHealthIDs validates the application ids a call names and refuses the
+// whole call when any is outside the grant, before any request or charge. Without
+// ids the list of the organisation is filtered by the grant instead.
+func checkHealthIDs(ctx context.Context, in healthReportInput) error {
+	if in.ApplicationIDs == nil {
+		return nil
+	}
+
+	if n := len(in.ApplicationIDs); n < minHealthApps || n > maxHealthApps {
+		return newToolError(msgBadHealthInput)
+	}
+
+	for i, id := range in.ApplicationIDs {
+		if !validID(id) || slices.Contains(in.ApplicationIDs[:i], id) {
+			return newToolError(msgBadHealthInput)
+		}
+	}
+
+	targets := indexedTargets("application_ids entry", len(in.ApplicationIDs), func(i int) (string, string) {
+		return in.OrganisationID, in.ApplicationIDs[i]
+	})
+
+	return checkGrant(ctx, grants.ClassRead, targets)
+}
+
 func (s *Server) healthReport(ctx context.Context, c *clever.UserClient, in healthReportInput) (healthReportOutput, error) {
 	if err := in.valid(); err != nil {
 		return healthReportOutput{}, err
 	}
 
-	if in.ApplicationIDs != nil {
-		if n := len(in.ApplicationIDs); n < minHealthApps || n > maxHealthApps {
-			return healthReportOutput{}, newToolError(msgBadHealthInput)
-		}
-
-		for i, id := range in.ApplicationIDs {
-			if !validID(id) || slices.Contains(in.ApplicationIDs[:i], id) {
-				return healthReportOutput{}, newToolError(msgBadHealthInput)
-			}
-		}
+	if err := checkHealthIDs(ctx, in); err != nil {
+		return healthReportOutput{}, err
 	}
 
 	ids, remaining, listed, err := healthTargets(ctx, c, in)

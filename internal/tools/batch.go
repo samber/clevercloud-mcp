@@ -11,6 +11,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
 // This file is the core of the batch write tools (restart, stop, start, cancel,
@@ -146,6 +147,11 @@ func runBatch[I any](ctx context.Context, now func() time.Time, bt batchTool[I],
 		if !bt.valid(it) {
 			return zero, newToolError(bt.badInput)
 		}
+	}
+
+	// An item outside the grant refuses the whole call, before any charge.
+	if err := checkGrant(ctx, grants.ClassWrite, indexedTargets("item", len(items), func(i int) (string, string) { return bt.target(items[i]) })); err != nil {
+		return zero, err
 	}
 
 	firstOf := firstItems(items, bt.key)

@@ -90,6 +90,15 @@ func compareEnvironments(ctx context.Context, c *clever.UserClient, in compareEn
 		return compareEnvOutput{}, err
 	}
 
+	// Both applications must be inside the grant, before any request or charge.
+	targets := []grantTarget{
+		{label: "application_a", org: in.A.OrganisationID, app: in.A.ApplicationID},
+		{label: "application_b", org: in.B.OrganisationID, app: in.B.ApplicationID},
+	}
+	if err := checkGrant(ctx, grants.ClassSecret, targets); err != nil {
+		return compareEnvOutput{}, err
+	}
+
 	calls := compareEnvCalls
 	if in.IncludeLinkedAddons {
 		calls = compareEnvLinkedCalls

@@ -281,7 +281,11 @@ func TestComposite_UngrantedApplication(t *testing.T) {
 
 			h := newCompositeHarness(t, tc.tool, withGrant(onlyGrant([]string{appTwo}, nil)))
 
-			if got := h.failText(tc.tool, tc.args); got != msgNotGrantedResource {
+			got := h.failText(tc.tool, tc.args)
+
+			if tc.tool == toolCompareEnvironments {
+				requireWholeRefusal(t, got, "application_a", msgNotGrantedResource)
+			} else if got != msgNotGrantedResource {
 				t.Errorf("ungranted application: %q, want %q", got, msgNotGrantedResource)
 			}
 
@@ -292,8 +296,9 @@ func TestComposite_UngrantedApplication(t *testing.T) {
 	}
 }
 
-// Fan-out tools report the refusal per application.
-func TestComposite_UngrantedApplicationIsAnItemError(t *testing.T) {
+// search_logs fails as a whole; health_report refuses a call that names an
+// application outside the selection, and filters its own list.
+func TestComposite_UngrantedApplicationRefusesTheCall(t *testing.T) {
 	t.Parallel()
 
 	grant := onlyGrant([]string{appTwo}, nil)
@@ -312,24 +317,23 @@ func TestComposite_UngrantedApplicationIsAnItemError(t *testing.T) {
 		}
 	})
 
-	t.Run("health_report item and listing", func(t *testing.T) {
+	t.Run("health_report named application and listing", func(t *testing.T) {
 		t.Parallel()
 
 		h := newCompositeHarness(t, toolHealthReport, withGrant(grant))
 
-		var out obj
+		requireWholeRefusal(t, h.failText(toolHealthReport, obj{argOrg: orgA, argAppIDs: []string{appOne}}), "application_ids entry 0", msgNotGrantedResource)
 
-		h.ok(toolHealthReport, obj{argOrg: orgA, argAppIDs: []string{appOne}}, &out)
-
-		apps := list(t, out, "applications")
-		if len(apps) != 1 || apps[0]["status"] != statusItemError || apps[0]["error"] != msgNotGrantedResource {
-			t.Fatalf("applications = %v", apps)
+		if n := len(h.fake.Requests()); n != 0 {
+			t.Errorf("%d request(s) reached Clever Cloud for a refused call", n)
 		}
 
 		// Without ids only the granted application is listed and checked.
+		var out obj
+
 		h.ok(toolHealthReport, obj{argOrg: orgA}, &out)
 
-		apps = list(t, out, "applications")
+		apps := list(t, out, "applications")
 		if len(apps) != 1 || apps[0]["application_id"] != appTwo {
 			t.Fatalf("applications = %v, want only %s", apps, appTwo)
 		}
@@ -346,7 +350,11 @@ func TestComposite_UngrantedOrganisation(t *testing.T) {
 
 			h := newCompositeHarness(t, tc.tool, withGrant(onlyGrant([]string{appTwo}, nil)))
 
-			if got := h.failText(tc.tool, orgBArgs(tc)); got != msgNotGrantedOrg {
+			got := h.failText(tc.tool, orgBArgs(tc))
+
+			if tc.tool == toolCompareEnvironments {
+				requireWholeRefusal(t, got, "application_a", msgNotGrantedOrg)
+			} else if got != msgNotGrantedOrg {
 				t.Errorf("ungranted organisation: %q, want %q", got, msgNotGrantedOrg)
 			}
 
@@ -1299,9 +1307,7 @@ func TestCompareEnvironments_BothApplicationsMustBeGranted(t *testing.T) {
 	h := newCompositeHarness(t, toolCompareEnvironments, withGrant(onlyGrant([]string{appOne}, nil)))
 
 	text := h.failText(toolCompareEnvironments, compareArgs(nil))
-	if text != msgNotGrantedResource {
-		t.Errorf("error = %q, want %q", text, msgNotGrantedResource)
-	}
+	requireWholeRefusal(t, text, "application_b", msgNotGrantedResource)
 
 	for _, name := range []string{envOnlyB, envWorkerToken} {
 		if strings.Contains(text, name) {
