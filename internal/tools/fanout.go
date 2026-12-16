@@ -9,15 +9,11 @@ import (
 )
 
 const (
-	// fanOutBudget is the time a fan-out call (search_logs, health_report) may keep
+	// fanOutBudget is the time a fan-out call (health_report) may keep
 	// starting new applications. MCP clients commonly give up on a request after
 	// 60 seconds, so the call stops starting work with margin to answer; what it
 	// did not reach comes back as remaining ids, never as a timeout.
 	fanOutBudget = 50 * time.Second
-	// logReadReserve is the time one application of search_logs may still need once
-	// started: a log read ends at Clever Cloud's stream timeout (20 s), and the
-	// environment reads before it are plain requests.
-	logReadReserve = 20 * time.Second
 	// healthReadReserve is the same for one application of health_report: three
 	// plain requests, each normally far under a second.
 	healthReadReserve = 10 * time.Second

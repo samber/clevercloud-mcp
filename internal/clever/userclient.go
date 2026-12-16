@@ -496,12 +496,12 @@ func (u *UserClient) Logs(ctx context.Context, org, resourceID string, q LogQuer
 		limit = 1
 	}
 
-	events, more, _, err := u.c.StreamSSE(ctx, op, u.args(params, logQueryValues(q, limit)), limit, maxLogBytes)
+	events, more, _, stats, err := u.c.streamSSEStats(ctx, op, u.args(params, logQueryValues(q, limit)), limit, maxLogBytes)
 	if err != nil {
 		return LogPage{}, err
 	}
 
-	page := LogPage{Lines: make([]LogLine, 0, len(events)), More: more}
+	page := LogPage{Lines: make([]LogLine, 0, len(events)), More: more, Dropped: stats.Dropped}
 
 	for _, ev := range events {
 		line := parseLogLine(ev.Data)

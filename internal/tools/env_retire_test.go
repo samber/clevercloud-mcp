@@ -118,7 +118,7 @@ func TestRetired_SearchAndDeploymentLogsScrubToo(t *testing.T) {
 
 	var search obj
 
-	res := h.ok(toolSearchLogs, searchArgs(obj{argAppIDs: []string{appOne}}), &search)
+	res := h.ok(toolSearchLogs, searchArgs(nil), &search)
 	raw := dump(t, res)
 
 	if !strings.Contains(raw, "error: connecting with "+maskedValue) {

@@ -48,7 +48,7 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 | `diff_deployments`     | Two deployments of one application compared field by field.                                                         |
 | `get_deployment_logs`  | What one deployment printed, oldest line first, scrubbed of masked values.                                          |
 | `get_logs`             | A bounded window of the logs of an application or add-on, scrubbed of masked values.                                |
-| `search_logs`          | A text searched in the logs of up to 5 applications of one organisation.                                            |
+| `search_logs`          | A text searched in the logs of one application over a window.                                                       |
 | `list_env`             | The environment variable names of one application, with secret-looking values masked.                               |
 | `compare_environments` | The variable names of two applications compared: only in one, only in the other, in both. Never values.             |
 | `health_report`        | Up to 10 applications of one organisation checked at once, with the ones that have a problem.                       |

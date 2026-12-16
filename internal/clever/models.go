@@ -84,7 +84,7 @@ type LogQuery struct {
 
 // LogLine is one log line. Message is untrusted text, uncut: a cut before the
 // caller's scrub could keep the head of a secret no scrub variant matches. The
-// stream's byte cap (maxLogBytes) bounds it; the caller bounds what it shows.
+// per-event byte cap (maxLogEventBytes) bounds it, a longer event never gets here; the caller bounds what it shows.
 type LogLine struct {
 	Time     time.Time // zero when Clever Cloud sent none.
 	Message  string
@@ -99,6 +99,9 @@ type LogPage struct {
 	// Next is the time just after the last returned line (zero when no line had a
 	// time). Pass it back as LogQuery.Since to continue.
 	Next time.Time
+	// Dropped counts the events skipped because one held more than the per-event
+	// byte cap; they are not in Lines.
+	Dropped int
 }
 
 // EnvVar is one environment variable. Value is the raw value.

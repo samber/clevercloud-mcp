@@ -85,7 +85,7 @@ export const TOOLS: readonly Tool[] = [
   { name: 'diff_deployments', summary: 'Two deployments of one application compared field by field.', group: 'diagnose' },
   { name: 'get_deployment_logs', summary: 'What one deployment printed, oldest line first, scrubbed of masked values.', group: 'diagnose' },
   { name: 'get_logs', summary: 'A bounded window of the logs of an application or add-on, scrubbed of masked values.', group: 'diagnose' },
-  { name: 'search_logs', summary: 'A text searched in the logs of up to 5 applications of one organisation.', group: 'diagnose' },
+  { name: 'search_logs', summary: 'A text searched in the logs of one application over a window.', group: 'diagnose' },
   { name: 'list_env', summary: 'The environment variable names of one application, with secret-looking values masked.', group: 'diagnose' },
   { name: 'compare_environments', summary: 'The variable names of two applications compared: only in one, only in the other, in both. Never values.', group: 'diagnose' },
   { name: 'health_report', summary: 'Up to 10 applications of one organisation checked at once, with the ones that have a problem.', group: 'diagnose' },

@@ -264,30 +264,6 @@ func (s *Server) scrubValues(ctx context.Context, c *clever.UserClient, org stri
 	return s.scrubValuesPaid(ctx, c, org, kind, id, false)
 }
 
-// scrubKeyFor is the cache key of a resource read in the call in ctx.
-func scrubKeyFor(ctx context.Context, org string, kind grants.Kind, id string) (scrubKey, bool) {
-	st, ok := stateFrom(ctx)
-	if !ok || st.userID == "" {
-		return scrubKey{}, false
-	}
-
-	return scrubKey{user: st.userID, org: org, kind: kind, id: id}, true
-}
-
-// scrubCached reports whether the scrubber of a resource is in the cache: a read
-// of its environment would then cost nothing. A fan-out tool uses it to plan
-// what it must charge before it starts.
-func (s *Server) scrubCached(ctx context.Context, org string, kind grants.Kind, id string) bool {
-	key, ok := scrubKeyFor(ctx, org, kind, id)
-	if !ok {
-		return false
-	}
-
-	_, hit := s.scrub.get(key)
-
-	return hit
-}
-
 // scrubValuesPaid is scrubValues for a caller that already charged the
 // environment reads (prepaid): on a cache miss it reads without charging again.
 // A hit that expired between the caller's plan and this read is charged here, so

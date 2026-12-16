@@ -533,9 +533,17 @@ func (c *Client) decodeJSON(resp *http.Response, v any) error {
 // and an error if the headers had not arrived). The caps are clamped to
 // maxLogEvents and maxLogBytes. The body is always closed.
 func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, maxBytes int) (events []SSEEvent, more bool, lastID string, err error) {
+	events, more, lastID, _, err = c.streamSSEStats(ctx, op, a, maxEvents, maxBytes)
+
+	return events, more, lastID, err
+}
+
+// streamSSEStats is StreamSSE with the read's stats (bytes consumed, events
+// skipped for their size).
+func (c *Client) streamSSEStats(ctx context.Context, op Op, a callArgs, maxEvents, maxBytes int) (events []SSEEvent, more bool, lastID string, stats SSEStats, err error) {
 	entry, ok := lookupOp(op.Method, op.PathTemplate)
 	if !ok || !entry.Stream {
-		return nil, false, "", &Error{Kind: KindNotAllowed}
+		return nil, false, "", SSEStats{}, &Error{Kind: KindNotAllowed}
 	}
 
 	maxEvents = min(maxEvents, maxLogEvents)
@@ -560,7 +568,7 @@ func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, ma
 	headerTimer.Stop()
 
 	if err != nil {
-		return nil, false, "", err
+		return nil, false, "", SSEStats{}, err
 	}
 
 	var timedOut atomic.Bool
@@ -581,9 +589,9 @@ func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, ma
 		}
 	}()
 
-	events, more, lastID, err = ReadSSE(ctx, resp.Body, maxEvents, maxBytes)
+	events, more, lastID, stats, err = ReadSSEStats(ctx, resp.Body, maxEvents, maxBytes, maxLogEventBytes)
 	if err != nil && timedOut.Load() {
-		return events, true, lastID, nil
+		return events, true, lastID, stats, nil
 	}
 
 	if err != nil {
@@ -591,10 +599,10 @@ func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, ma
 			err = &Error{Kind: KindUnreachable, Cause: err}
 		}
 
-		return events, more, lastID, err
+		return events, more, lastID, stats, err
 	}
 
-	return events, more, lastID, nil
+	return events, more, lastID, stats, nil
 }
 
 // sendMetrics performs one GET on the PromQL proxy with a stats token as the

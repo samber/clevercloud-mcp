@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -66,6 +65,10 @@ const (
 	compAppMissingTwo = "app_nope2"
 	mutOrg            = "org"
 	mutApp            = "app"
+
+	// fanOutTestReserve is the time one item of the fan-out core tests may still
+	// need once started: the stepping clocks advance by as much.
+	fanOutTestReserve = 20 * time.Second
 )
 
 // compositeFixture is orgA with two applications that share some variable names,
@@ -126,7 +129,7 @@ func manyAppsFixture(n int) []clevertest.Org {
 }
 
 func searchArgs(extra obj) obj {
-	args := obj{argOrg: orgA, argAppIDs: []string{appOne, appTwo}, argFilter: "error", argSince: logSince, argUntil: logUntil}
+	args := obj{argOrg: orgA, argApp: appOne, argFilter: "error", argSince: logSince, argUntil: logUntil}
 	maps.Copy(args, extra)
 
 	return args
@@ -295,22 +298,17 @@ func TestComposite_UngrantedApplicationIsAnItemError(t *testing.T) {
 
 	grant := onlyGrant([]string{appTwo}, nil)
 
-	t.Run("search_logs item", func(t *testing.T) {
+	t.Run("search_logs refuses the call", func(t *testing.T) {
 		t.Parallel()
 
 		h := newCompositeHarness(t, toolSearchLogs, withGrant(grant))
 
-		var out obj
-
-		h.ok(toolSearchLogs, searchArgs(obj{argAppIDs: []string{appOne}}), &out)
-
-		res := list(t, out, "results")
-		if len(res) != 1 || res[0]["status"] != statusItemError || res[0]["error"] != msgNotGrantedResource {
-			t.Fatalf("results = %v", res)
+		if got := h.failText(toolSearchLogs, searchArgs(nil)); got != msgNotGrantedResource {
+			t.Fatalf("error = %q, want %q", got, msgNotGrantedResource)
 		}
 
 		if n := len(h.fake.Requests()); n != 0 {
-			t.Errorf("%d request(s) reached Clever Cloud for a refused item", n)
+			t.Errorf("%d request(s) reached Clever Cloud for a refused call", n)
 		}
 	})
 
@@ -422,7 +420,7 @@ func TestComposite_RefuseMalformedIDs(t *testing.T) {
 		}},
 		toolSearchLogs: {toolSearchLogs, searchArgs(nil), map[string]mutate{
 			mutOrg: func(a obj, v string) obj { a[argOrg] = v; return a },
-			mutApp: func(a obj, v string) obj { a[argAppIDs] = []string{appOne, v}; return a },
+			mutApp: func(a obj, v string) obj { a[argApp] = v; return a },
 		}},
 		toolCompareEnvironments: {toolCompareEnvironments, compareArgs(nil), map[string]mutate{
 			"org a": func(a obj, v string) obj { a[argAppA] = obj{argOrg: v, argApp: appOne}; return a },
@@ -489,7 +487,7 @@ func TestComposite_CallLevelUpstreamErrorsAreMapped(t *testing.T) {
 	}
 }
 
-// Fan-out tools keep going when one application fails.
+// A failed environment read fails search_logs; health_report keeps going per application.
 func TestComposite_FanOutUpstreamErrorsPerItem(t *testing.T) {
 	t.Parallel()
 
@@ -511,17 +509,8 @@ func TestComposite_FanOutUpstreamErrorsPerItem(t *testing.T) {
 
 			h := newCompositeHarness(t, toolSearchLogs, withFake(clevertest.WithStatus(compEnvPath, status)))
 
-			var out obj
-
-			h.ok(toolSearchLogs, searchArgs(nil), &out)
-
-			res := list(t, out, "results")
-			if len(res) != 2 || res[0]["status"] != statusItemError || res[0]["error"] != wantSearch || res[1]["status"] != statusItemOK {
-				t.Fatalf("results = %v", res)
-			}
-
-			if out["summary"] != "2 searched, 1 failed: item 0" {
-				t.Errorf("summary = %q", out["summary"])
+			if got := h.failText(toolSearchLogs, searchArgs(nil)); got != wantSearch {
+				t.Fatalf("error = %q, want %q", got, wantSearch)
 			}
 		})
 
@@ -559,23 +548,14 @@ func TestComposite_FanOutUnauthorizedEndsTheCall(t *testing.T) {
 	}
 }
 
-func TestSearchLogs_MalformedEnvironmentWithholdsThatApplication(t *testing.T) {
+func TestSearchLogs_MalformedEnvironmentWithholdsTheLogs(t *testing.T) {
 	t.Parallel()
 
 	h := newCompositeHarness(t, toolSearchLogs, withFake(clevertest.WithBody(compEnvPath, "{nope")))
 
-	var out obj
-
-	h.ok(toolSearchLogs, searchArgs(nil), &out)
-
-	res := list(t, out, "results")
-	if res[0]["status"] != statusItemError || res[1]["status"] != statusItemOK {
-		t.Fatalf("results = %v", res)
-	}
-
 	// The scrubber could not be built: the answer says the logs were withheld.
-	if res[0]["error"] != msgLogsUnscrubbable {
-		t.Errorf("error = %q, want %q", res[0]["error"], msgLogsUnscrubbable)
+	if got := h.failText(toolSearchLogs, searchArgs(nil)); got != msgLogsUnscrubbable {
+		t.Errorf("error = %q, want %q", got, msgLogsUnscrubbable)
 	}
 }
 
@@ -618,8 +598,7 @@ func TestComposite_ChargeEqualsPlannedUpstreamCalls(t *testing.T) {
 	}{
 		{"diff: two deployments", compositeFixture(), toolDiffDeployments, diffArgs(nil), 2},
 		{"deployment logs: deployment, two env reads, logs", compositeFixture(), toolGetDeploymentLogs, deployLogArgs(nil), 4},
-		{"search 1 app: two env reads and logs", compositeFixture(), toolSearchLogs, searchArgs(obj{argAppIDs: []string{appOne}}), 3},
-		{"search 2 apps", compositeFixture(), toolSearchLogs, searchArgs(nil), 6},
+		{"search: two env reads and logs", compositeFixture(), toolSearchLogs, searchArgs(nil), 3},
 		{"compare names", compositeFixture(), toolCompareEnvironments, compareArgs(nil), 2},
 		{"compare with linked add-ons", compositeFixture(), toolCompareEnvironments, compareArgs(obj{argLinked: true}), 4},
 		{"health: list then 3 per app", compositeFixture(), toolHealthReport, obj{argOrg: orgA}, 1 + 2*healthCallsPerApp},
@@ -640,29 +619,35 @@ func TestComposite_ChargeEqualsPlannedUpstreamCalls(t *testing.T) {
 	}
 }
 
-// A scrubber still in the cache costs no environment read: the plan charges only the logs.
 func TestSearchLogs_CachedScrubberCostsOnlyTheLogRead(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs, toolListOrganisations), withLimiter(limits.New(40, testRateBudget)))
+	const (
+		// The log read alone, then the environment reads and the log read.
+		cachedCalls = 1
+		coldCalls   = appEnvReads + 1
+		burst       = 40
+	)
+
+	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs, toolListOrganisations), withLimiter(limits.New(burst, testRateBudget)))
 
 	h.ok(toolSearchLogs, searchArgs(nil), nil)
 
 	firstRequests := len(h.fake.Requests())
-	if firstRequests != 2*searchCallsPerApp {
-		t.Fatalf("first call: %d requests, want %d", firstRequests, 2*searchCallsPerApp)
+	if firstRequests != coldCalls {
+		t.Fatalf("first call: %d requests, want %d", firstRequests, coldCalls)
 	}
 
 	h.ok(toolSearchLogs, searchArgs(nil), nil)
 
-	if n := len(h.fake.Requests()) - firstRequests; n != 2*searchCallsCached {
-		t.Errorf("second call: %d requests, want %d", n, 2*searchCallsCached)
+	if n := len(h.fake.Requests()) - firstRequests; n != cachedCalls {
+		t.Errorf("second call: %d requests, want %d", n, cachedCalls)
 	}
 
-	// 40 - (6 + 2) tokens left: charged 6 then 2, never more than the requests sent.
+	// Charged coldCalls then cachedCalls, never more than the requests sent.
 	left := 0
 
-	for range 40 {
+	for range burst {
 		if h.call(toolListOrganisations, obj{}).IsError {
 			break
 		}
@@ -670,7 +655,7 @@ func TestSearchLogs_CachedScrubberCostsOnlyTheLogRead(t *testing.T) {
 		left++
 	}
 
-	if want := 40 - 2*searchCallsPerApp - 2*searchCallsCached; left != want {
+	if want := burst - coldCalls - cachedCalls; left != want {
 		t.Errorf("%d tokens left, want %d", left, want)
 	}
 }
@@ -680,15 +665,16 @@ func TestSearchLogs_CachedScrubberCostsOnlyTheLogRead(t *testing.T) {
 func TestSearchLogs_RateLimitedBeforeAnyRequest(t *testing.T) {
 	t.Parallel()
 
-	// Burst 4: the pipeline's token plus 3 fit, the plan of two applications needs 6.
-	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs), withLimiter(limits.New(7, testRateBudget)))
+	// Burst 4: a cold search needs 3 (two environment reads and the logs).
+	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs), withLimiter(limits.New(4, testRateBudget)))
 
-	// First call spends the whole burst except one; the second cannot pay.
+	// First call spends the whole burst except one; the second (another
+	// application, so no cached scrubber) cannot pay.
 	h.ok(toolSearchLogs, searchArgs(nil), nil)
 
 	before := len(h.fake.Requests())
 
-	if text := h.failText(toolSearchLogs, searchArgs(nil)); !strings.HasPrefix(text, msgRateLimitedPrefix) {
+	if text := h.failText(toolSearchLogs, searchArgs(obj{argApp: appTwo})); !strings.HasPrefix(text, msgRateLimitedPrefix) {
 		t.Fatalf("second call = %q, want a rate limit", text)
 	}
 
@@ -726,7 +712,7 @@ func TestRunFanOut_StopsOnTimeBudgetWithoutGoroutines(t *testing.T) {
 		ranOn   []string
 	)
 
-	got, err := runFanOut(context.Background(), timer, logReadReserve, 5, func(i int) (int, error) {
+	got, err := runFanOut(context.Background(), timer, fanOutTestReserve, 5, func(i int) (int, error) {
 		started = append(started, i)
 		ranOn = append(ranOn, currentGoroutine())
 
@@ -751,7 +737,7 @@ func TestRunFanOut_ErrorAndCancelEndTheCall(t *testing.T) {
 
 	fixed := func() time.Time { return time.Unix(0, 0) }
 
-	got, err := runFanOut(context.Background(), newFanOutTimer(fixed), logReadReserve, 3, func(i int) (int, error) {
+	got, err := runFanOut(context.Background(), newFanOutTimer(fixed), fanOutTestReserve, 3, func(i int) (int, error) {
 		if i == 1 {
 			return 0, errBoom
 		}
@@ -765,7 +751,7 @@ func TestRunFanOut_ErrorAndCancelEndTheCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	calls := 0
 
-	got, err = runFanOut(ctx, newFanOutTimer(fixed), logReadReserve, 3, func(i int) (int, error) {
+	got, err = runFanOut(ctx, newFanOutTimer(fixed), fanOutTestReserve, 3, func(i int) (int, error) {
 		calls++
 
 		cancel()
@@ -785,14 +771,14 @@ func TestFanOutTimer_Boundary(t *testing.T) {
 		want    bool
 	}{
 		{0, true},
-		{fanOutBudget - logReadReserve, true},
-		{fanOutBudget - logReadReserve + time.Nanosecond, false},
+		{fanOutBudget - fanOutTestReserve, true},
+		{fanOutBudget - fanOutTestReserve + time.Nanosecond, false},
 		{fanOutBudget, false},
 	} {
 		now := time.Unix(1000, 0)
 		timer := fanOutTimer{now: func() time.Time { return now.Add(tc.elapsed) }, started: now}
 
-		if got := timer.canStart(logReadReserve); got != tc.want {
+		if got := timer.canStart(fanOutTestReserve); got != tc.want {
 			t.Errorf("elapsed %s: canStart = %v, want %v", tc.elapsed, got, tc.want)
 		}
 	}
@@ -1088,7 +1074,7 @@ func assertNoSecrets(t *testing.T, answer, logs string, secrets ...string) {
 	}
 }
 
-func TestSearchLogs_ScrubsEveryApplicationAndNeverLogsLines(t *testing.T) {
+func TestSearchLogs_ScrubsAndNeverLogsLines(t *testing.T) {
 	t.Parallel()
 
 	h := newCompositeHarness(t, toolSearchLogs, withLogLevel(slog.LevelDebug))
@@ -1099,41 +1085,29 @@ func TestSearchLogs_ScrubsEveryApplicationAndNeverLogsLines(t *testing.T) {
 
 	assertNoSecrets(t, resultText(res), h.logs.String(), leakDBValue, leakCredURL, "p4ss", leakAddonValue, leakWorkerPass)
 
-	results := list(t, out, "results")
-	if len(results) != 2 || results[0]["application_id"] != appOne || results[1]["application_id"] != appTwo {
-		t.Fatalf("results = %v", results)
+	lines := list(t, out, "lines")
+	if len(lines) != 2 || asFloat(t, out["count"]) != 2 || out["resource_id"] != appOne {
+		t.Fatalf("lines = %v", lines)
 	}
 
-	one, two := list(t, results[0], "lines"), list(t, results[1], "lines")
-	if len(one) != 2 || len(two) != 1 || asFloat(t, out["count"]) != 3 {
-		t.Fatalf("lines = %v / %v", one, two)
-	}
-
-	if got, want := asString(one[0]["message"]), "error: connecting with "+maskedValue; got != want {
+	if got, want := asString(lines[0]["message"]), "error: connecting with "+maskedValue; got != want {
 		t.Errorf("line = %q, want %q", got, want)
 	}
 
-	if got, want := asString(two[0]["message"]), "error: worker failed with "+maskedValue; got != want {
+	// The other application of the fixture is read on its own call.
+	h.ok(toolSearchLogs, searchArgs(obj{argApp: appTwo}), &out)
+
+	if got, want := asString(list(t, out, "lines")[0]["message"]), "error: worker failed with "+maskedValue; got != want {
 		t.Errorf("line = %q, want %q", got, want)
 	}
 }
 
-func TestSearchLogs_SummaryResultNotLoggedAndFilterStaysLocal(t *testing.T) {
+func TestSearchLogs_ResultNotLoggedAndFilterStaysLocal(t *testing.T) {
 	t.Parallel()
 
 	h := newCompositeHarness(t, toolSearchLogs, withLogLevel(slog.LevelDebug))
 
-	var out obj
-
-	h.ok(toolSearchLogs, searchArgs(nil), &out)
-
-	if out["summary"] != "2 searched" || out["failed"] != float64(0) {
-		t.Errorf("summary = %q, failed = %v", out["summary"], out["failed"])
-	}
-
-	if remaining := strs(t, out, "remaining"); len(remaining) != 0 {
-		t.Errorf("remaining = %v", remaining)
-	}
+	h.ok(toolSearchLogs, searchArgs(nil), nil)
 
 	if line := toolLine(t, h.logs, toolSearchLogs); line["result"] != nil {
 		t.Errorf("the call log holds the result at debug: %v", line["result"])
@@ -1162,75 +1136,27 @@ func TestSearchLogs_FilterCannotFindAScrubbedValue(t *testing.T) {
 	}
 }
 
-func TestSearchLogs_PartialFailureAndSummary(t *testing.T) {
+func TestSearchLogs_UnknownApplicationIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	h := newCompositeHarness(t, toolSearchLogs)
+
+	if got := h.failText(toolSearchLogs, searchArgs(obj{argApp: compAppMissing})); got != msgNotFound {
+		t.Errorf("error = %q, want %q", got, msgNotFound)
+	}
+}
+
+func TestSearchLogs_LimitCapsLinesAndSaysMore(t *testing.T) {
 	t.Parallel()
 
 	h := newCompositeHarness(t, toolSearchLogs)
 
 	var out obj
 
-	h.ok(toolSearchLogs, searchArgs(obj{argAppIDs: []string{appOne, compAppMissing, appTwo, compAppMissingTwo}}), &out)
+	h.ok(toolSearchLogs, searchArgs(obj{argFilter: "o", argLimit: 1}), &out)
 
-	results := list(t, out, "results")
-	if len(results) != 4 {
-		t.Fatalf("results = %v", results)
-	}
-
-	for i, want := range []string{statusItemOK, statusItemError, statusItemOK, statusItemError} {
-		if results[i]["status"] != want || asFloat(t, results[i]["index"]) != float64(i) {
-			t.Errorf("item %d = %v, want status %s", i, results[i], want)
-		}
-	}
-
-	if results[1]["error"] != msgNotFound {
-		t.Errorf("error = %q, want %q", results[1]["error"], msgNotFound)
-	}
-
-	if got := list(t, results[1], "lines"); len(got) != 0 {
-		t.Errorf("a failed item shows lines: %v", got)
-	}
-
-	if want := "4 searched, 2 failed: items 1, 3"; out["summary"] != want {
-		t.Errorf("summary = %q, want %q", out["summary"], want)
-	}
-}
-
-func TestSearchLogs_OutOfTimeReturnsRemaining(t *testing.T) {
-	t.Parallel()
-
-	clock := newSteppingClock(20 * time.Second)
-	h := newCompositeHarness(t, toolSearchLogs, withClock(clock.now))
-
-	var out obj
-
-	h.ok(toolSearchLogs, searchArgs(nil), &out)
-
-	// Reads: window, timer start, app 0 (20 s elapsed), app 1 (40 s elapsed: no room for a 20 s read).
-	if got := list(t, out, "results"); len(got) != 1 || got[0]["application_id"] != appOne {
-		t.Fatalf("results = %v, want only the first application", got)
-	}
-
-	if got := strs(t, out, "remaining"); !slices.Equal(got, []string{appTwo}) {
-		t.Errorf("remaining = %v, want [%s]", got, appTwo)
-	}
-
-	if want := "1 searched, 1 not searched (out of time): see remaining"; out["summary"] != want {
-		t.Errorf("summary = %q, want %q", out["summary"], want)
-	}
-}
-
-func TestSearchLogs_LinesPerApplicationCapAndMore(t *testing.T) {
-	t.Parallel()
-
-	h := newCompositeHarness(t, toolSearchLogs)
-
-	var out obj
-
-	h.ok(toolSearchLogs, searchArgs(obj{argFilter: "o", "lines_per_application": 1, argAppIDs: []string{appOne}}), &out)
-
-	results := list(t, out, "results")
-	if got := list(t, results[0], "lines"); len(got) != 1 || results[0]["more"] != true || asString(results[0]["next_since"]) == "" {
-		t.Errorf("result = %v, want one line, more and a next_since", results[0])
+	if got := list(t, out, "lines"); len(got) != 1 || out["more"] != true || asString(out["next_since"]) == "" {
+		t.Errorf("answer = %v, want one line, more and a next_since", out)
 	}
 }
 
@@ -1243,14 +1169,12 @@ func TestSearchLogs_EmptyResult(t *testing.T) {
 
 	h.ok(toolSearchLogs, searchArgs(obj{argFilter: "no line says this"}), &out)
 
-	for _, r := range list(t, out, "results") {
-		if got := list(t, r, "lines"); len(got) != 0 || r["status"] != statusItemOK {
-			t.Errorf("result = %v, want ok with an empty list (not null)", r)
-		}
+	if got := list(t, out, "lines"); len(got) != 0 {
+		t.Errorf("lines = %v, want an empty list (not null)", got)
 	}
 }
 
-func TestSearchLogs_ScrubOverflowFailsOnlyThatApplication(t *testing.T) {
+func TestSearchLogs_ScrubOverflowFailsTheCall(t *testing.T) {
 	t.Parallel()
 
 	env := map[string]string{}
@@ -1263,13 +1187,8 @@ func TestSearchLogs_ScrubOverflowFailsOnlyThatApplication(t *testing.T) {
 
 	h := newHarness(t, withOnlyTools(toolSearchLogs), withFixture(fx))
 
-	var out obj
-
-	h.ok(toolSearchLogs, searchArgs(nil), &out)
-
-	results := list(t, out, "results")
-	if results[0]["status"] != statusItemError || results[0]["error"] != msgLogsScrubOverflow || results[1]["status"] != statusItemOK {
-		t.Fatalf("results = %v", results)
+	if got := h.failText(toolSearchLogs, searchArgs(nil)); got != msgLogsScrubOverflow {
+		t.Errorf("error = %q, want %q", got, msgLogsScrubOverflow)
 	}
 }
 
@@ -1281,9 +1200,8 @@ func TestSearchLogs_RefusesBadInput(t *testing.T) {
 	for name, args := range map[string]obj{
 		"empty filter":      searchArgs(obj{argFilter: ""}),
 		"long filter":       searchArgs(obj{argFilter: strings.Repeat("a", maxLogFilterRunes+1)}),
-		"duplicate":         searchArgs(obj{argAppIDs: []string{appOne, appOne}}),
-		"too many lines":    searchArgs(obj{"lines_per_application": maxSearchLines + 1}),
-		"negative lines":    searchArgs(obj{"lines_per_application": -1}),
+		"too many lines":    searchArgs(obj{argLimit: maxSearchLines + 1}),
+		"negative lines":    searchArgs(obj{argLimit: -1}),
 		"bad since":         searchArgs(obj{argSince: "yesterday"}),
 		"reversed window":   searchArgs(obj{argSince: logUntil, argUntil: logSince}),
 		"window over limit": searchArgs(obj{argSince: "2026-01-01T00:00:00Z", argUntil: "2026-01-03T00:00:00Z"}),
@@ -1291,75 +1209,6 @@ func TestSearchLogs_RefusesBadInput(t *testing.T) {
 		if got := h.failText(toolSearchLogs, args); got != msgBadSearchInput {
 			t.Errorf("%s: %q, want %q", name, got, msgBadSearchInput)
 		}
-	}
-
-	if n := len(h.fake.Requests()); n != 0 {
-		t.Errorf("%d request(s) for refused calls", n)
-	}
-}
-
-// itemBounds returns the minItems and maxItems the input schema of tool states
-// for the array property prop, or -1 for one it does not state.
-func itemBounds(t *testing.T, h *harness, tool, prop string) (lo, hi int) {
-	t.Helper()
-
-	tools, err := h.session.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	lo, hi = -1, -1
-
-	for _, listed := range tools.Tools {
-		if listed.Name != tool {
-			continue
-		}
-
-		raw, err := json.Marshal(listed.InputSchema)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var schema struct {
-			Properties map[string]struct {
-				MinItems *int `json:"minItems"`
-				MaxItems *int `json:"maxItems"`
-			} `json:"properties"`
-		}
-		if err := json.Unmarshal(raw, &schema); err != nil {
-			t.Fatal(err)
-		}
-
-		if p := schema.Properties[prop]; p.MinItems != nil && p.MaxItems != nil {
-			lo, hi = *p.MinItems, *p.MaxItems
-		}
-	}
-
-	return lo, hi
-}
-
-// The schema states the application bounds; the handler enforces them too.
-func TestSearchLogs_ApplicationCountBounds(t *testing.T) {
-	t.Parallel()
-
-	h := newCompositeHarness(t, toolSearchLogs)
-
-	if lo, hi := itemBounds(t, h, toolSearchLogs, argAppIDs); lo != minSearchApps || hi != maxSearchApps {
-		t.Errorf("application_ids bounds = %d..%d, want %d..%d", lo, hi, minSearchApps, maxSearchApps)
-	}
-
-	six := make([]string, maxSearchApps+1)
-	for i := range six {
-		six[i] = fmt.Sprintf("app_s%d", i)
-	}
-
-	if !h.call(toolSearchLogs, searchArgs(obj{argAppIDs: six})).IsError || !h.call(toolSearchLogs, searchArgs(obj{argAppIDs: []string{}})).IsError {
-		t.Errorf("a call with %d or 0 applications must be refused", len(six))
-	}
-
-	// The handler's own check, with the schema out of the way.
-	if _, err := parseSearchRequest(searchLogsInput{orgArg: orgArg{OrganisationID: orgA}, ApplicationIDs: six, Filter: "x"}, time.Now()); err == nil {
-		t.Errorf("parseSearchRequest accepted %d applications", len(six))
 	}
 
 	if n := len(h.fake.Requests()); n != 0 {
