@@ -13,6 +13,8 @@
 
 `clevercloud-mcp` is a **remote** [MCP](https://modelcontextprotocol.io) server. One instance serves many Clever Cloud accounts, each isolated from the others. See the [website](https://clevercloud-mcp.samber.dev) to join.
 
+<img width="1904" height="640" alt="image" src="https://github.com/user-attachments/assets/040c50ca-033b-44b6-89e3-1b3ccb8180d4" />
+
 Clever Cloud MCP is an independent open source project. It uses the Clever Cloud API but is not affiliated with, endorsed by, or certified by Clever Cloud. "Clever Cloud" is a trademark of its owner.
 
 ## 🛠️ Tools
