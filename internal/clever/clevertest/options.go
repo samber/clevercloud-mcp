@@ -10,6 +10,7 @@ type config struct {
 	foreignSeries bool
 	authorizeUser string
 	status        map[string]int
+	body          map[string]string
 	retryAfter    map[string]int
 	delay         map[string]time.Duration
 }
@@ -17,6 +18,7 @@ type config struct {
 func newConfig(opts []Option) config {
 	c := config{
 		status:     map[string]int{},
+		body:       map[string]string{},
 		retryAfter: map[string]int{},
 		delay:      map[string]time.Duration{},
 	}
@@ -45,6 +47,13 @@ func WithAuthorizeUser(id string) Option { return func(c *config) { c.authorizeU
 // error body, before any authentication check.
 func WithStatus(path string, code int) Option {
 	return func(c *config) { c.status[path] = code }
+}
+
+// WithBody makes every request whose path equals path answer 200 with body as
+// JSON text, whatever it holds, before any authentication check (for tests of a
+// malformed answer).
+func WithBody(path, body string) Option {
+	return func(c *config) { c.body[path] = body }
 }
 
 // WithRetryAfter adds a Retry-After header, in seconds, to the answers

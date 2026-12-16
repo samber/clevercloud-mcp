@@ -80,9 +80,16 @@ func envPairs(env map[string]string) []any {
 	return out
 }
 
-func flavorView() map[string]any {
+func flavorView() map[string]any { return flavorNamed(flavorSlug) }
+
+// flavorNamed is the catalog flavor with the given name, "XS" when empty.
+func flavorNamed(name string) map[string]any {
+	if name == "" {
+		name = flavorSlug
+	}
+
 	return map[string]any{
-		keyName:                "XS",
+		keyName:                name,
 		"gpus":                 0,
 		keyPrice:               0.0,
 		"available":            true,
@@ -104,7 +111,7 @@ func appView(o *orgState, a *appState) map[string]any {
 		name = a.ID
 	}
 
-	return map[string]any{
+	view := map[string]any{
 		"id":          a.ID,
 		keyName:       name,
 		"description": "",
@@ -116,6 +123,8 @@ func appView(o *orgState, a *appState) map[string]any {
 			"variant":             map[string]any{"id": "variant_node", "slug": instanceTypeNode, keyName: "Node.js", "deployType": "git"},
 			"minInstances":        a.minInstances,
 			"maxInstances":        a.maxInstances,
+			"minFlavor":           flavorNamed(a.minFlavor),
+			"maxFlavor":           flavorNamed(a.maxFlavor),
 			"maxAllowedInstances": appMaxInstances,
 			"flavors":             []any{flavorView()},
 			"defaultEnv":          map[string]any{},
@@ -126,7 +135,7 @@ func appView(o *orgState, a *appState) map[string]any {
 			"shutdownable": true,
 			"type":         "GIT",
 			"repoState":    "CREATED",
-			"url":          "git+ssh://git@push.example.test/" + a.ID + ".git",
+			"url":          deployURL(a),
 			"httpUrl":      "https://push.example.test/" + a.ID + ".git",
 		},
 		"vhosts":                    vhostViews(a, name),
@@ -145,6 +154,23 @@ func appView(o *orgState, a *appState) map[string]any {
 		"forceHttps":                "DISABLED",
 		"branch":                    "master",
 	}
+
+	if a.BuildFlavor != "" {
+		view["separateBuild"] = true
+		view["buildFlavor"] = flavorNamed(a.BuildFlavor)
+	}
+
+	return view
+}
+
+// deployURL is the address the application's code is pushed to: the seeded one,
+// else a platform git address.
+func deployURL(a *appState) string {
+	if a.DeployURL != "" {
+		return a.DeployURL
+	}
+
+	return "git+ssh://git@push.example.test/" + a.ID + ".git"
 }
 
 func addonView(a *addonState) map[string]any {

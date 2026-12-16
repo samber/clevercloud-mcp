@@ -121,13 +121,22 @@ type applicationWire struct {
 	Archived bool   `json:"archived"`
 	Last     int64  `json:"last_deploy"`
 	Instance struct {
-		Version      string `json:"version"`
-		MinInstances int    `json:"minInstances"`
-		MaxInstances int    `json:"maxInstances"`
+		Version      string      `json:"version"`
+		MinInstances int         `json:"minInstances"`
+		MaxInstances int         `json:"maxInstances"`
+		MinFlavor    *flavorWire `json:"minFlavor"`
+		MaxFlavor    *flavorWire `json:"maxFlavor"`
 		Variant      struct {
 			Slug string `json:"slug"`
 		} `json:"variant"`
 	} `json:"instance"`
+	BuildFlavor   *flavorWire `json:"buildFlavor"`
+	SeparateBuild bool        `json:"separateBuild"`
+	Deployment    struct {
+		Type    string `json:"type"`
+		URL     string `json:"url"`
+		HTTPURL string `json:"httpUrl"`
+	} `json:"deployment"`
 	Vhosts []struct {
 		FQDN string `json:"fqdn"`
 	} `json:"vhosts"`

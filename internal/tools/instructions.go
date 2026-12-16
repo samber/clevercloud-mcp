@@ -13,11 +13,13 @@ Words:
 
 Which tool answers which question:
 - "Which organisations do I have": list_organisations.
-- "Which apps do I have": list_applications. "Is my app running", "how many instances", "which domains": get_application.
-- "What is deployed", "did the last deploy work": list_deployments.
+- "Which apps do I have": list_applications. "Is my app running", "is it healthy": get_application_status (one call). More detail: get_application.
+- "Which domains": list_domains. "Which ports, what does it expose": get_app_exposure. "How do I push": list_ssh_access.
+- "Instances running now": list_instances. "How far can it scale": list_scalers.
+- "What is deployed", "did the last deploy work": list_deployments. One deployment's cause: get_deployment.
 - "Which variables does my app have": list_env.
-- "Which databases do I have": list_addons. "Which plan is this database on": get_addon.
-- "Why did it crash", "what does it print": get_logs. "Is it under load", "is the disk full": query_metrics (cpu, memory, disk, network_in, network_out).
+- "Which databases do I have": list_addons. "Which plan is this database on": get_addon. "Which databases can I create": list_addon_providers. "Which regions": get_zone_info.
+- "Why did it crash", "what does it print": get_logs. "Is it under load", "is the disk full": list_metrics, then query_metrics.
 - "Redeploy", "restart with the latest build": redeploy_applications.
 
 Ids:

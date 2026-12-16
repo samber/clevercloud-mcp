@@ -12,12 +12,20 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
-func TestRegistryHas10Tools(t *testing.T) {
+// expectedToolCount is the number of tools the catalog registers.
+const expectedToolCount = 20
+
+func TestRegistryHas20Tools(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
-		toolGetAddon, toolGetApplication, toolGetLogs, toolListAddons, toolListApplications,
-		toolListDeployments, toolListEnv, toolListOrganisations, toolQueryMetrics, toolRedeploy,
+		toolGetAddon, toolGetAppExposure, toolGetApplication, toolGetApplicationStatus, toolGetDeployment, toolGetLogs, toolGetZoneInfo,
+		toolListAddonProviders, toolListAddons, toolListApplications, toolListDeployments, toolListDomains, toolListEnv,
+		toolListInstances, toolListMetrics, toolListOrganisations, toolListScalers, toolListSSHAccess, toolQueryMetrics, toolRedeploy,
+	}
+
+	if len(want) != expectedToolCount {
+		t.Fatalf("the expected list holds %d names, want %d", len(want), expectedToolCount)
 	}
 
 	srv := NewServer(offlineDeps())
@@ -58,8 +66,11 @@ func TestToolDescriptionsNameWhereIdsComeFrom(t *testing.T) {
 
 	srv := NewServer(offlineDeps())
 
+	// Catalog tools take no organisation: the others must say where its id comes from.
+	noOrganisation := []string{toolListOrganisations, toolListAddonProviders, toolGetZoneInfo, toolListMetrics}
+
 	for _, spec := range srv.Specs() {
-		if spec.Name == toolListOrganisations {
+		if slices.Contains(noOrganisation, spec.Name) {
 			continue
 		}
 
@@ -79,8 +90,8 @@ func TestToolAnnotations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(res.Tools) != 10+2 {
-		t.Fatalf("%d tools listed, want 12", len(res.Tools))
+	if len(res.Tools) != expectedToolCount+2 {
+		t.Fatalf("%d tools listed, want %d", len(res.Tools), expectedToolCount+2)
 	}
 
 	for _, tool := range res.Tools {
@@ -168,6 +179,8 @@ func TestInstructionsMentionKeyRules(t *testing.T) {
 		"organisation", "application", "add-on", "deployment",
 		toolGetApplication, toolListDeployments, toolListEnv, toolListAddons, toolListOrganisations,
 		toolGetLogs, toolQueryMetrics, toolRedeploy,
+		toolGetApplicationStatus, toolGetDeployment, toolListDomains, toolListInstances, toolListScalers, toolGetAppExposure,
+		toolListSSHAccess, toolListAddonProviders, toolGetZoneInfo, toolListMetrics,
 		"runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
 		"Do not guess ids",
 		"masked on purpose",

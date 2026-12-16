@@ -191,7 +191,7 @@ func registerApplications(s *Server) {
 		Name:  toolGetApplication,
 		Title: "Get an application",
 		Description: "Shows one application: its state, runtime, instance count, domains, last deployment and the most recent deployments. " +
-			"Use it to answer \"is my app running\" or \"what is deployed\". " +
+			"Use it for the details of one application and \"what is deployed\"; for \"is my app running or healthy\" call get_application_status first. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. " +
 			"Call list_deployments for a longer deployment history and list_env for its variables.",
 		Access: Read,

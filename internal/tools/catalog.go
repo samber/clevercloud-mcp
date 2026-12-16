@@ -4,7 +4,13 @@ package tools
 var catalog = []func(*Server){
 	registerOrganisations,
 	registerApplications,
+	registerStatus,
+	registerSettings,
+	registerInstances,
+	registerDomains,
+	registerExposure,
 	registerAddons,
+	registerCatalogs,
 	registerDeployments,
 	registerEnv,
 	registerLogs,

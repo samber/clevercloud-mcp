@@ -45,6 +45,10 @@ type App struct {
 	Exposed map[string]string
 	// TCP and UDP seed the port redirections.
 	TCP, UDP []Redirection
+	// BuildFlavor, when set, turns on a separate build of this flavor.
+	BuildFlavor string
+	// DeployURL overrides the address the application's code is pushed to.
+	DeployURL string
 }
 
 // Redirection is a TCP or UDP port redirection of an App.

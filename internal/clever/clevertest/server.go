@@ -271,6 +271,15 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 
 // fault answers a request the options say to fail; it reports whether it did.
 func (s *Server) fault(w http.ResponseWriter, r *http.Request) bool {
+	if body, has := s.cfg.body[r.URL.Path]; has {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		_, _ = io.WriteString(w, body) // a failed write to a test client surfaces as its own error.
+
+		return true
+	}
+
 	code, ok := s.cfg.status[r.URL.Path]
 	if !ok {
 		return false
