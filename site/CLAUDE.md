@@ -64,7 +64,10 @@ Run `check`, `test`, `build`, `verify` before every commit that touches `site/`.
 
 ## Status
 
-- Hosting not chosen. Deploy only once the server answers on the `mcp.` host, so the connector URL in the hero works.
+- Hosting: Cloudflare Workers Builds, deploy command `npx wrangler deploy`. The site uses the `@astrojs/cloudflare` adapter (15+) with `cloudflare.config.ts` (Worker `clevercloud-mcp`, no bindings; `session: false` and `imageService: 'passthrough'` in `astro.config.mjs` keep KV and Images bindings out). Never add `wrangler.jsonc`: the adapter throws when it finds one without `cloudflare.config.ts`, and without any config `wrangler deploy` auto-configures the project and installs the adapter itself. The adapter needs `astro` 7.5+.
+- Build output: the adapter writes to `.cloudflare/output/v1/workers/default/assets/` (git-ignored). `scripts/copy-assets.mjs`, chained in `npm run build`, replaces `dist/` with that folder so the gates and CI keep reading `dist/`.
+- Local build in the Claude Code sandbox: set `HOME` to a writable directory (`HOME=/tmp/cfhome npm run build`); miniflare writes under `~/Library/Preferences/cloudflare`.
+- Deploy only once the server answers on the `mcp.` host, so the connector URL in the hero works.
 - The Go server renders no page: `GET /` redirects to `--site-url`, which must be this site's origin.
 - Hostnames are placeholders until the public hostname is confirmed: change `SITE_URL` and `MCP_URL` in `src/data/site.ts`, then `public/robots.txt` (`Sitemap:` line), the plugin files and the README.
 - Unverified: the Clever Cloud console address where a user removes an authorized application. The pages point to Clever Cloud's documentation root (`CLEVER_DOCS_URL`) instead. Link the exact page once confirmed.
