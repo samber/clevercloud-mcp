@@ -138,6 +138,8 @@ type fakeClients struct {
 
 	mu  sync.Mutex
 	err error
+	// panics makes Client panic inside a tool call, as a bug in a handler would.
+	panics bool
 }
 
 func (f *fakeClients) setErr(err error) {
@@ -149,8 +151,12 @@ func (f *fakeClients) setErr(err error) {
 
 func (f *fakeClients) Client(_ context.Context, userID string, g grants.Grant) (*clever.UserClient, error) {
 	f.mu.Lock()
-	err := f.err
+	err, panics := f.err, f.panics
 	f.mu.Unlock()
+
+	if panics {
+		panic("fake client factory failure")
+	}
 
 	if err != nil {
 		return nil, err

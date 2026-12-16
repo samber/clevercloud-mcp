@@ -52,6 +52,8 @@ type batchResult struct {
 	ApplicationID  string `json:"application_id"`
 	DeploymentID   string `json:"deployment_id,omitempty" jsonschema:"the deployment started or cancelled, when the tool has one"`
 	Domain         string `json:"domain,omitempty" jsonschema:"the domain added or removed"`
+	Name           string `json:"name,omitempty" jsonschema:"the environment variable written or removed; its value is never returned"`
+	Commit         string `json:"commit,omitempty" jsonschema:"the commit the application was deployed at"`
 	// Scaling is nullable: set only by scale_applications, for an item that succeeded.
 	Scaling *scalingLimits `json:"scaling,omitempty" jsonschema:"the limits configured after the change"`
 	Error   string         `json:"error,omitempty" jsonschema:"what to do, when status is error"`

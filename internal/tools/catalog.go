@@ -28,4 +28,7 @@ var catalog = []func(*Server){
 	registerScale,
 	registerAddDomains,
 	registerRemoveDomains,
+	registerSetEnvVars,
+	registerDeleteEnvVars,
+	registerRollback,
 }

@@ -58,6 +58,10 @@ const (
 	// msgInvalidInput is logged for a call the input schema refused; the client
 	// got go-sdk's own validation message.
 	msgInvalidInput = "invalid input"
+	// msgInvalidSensitiveInput answers a call to a tool that takes secret values
+	// when the input schema refuses it: the arguments are not quoted, as the text
+	// of a schema error can repeat the offending value.
+	msgInvalidSensitiveInput = "invalid input: the arguments do not match the tool's input schema (item count, and a string for every field); they are not quoted here because they can hold secret values"
 	// msgRateLimitedNoDelay answers a rate limit with no usable Retry-After.
 	msgRateLimitedNoDelay = "rate limited, retry later"
 	// Prefix and suffix around the wait, in whole seconds.

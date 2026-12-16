@@ -227,7 +227,7 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	case r.URL.Path == authorizePath && r.Method == http.MethodGet:
 		s.update(idx, func(rec *Recorded) { rec.Operation = operationAuthorize })
 
-		if !s.fault(w, r) {
+		if !s.fault(w, r, nil) {
 			s.handleAuthorize(w, r)
 		}
 
@@ -235,7 +235,7 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	case r.URL.Path == promQLQuery && r.Method == http.MethodGet:
 		s.update(idx, func(rec *Recorded) { rec.Operation = operationPromQL })
 
-		if !s.fault(w, r) {
+		if !s.fault(w, r, nil) {
 			s.handlePromQL(w, r)
 		}
 
@@ -255,7 +255,7 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 		rec.Operation, rec.SignatureOK, rec.User = name, auth.ok, auth.userID
 	})
 
-	if s.fault(w, r) {
+	if s.fault(w, r, body) {
 		return
 	}
 
@@ -270,12 +270,18 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 }
 
 // fault answers a request the options say to fail; it reports whether it did.
-func (s *Server) fault(w http.ResponseWriter, r *http.Request) bool {
-	if body, has := s.cfg.body[r.URL.Path]; has {
+func (s *Server) fault(w http.ResponseWriter, r *http.Request, body []byte) bool {
+	if code, echo := s.cfg.echoStatus[r.Method+" "+r.URL.Path]; echo {
+		writeError(w, code, string(body))
+
+		return true
+	}
+
+	if answer, has := s.cfg.body[r.URL.Path]; has {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 
-		_, _ = io.WriteString(w, body) // a failed write to a test client surfaces as its own error.
+		_, _ = io.WriteString(w, answer) // a failed write to a test client surfaces as its own error.
 
 		return true
 	}

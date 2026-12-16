@@ -11,6 +11,7 @@ type config struct {
 	authorizeUser string
 	status        map[string]int
 	methodStatus  map[string]int
+	echoStatus    map[string]int
 	body          map[string]string
 	retryAfter    map[string]int
 	delay         map[string]time.Duration
@@ -20,6 +21,7 @@ func newConfig(opts []Option) config {
 	c := config{
 		status:       map[string]int{},
 		methodStatus: map[string]int{},
+		echoStatus:   map[string]int{},
 		body:         map[string]string{},
 		retryAfter:   map[string]int{},
 		delay:        map[string]time.Duration{},
@@ -74,4 +76,11 @@ func WithDelay(path string, d time.Duration) Option {
 // while the read of the same path still works.
 func WithMethodStatus(method, path string, code int) Option {
 	return func(c *config) { c.methodStatus[method+" "+path] = code }
+}
+
+// WithEchoedBody makes requests with method on path fail with code and an error
+// message that is the request body, as a careless upstream would answer: a caller
+// must not let that message reach anyone.
+func WithEchoedBody(method, path string, code int) Option {
+	return func(c *config) { c.echoStatus[method+" "+path] = code }
 }

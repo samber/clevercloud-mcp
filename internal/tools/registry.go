@@ -43,6 +43,10 @@ type Spec struct {
 	// masking can promise to remove (log lines): the result is never logged, even
 	// at debug, like the output of the secret class.
 	SensitiveOutput bool
+	// SensitiveInput marks a tool whose call arguments carry secret values: they
+	// are never logged at any level, never put in metric labels, and never quoted in
+	// an error text, including the refusals go-sdk builds from the input schema.
+	SensitiveInput bool
 	// TuneInput adjusts the input schema inferred from the input type, for what
 	// struct tags cannot say (minItems, maxItems). Nil keeps the inferred schema.
 	TuneInput func(*jsonschema.Schema)

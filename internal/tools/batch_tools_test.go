@@ -52,6 +52,8 @@ const (
 	batchCommitOK  = "0123456789abcdef0123456789abcdef01234567"
 	batchCommitWIP = "fedcba9876543210fedcba9876543210fedcba98"
 	badSlashID     = "app/../x"
+	envVarA        = "VAR_A"
+	envVarB        = "VAR_B"
 	goAhead        = "go-ahead"
 )
 
@@ -66,6 +68,7 @@ func batchFixture() []clevertest.Org {
 			Apps: []clevertest.App{
 				{
 					ID: appOne, Name: moreAppName, Domains: []string{domBase, domOld},
+					Env: map[string]string{envVarA: "a", envVarB: "b"},
 					Deployments: []clevertest.Deployment{
 						{UUID: depDone, State: "OK", Commit: batchCommitOK, Date: time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)},
 						{UUID: depWIP, State: "WIP", Commit: batchCommitWIP, Date: time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)},
@@ -130,6 +133,19 @@ type batchCase struct {
 	run              directFn
 	// badItems are single items the tool must refuse before any request.
 	badItems func() []obj
+	// sensitive marks a tool whose arguments carry secret values: the schema
+	// refusals are a fixed text, and remaining holds what wantRemaining says.
+	sensitive bool
+	// wantRemaining is item n as `remaining` must return it; nil means as sent.
+	wantRemaining func(n int) obj
+}
+
+func (tc batchCase) remainingItem(n int) obj {
+	if tc.wantRemaining != nil {
+		return tc.wantRemaining(n)
+	}
+
+	return tc.item(n)
 }
 
 func (tc batchCase) item(n int) obj { return tc.mk(orgA, tc.apps[n], n) }
@@ -213,6 +229,27 @@ func batchCases() []batchCase {
 			},
 			failPath: appRoute(appOne) + "/vhosts/" + domOld, perItem: 1, maxItems: maxRemoveDomainItems, bad: badDomainItems(maxRemoveDomainItems),
 			want404: msgDomainMissing, want409: msgDomainRefused, run: direct((*Server).removeDomains), badItems: badDomains,
+		},
+		{
+			tool: toolSetEnvVars, verb: "set", apps: [2]string{appOne, appOne}, method: http.MethodPut, op: "put_env_var", sensitive: true,
+			mk: func(org, app string, n int) obj { return setItem(org, app, envVarNames[n], secretValue) },
+			wantRemaining: func(n int) obj {
+				return obj{argOrg: orgA, argApp: appOne, argName: envVarNames[n]}
+			},
+			failPath: envRoute(appOne, envVarA), perItem: 1, maxItems: maxSetEnvItems, bad: setEnvBatch.badInput,
+			want404: msgNotFound, want409: msgEnvRefused, run: direct((*Server).setEnvVars), badItems: badSetItems,
+		},
+		{
+			tool: toolDeleteEnvVars, verb: "removed", apps: [2]string{appOne, appOne}, method: http.MethodDelete, op: "delete_env_var",
+			mk:       func(org, app string, n int) obj { return obj{argOrg: org, argApp: app, argName: envVarNames[n]} },
+			failPath: envRoute(appOne, envVarA), perItem: 1, maxItems: maxDeleteEnvItems, bad: deleteEnvBatch.badInput,
+			want404: msgEnvMissing, want409: msgEnvRefused, run: direct((*Server).deleteEnvVars), badItems: badDeleteItems,
+		},
+		{
+			tool: toolRollback, verb: "rolled back", apps: [2]string{appOne, appThree}, method: http.MethodPost, op: opRedeploy,
+			mk:       func(org, app string, _ int) obj { return obj{argOrg: org, argApp: app, argCommit: batchCommitOK} },
+			failPath: instRoute(appOne), perItem: 1, maxItems: maxRollbackItems, bad: rollbackBatch.badInput,
+			want404: msgRollbackNotFound, want409: msgRollbackRefused, run: direct((*Server).rollbackApplications), badItems: badRollbackItems,
 		},
 	}
 }
@@ -416,7 +453,7 @@ func TestBatch_OutOfTimeReturnsRemainingItems(t *testing.T) {
 
 			// Remaining holds the item as it was sent, so it can be sent again unchanged.
 			got, _ := json.Marshal(remaining[0])
-			want, _ := json.Marshal(tc.item(1))
+			want, _ := json.Marshal(tc.remainingItem(1))
 
 			if string(got) != string(want) {
 				t.Errorf("remaining item = %s, want %s", got, want)
@@ -613,7 +650,15 @@ func TestBatch_ItemCountBounds(t *testing.T) {
 			many := slices.Repeat([]obj{tc.item(0)}, tc.maxItems+1)
 
 			// Through MCP the schema's maxItems refuses it first, with go-sdk's text.
-			if text := h.failText(tc.tool, obj{argItems: many}); !strings.Contains(text, strconv.Itoa(tc.maxItems)) {
+			text := h.failText(tc.tool, obj{argItems: many})
+
+			switch {
+			case tc.sensitive:
+				// The refusal of a tool that takes secret values is a fixed text.
+				if text != msgInvalidSensitiveInput {
+					t.Errorf("the schema refusal %q, want the fixed text", text)
+				}
+			case !strings.Contains(text, strconv.Itoa(tc.maxItems)):
 				t.Errorf("the schema refusal %q does not name the limit %d", text, tc.maxItems)
 			}
 
@@ -679,7 +724,8 @@ func requireSchema(t *testing.T, tc batchCase, tool *mcp.Tool) {
 		t.Fatal(err)
 	}
 
-	if s := strings.ToLower(string(raw)); strings.Contains(s, "dry_run") || strings.Contains(s, "commit") {
+	s := strings.ToLower(string(raw))
+	if strings.Contains(s, "dry_run") || (strings.Contains(s, "commit") && tc.tool != toolRollback) {
 		t.Errorf("%s: the input schema offers dry_run or commit: %s", tc.tool, raw)
 	}
 
@@ -972,6 +1018,9 @@ func TestBatch_DescriptionsRouteBlindAssistants(t *testing.T) {
 		toolScale:         {toolListScalers, "costs money", goAhead, toolListOrganisations},
 		toolAddDomains:    {toolListDomains, toolRemoveDomains, "DNS", toolListOrganisations},
 		toolRemoveDomains: {toolListDomains, toolAddDomains, goAhead, toolListOrganisations},
+		toolSetEnvVars:    {toolListEnv, toolRedeploy, toolRestart, toolDeleteEnvVars, "write-only", "next deployment", goAhead, toolListOrganisations},
+		toolDeleteEnvVars: {toolListEnv, toolSetEnvVars, toolRedeploy, goAhead, toolListOrganisations},
+		toolRollback:      {toolListDeployments, toolGetDeployment, toolRedeploy, toolRestart, "commit", goAhead, toolListOrganisations},
 	}
 
 	for _, spec := range srv.Specs() {

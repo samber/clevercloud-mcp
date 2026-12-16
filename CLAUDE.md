@@ -148,7 +148,7 @@ Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-
 - Masking is best effort. Guaranteed: name-fragment and value-shape rules (URL, DSN, `password=`, PEM, JWT), every add-on value, scrub of noted values. Not guaranteed: secrets under other names or shapes, re-encoded, short (< 4 bytes).
 - Never extend `mask.secretNameFragments` without the owner's decision.
 - No `dry_run` parameter anywhere. Destructive tools: `destructiveHint: true`, lower cap (`maxRedeployItems` 10), description asks the assistant to confirm first.
-- Redeploy uses the application's current commit only: never expose `commit`.
+- Only `rollback_applications` takes a `commit` (hex, 7 to 64 characters, checked before any request); every other tool redeploys the application's current commit and never exposes `commit`.
 - No magic numbers or strings inline: named constants, each with a one-line "why" comment.
 - Never ignore errors. Structured `slog` logging.
 - User deletion runs `deleteChildRows` (`internal/store/users.go`): the `deleteUserChildren` list, then `mcpauth` `DeleteUserRows`, in one transaction. Add every new per-user table to the list.

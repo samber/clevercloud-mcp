@@ -15,9 +15,9 @@ import (
 )
 
 // expectedToolCount is the number of tools the catalog registers.
-const expectedToolCount = 32
+const expectedToolCount = 35
 
-func TestRegistryHas32Tools(t *testing.T) {
+func TestRegistryHas35Tools(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
@@ -27,6 +27,7 @@ func TestRegistryHas32Tools(t *testing.T) {
 		toolListInstances, toolListMetrics, toolListOrganisations, toolListScalers, toolListSSHAccess, toolQueryMetrics, toolRedeploy,
 		toolSearchLogs,
 		toolRestart, toolStop, toolStart, toolCancel, toolScale, toolAddDomains, toolRemoveDomains,
+		toolSetEnvVars, toolDeleteEnvVars, toolRollback,
 	}
 
 	slices.Sort(want)
@@ -67,6 +68,7 @@ func TestRegistryHas32Tools(t *testing.T) {
 var writeAccess = map[string]Access{
 	toolRedeploy: Destroy, toolRestart: Destroy, toolStop: Destroy, toolStart: Write, toolCancel: Destroy,
 	toolScale: Write, toolAddDomains: Write, toolRemoveDomains: Destroy,
+	toolSetEnvVars: Write, toolDeleteEnvVars: Destroy, toolRollback: Destroy,
 }
 
 // minDescriptionLen keeps one-word descriptions out: each says when to use the
