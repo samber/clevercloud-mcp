@@ -207,10 +207,11 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 // everything else. Next comes the wall: unless the operation is PreGrant, the call
 // must carry a grant and the grant must allow the operation (see wall); a refusal
 // is returned as is, before anything is built or sent. Retries: a 429 with a
-// Retry-After that fits maxRetryAfterWait is retried for GET and DELETE; a 5xx is
-// retried for GET only, with exponential backoff and jitter; a POST or PUT is never
-// retried on a 429, and no write is retried on a 5xx, so a redeploy cannot run twice. Every attempt is signed afresh. On
-// success the caller owns resp.Body.
+// Retry-After that fits maxRetryAfterWait is retried for GET and DELETE (a
+// rate-limited request was not processed); a 5xx is retried for GET only, with
+// exponential backoff and jitter. A POST or PUT is never retried on a 429, and no
+// write is retried on a 5xx, so a redeploy cannot run twice. Every attempt is
+// signed afresh. On success the caller owns resp.Body.
 func (c *Client) do(ctx context.Context, op Op, a callArgs) (*http.Response, error) {
 	entry, ok := lookupOp(op.Method, op.PathTemplate)
 	if !ok {

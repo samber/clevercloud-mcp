@@ -21,6 +21,11 @@ func TestSafePushURL(t *testing.T) {
 		"not a url":                            "",
 		"git@github.com:o/r.git":               "",
 		"://broken":                            "",
+		clean + "?access_token=tok3n":          clean,
+		clean + "#tok3n":                       clean,
+		clean + "?":                            clean,
+		"https://tok3n:x@github.com/o/r.git?private_token=tok3n#frag": clean,
+		sshURL + "?token=tok3n": sshURL,
 	}
 
 	for in, want := range cases {

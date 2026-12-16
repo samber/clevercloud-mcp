@@ -126,8 +126,11 @@ type batchCase struct {
 	method, op string
 	failPath   string
 	perItem    int
-	maxItems   int
-	bad        string
+	// fixed is what the standard two-item call costs once, besides perItem per
+	// item: the env tools read the environment of the one application first.
+	fixed    int
+	maxItems int
+	bad      string
 	// want404 and want409 are the item errors for those answers of the write route.
 	want404, want409 string
 	run              directFn
@@ -236,13 +239,13 @@ func batchCases() []batchCase {
 			wantRemaining: func(n int) obj {
 				return obj{argOrg: orgA, argApp: appOne, argName: envVarNames[n]}
 			},
-			failPath: envRoute(appOne, envVarA), perItem: 1, maxItems: maxSetEnvItems, bad: setEnvBatch.badInput,
+			failPath: envRoute(appOne, envVarA), perItem: 1, fixed: 1, maxItems: maxSetEnvItems, bad: setEnvBatch.badInput,
 			want404: msgNotFound, want409: msgEnvRefused, run: direct((*Server).setEnvVars), badItems: badSetItems,
 		},
 		{
 			tool: toolDeleteEnvVars, verb: "removed", apps: [2]string{appOne, appOne}, method: http.MethodDelete, op: "delete_env_var",
 			mk:       func(org, app string, n int) obj { return obj{argOrg: org, argApp: app, argName: envVarNames[n]} },
-			failPath: envRoute(appOne, envVarA), perItem: 1, maxItems: maxDeleteEnvItems, bad: deleteEnvBatch.badInput,
+			failPath: envRoute(appOne, envVarA), perItem: 1, fixed: 1, maxItems: maxDeleteEnvItems, bad: deleteEnvBatch.badInput,
 			want404: msgEnvMissing, want409: msgEnvRefused, run: direct((*Server).deleteEnvVars), badItems: badDeleteItems,
 		},
 		{
@@ -412,7 +415,7 @@ func TestBatch_PartialFailureReportsPerItem(t *testing.T) {
 				t.Errorf("summary = %v, want %q", out["summary"], want)
 			}
 
-			requireNoWriteTo(t, h, missingApp, tc.perItem)
+			requireNoWriteTo(t, h, missingApp, tc.perItem+tc.fixed)
 		})
 	}
 }
@@ -463,8 +466,8 @@ func TestBatch_OutOfTimeReturnsRemainingItems(t *testing.T) {
 				t.Errorf("summary = %v, want %q", out["summary"], want)
 			}
 
-			if n := len(h.fake.Requests()); n != tc.perItem {
-				t.Errorf("%d requests, want %d (item 0 only)", n, tc.perItem)
+			if n := len(h.fake.Requests()); n != tc.perItem+tc.fixed {
+				t.Errorf("%d requests, want %d (item 0 only)", n, tc.perItem+tc.fixed)
 			}
 		})
 	}
@@ -855,8 +858,8 @@ func TestBatch_DuplicatesAreRefusedAndPayNothing(t *testing.T) {
 			args := items(tc.item(0), tc.item(0))
 
 			tokens, requests := batchCost(t, tc, args)
-			if tokens != tc.perItem || requests != tc.perItem {
-				t.Errorf("tokens = %d, requests = %d, want %d for both: the duplicate sends and pays nothing", tokens, requests, tc.perItem)
+			if want := tc.perItem + tc.fixed; tokens != want || requests != want {
+				t.Errorf("tokens = %d, requests = %d, want %d for both: the duplicate sends and pays nothing", tokens, requests, want)
 			}
 
 			h := newBatchHarness(t, tc.tool)
@@ -909,7 +912,7 @@ func TestBatch_ChargeEqualsPlannedEqualsRequests(t *testing.T) {
 			t.Parallel()
 
 			tokens, requests := batchCost(t, tc, items(tc.item(0), tc.item(1)))
-			if want := 2 * tc.perItem; tokens != want || requests != want {
+			if want := 2*tc.perItem + tc.fixed; tokens != want || requests != want {
 				t.Errorf("tokens = %d, requests = %d, want %d for both", tokens, requests, want)
 			}
 		})
@@ -924,7 +927,7 @@ func TestBatch_RateLimitedCallSendsNothing(t *testing.T) {
 			t.Parallel()
 
 			// The budget holds exactly one two-item call.
-			budget := 2 * tc.perItem
+			budget := 2*tc.perItem + tc.fixed
 			h := newBatchHarness(t, tc.tool, withLimiter(limits.New(testRateBudget, budget)))
 			h.ok(tc.tool, items(tc.item(0), tc.item(1)), nil)
 
@@ -949,7 +952,7 @@ func TestBatch_CallBiggerThanTheBudgetIsRefusedNotUndercharged(t *testing.T) {
 			t.Parallel()
 
 			// One request fewer than the two items need.
-			budget := 2*tc.perItem - 1
+			budget := 2*tc.perItem + tc.fixed - 1
 			h := newBatchHarness(t, tc.tool, withLimiter(limits.New(testRateBudget, budget)))
 
 			text := h.failText(tc.tool, items(tc.item(0), tc.item(1)))
@@ -1227,13 +1230,14 @@ func TestScale_EchoesTheFinalLimits(t *testing.T) {
 	requireFirstPut(t, fakeOps(h, "update_application"))
 }
 
-// requireFirstPut checks the body of the first scale: the name Clever Cloud needs,
-// the maximum and the maximum flavor, and none of the fields left unchanged.
+// requireFirstPut checks the body of the first scale: the name, the new maximum and
+// maximum flavor, and the minimum flavor it was not asked to change, sent back as read.
 func requireFirstPut(t *testing.T, puts []clevertest.Recorded) {
 	t.Helper()
 
 	var body struct {
 		Name         string  `json:"name"`
+		MinInstances *int    `json:"minInstances"`
 		MaxInstances *int    `json:"maxInstances"`
 		MaxFlavor    *string `json:"maxFlavor"`
 		MinFlavor    *string `json:"minFlavor"`
@@ -1243,8 +1247,47 @@ func requireFirstPut(t *testing.T, puts []clevertest.Recorded) {
 		t.Fatalf("%d PUTs, want 2", len(puts))
 	}
 
-	if err := json.Unmarshal(puts[0].Body, &body); err != nil || body.Name != moreAppName || body.MaxInstances == nil || *body.MaxInstances != 3 || body.MaxFlavor == nil || *body.MaxFlavor != "S" || body.MinFlavor != nil {
-		t.Errorf("PUT body = %s (%v), want the name, the max and only the changed fields", puts[0].Body, err)
+	if err := json.Unmarshal(puts[0].Body, &body); err != nil || body.Name != moreAppName ||
+		body.MaxInstances == nil || *body.MaxInstances != 3 || body.MinInstances == nil || *body.MinInstances != 1 ||
+		body.MaxFlavor == nil || *body.MaxFlavor != "S" || body.MinFlavor == nil || *body.MinFlavor != "XS" {
+		t.Errorf("PUT body = %s (%v), want the name, the new limits and the unchanged minimum flavor as read", puts[0].Body, err)
+	}
+}
+
+// A scale changes the limits it names; every other setting of the application goes
+// back unchanged in the PUT, and the fake resets any setting the body leaves out.
+func TestScale_SendsBackEverySettingItWasNotAskedToChange(t *testing.T) {
+	t.Parallel()
+
+	fx := batchFixture()
+	fx[1].Apps[0].Settings = clevertest.Settings{Description: "the shop", ForceHTTPS: "ENABLED", StickySessions: true, CancelOnPush: true, Branch: "release"}
+
+	h := newBatchHarness(t, toolScale, withFixture(fx))
+
+	h.ok(toolScale, items(scaleOne(obj{argMaxInst: 3})), nil)
+	h.ok(toolScale, items(scaleOne(obj{argMaxInst: 4})), nil)
+
+	puts := fakeOps(h, "update_application")
+	if len(puts) != 2 {
+		t.Fatalf("%d PUTs, want 2", len(puts))
+	}
+
+	for i, put := range puts {
+		var body map[string]any
+		if err := json.Unmarshal(put.Body, &body); err != nil {
+			t.Fatalf("PUT %d body %s: %v", i, put.Body, err)
+		}
+
+		want := map[string]any{
+			"name": moreAppName, "description": "the shop", "forceHttps": "ENABLED", "stickySessions": true,
+			"cancelOnPush": true, "branch": "release", "minInstances": float64(1), "maxInstances": float64(3 + i),
+		}
+
+		for k, v := range want {
+			if body[k] != v {
+				t.Errorf("PUT %d: %s = %v, want %v (body %v)", i, k, body[k], v, body)
+			}
+		}
 	}
 }
 

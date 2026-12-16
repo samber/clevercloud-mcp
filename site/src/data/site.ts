@@ -98,11 +98,11 @@ export const TOOLS: readonly Tool[] = [
   { name: 'stop_applications', summary: 'Stop up to 10 applications. They go offline until started.', group: 'change' },
   { name: 'start_applications', summary: 'Start up to 5 stopped applications.', group: 'change' },
   { name: 'cancel_deployments', summary: 'Cancel up to 10 deployments still in progress.', group: 'change' },
-  { name: 'scale_applications', summary: 'Change the instance and size limits of up to 3 applications. Scaling up costs money.', group: 'change' },
+  { name: 'scale_applications', summary: 'Change the instance and size limits of up to 4 applications. Scaling up costs money.', group: 'change' },
   { name: 'add_domains', summary: 'Attach up to 10 domains to applications. It does not change DNS.', group: 'change' },
   { name: 'remove_domains', summary: 'Detach up to 10 domains from applications.', group: 'change' },
-  { name: 'set_env_vars', summary: 'Write up to 10 environment variables. Values are write-only: never returned and never logged.', group: 'change' },
-  { name: 'delete_env_vars', summary: 'Remove up to 10 environment variables by name.', group: 'change' },
+  { name: 'set_env_vars', summary: 'Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned and never logged.', group: 'change' },
+  { name: 'delete_env_vars', summary: 'Remove up to 5 environment variables by name.', group: 'change' },
   { name: 'rollback_applications', summary: 'Redeploy up to 10 applications at a commit you name.', group: 'change' },
 ];
 

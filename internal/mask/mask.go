@@ -248,7 +248,7 @@ func (s *Scrubber) NoteAll(values []string) {
 // seen, or none when they would take the registered count (the list plus the
 // batch so far) past maxScrubValues; Overflowed is then set. s.mu is held.
 func (s *Scrubber) freshFormsLocked(value string, registered int) []string {
-	if len(value) < minScrubLen || strings.TrimSpace(value) == "" {
+	if !Scrubbable(value) {
 		return nil
 	}
 
@@ -286,6 +286,26 @@ func (s *Scrubber) freshFormsLocked(value string, registered int) []string {
 	}
 
 	return fresh
+}
+
+// Scrubbable reports whether Note would record value: it is at least minScrubLen
+// bytes long and not blank. A caller that keeps values for a Scrubber later
+// asks it first, so it does not keep what the Scrubber would ignore.
+func Scrubbable(value string) bool {
+	return len(value) >= minScrubLen && strings.TrimSpace(value) != ""
+}
+
+// MarkOverflowed makes Overflowed report true. A caller that had to drop a value
+// before it reached the Scrubber uses it so the caller of Scrub fails closed.
+func (s *Scrubber) MarkOverflowed() {
+	if s == nil {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.overflowed = true
 }
 
 // Overflowed reports whether a value was dropped because maxScrubValues was

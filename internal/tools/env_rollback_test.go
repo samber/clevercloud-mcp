@@ -353,7 +353,7 @@ func TestSetEnv_TheSDKRefusalWouldQuoteTheValue(t *testing.T) {
 
 	text := h.failText(toolStop, items(obj{argOrg: orgA, argApp: appOne, secretValue: 1}))
 	if !strings.Contains(text, secretValue) {
-		t.Skipf("go-sdk no longer quotes the arguments in its refusal (%q): the redaction is defense in depth", text)
+		t.Errorf("go-sdk no longer quotes the arguments in its refusal (%q): the premise of the redaction (msgInvalidSensitiveInput) changed, so review it before relaxing this test", text)
 	}
 }
 
@@ -498,7 +498,8 @@ func TestSetEnv_GrantAndRoutingFailuresLeakNothing(t *testing.T) {
 	t.Run("rate limited", func(t *testing.T) {
 		t.Parallel()
 
-		h := newSecretHarness(t, withLimiter(limits.New(testRateBudget, 1)))
+		// The budget holds one call: the environment read and the write.
+		h := newSecretHarness(t, withLimiter(limits.New(testRateBudget, 2)))
 		h.ok(toolSetEnvVars, items(setItem(orgA, appOne, envSecretName, secretValue)), nil)
 
 		res := h.call(toolSetEnvVars, items(setItem(orgA, appOne, envSecretName, secretValue)))
@@ -556,13 +557,47 @@ func TestSetEnv_LaterLogReadsHideTheWrittenValue(t *testing.T) {
 
 	// A name that does not look secret is not masked by name or by shape: the
 	// scrubber keeps only what masking notes, which is a best-effort guarantee
-	// documented in docs/security.md. This pins today's behavior.
+	// documented in docs/security.md. A test that fails when this changes is the
+	// reminder to update that documentation with it.
 	if got[1]["message"] != lines[1] {
-		t.Logf("line 1 = %q: a variable with a plain name is now scrubbed too", got[1]["message"])
+		t.Errorf("line 1 = %q, want %q: a variable with a plain name is scrubbed now, so docs/security.md must say so", got[1]["message"], lines[1])
 	}
 
 	if strings.Contains(dump(t, res), secretValue) {
 		t.Errorf("the secret value is in the log answer: %s", dump(t, res))
+	}
+}
+
+// A get_logs call caches the Scrubber built from the environment for a few
+// seconds. A later write must not leave that Scrubber in place: the value just
+// written is not in it, so the next read within the TTL would print the value.
+func TestSetEnv_ScrubCacheIsDroppedAfterAWrite(t *testing.T) {
+	t.Parallel()
+
+	lines := []string{"auth with " + secretValue + " accepted", linePlain}
+	h := newHarness(t, withGrant(writeAll()), withFixture(logsFixture(lines, nil)), withOnlyTools(toolSetEnvVars, toolGetLogs))
+
+	// Fills the cache: the value is not in the environment yet, so it shows.
+	var before obj
+
+	h.ok(toolGetLogs, logArgs(nil), &before)
+
+	if got := asString(list(t, before, "lines")[0]["message"]); got != lines[0] {
+		t.Fatalf("setup: line 0 = %q, want %q (nothing to scrub yet)", got, lines[0])
+	}
+
+	h.ok(toolSetEnvVars, items(setItem(orgA, appOne, envSecretName, secretValue)), nil)
+
+	var after obj
+
+	res := h.ok(toolGetLogs, logArgs(nil), &after)
+
+	if want := "auth with " + maskedValue + " accepted"; asString(list(t, after, "lines")[0]["message"]) != want {
+		t.Errorf("line 0 after the write = %q, want %q", list(t, after, "lines")[0]["message"], want)
+	}
+
+	if strings.Contains(dump(t, res), secretValue) {
+		t.Errorf("the value written a moment ago is in the log answer: %s", dump(t, res))
 	}
 }
 

@@ -149,7 +149,7 @@ A connected user's token works for every organisation their account belongs to. 
 - Signatures of the tokens issued to assistants, and the assistants' client registrations.
 - Sign-ins in progress, with the Clever Cloud request token and its encrypted secret. They expire after 10 minutes and are deleted within the hour.
 
-The server never stores environment values, log lines, metrics, deployment data, or the arguments and results of tool calls: every tool call reads Clever Cloud live. Metrics read tokens stay in memory only, 4 minutes at most; the environment values used to scrub log lines stay in memory for 30 seconds at most.
+The server never stores environment values, log lines, metrics, deployment data, or the arguments and results of tool calls: every tool call reads Clever Cloud live. Metrics read tokens stay in memory only, 4 minutes at most; the environment values used to scrub log lines stay in memory for 30 seconds at most, except the old values of secret variables that `set_env_vars` or `delete_env_vars` replaced or removed: they stay in memory (never on disk) for 24 hours, so earlier log lines stay scrubbed, and go with a restart.
 
 **Erasing a user.** A user disconnects the connector in their assistant and removes the application in their Clever Cloud account. A client that calls `/oauth/revoke` ends its connection at once: its selection goes, and with the user's last one the user's rows go and their token is revoked. Otherwise the server deletes their rows after 180 days without use (daily purge, which also revokes their token), or at once with `clevercloud-mcp disconnect`. Clients unused for 180 days, or never used within 24 hours of registering, are purged daily with their selections.
 

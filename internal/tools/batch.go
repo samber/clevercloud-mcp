@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -33,12 +34,6 @@ const (
 	// Cloud requests end at the client's 30 s attempt timeout. An item starts only
 	// when the call's time budget (fanOutBudget) still holds it.
 	writeItemReserve = 30 * time.Second
-
-	// HTTP statuses that mean Clever Cloud understood the request and refused it
-	// for what it names (a deployment already finished, a domain already taken).
-	statusBadRequest = 400
-	statusConflict   = 409
-	statusUnprocess  = 422
 )
 
 // batchSummaryNote ends every batch answer.
@@ -135,8 +130,9 @@ func tuneItems(tool string, minItems, maxItems int) func(*jsonschema.Schema) {
 // runBatch validates items, charges every request the call will make, then runs
 // the items in order. The pipeline holds the user's write lock around it.
 //
-// A failed item never stops the others, and nothing is retried: the client does
-// not retry a write, and neither does this loop. Items the time budget cannot
+// A failed item never stops the others, and this loop retries nothing. The client
+// retries no write after a 5xx or a lost answer, and no POST or PUT at all; it
+// resends a DELETE only after a 429, which means the request was not processed. Items the time budget cannot
 // hold come back as Remaining (already charged). Items a canceled call never
 // reached are errors, not remaining: the client left.
 func runBatch[I any](ctx context.Context, now func() time.Time, bt batchTool[I], items []I, run batchItemFunc[I]) (batchOutput[I], error) {
@@ -248,9 +244,10 @@ func (h errorHints) text(err error) string {
 }
 
 // isRefusalStatus reports whether status is Clever Cloud refusing the request
-// itself (not a failure on its side).
+// itself (not a failure on its side): it understood it and refused it for what it
+// names, such as a deployment already finished or a domain already taken.
 func isRefusalStatus(status int) bool {
-	return status == statusBadRequest || status == statusConflict || status == statusUnprocess
+	return status == http.StatusBadRequest || status == http.StatusConflict || status == http.StatusUnprocessableEntity
 }
 
 // firstItems maps each item to the index of the first item with the same key.

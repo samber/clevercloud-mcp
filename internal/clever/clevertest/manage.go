@@ -141,19 +141,31 @@ func appName(a *appState) string {
 	return a.Name
 }
 
-// updateApp applies the scaling fields of a PUT application body. The name is
-// required, as in the real schema.
+// updateApp applies a PUT application body. The name is required, as in the real
+// schema. The settings replace the stored ones: a setting the body leaves out
+// falls back to its default, so a caller that sends only the scaling fields loses
+// them (the strictest reading of the real route, which tests must survive).
 func (c *call) updateApp(o *orgState, a *appState) (int, any, bool) {
 	var body struct {
-		Name         string  `json:"name"`
-		MinInstances *int    `json:"minInstances"`
-		MaxInstances *int    `json:"maxInstances"`
-		MinFlavor    *string `json:"minFlavor"`
-		MaxFlavor    *string `json:"maxFlavor"`
+		Name           string  `json:"name"`
+		MinInstances   *int    `json:"minInstances"`
+		MaxInstances   *int    `json:"maxInstances"`
+		MinFlavor      *string `json:"minFlavor"`
+		MaxFlavor      *string `json:"maxFlavor"`
+		Description    string  `json:"description"`
+		ForceHTTPS     string  `json:"forceHttps"`
+		StickySessions bool    `json:"stickySessions"`
+		CancelOnPush   bool    `json:"cancelOnPush"`
+		Branch         string  `json:"branch"`
 	}
 
 	if err := json.Unmarshal(c.body, &body); err != nil || body.Name == "" {
 		return badRequest("name is required")
+	}
+
+	a.Settings = Settings{
+		Description: body.Description, ForceHTTPS: body.ForceHTTPS, StickySessions: body.StickySessions,
+		CancelOnPush: body.CancelOnPush, Branch: body.Branch,
 	}
 
 	if body.MinInstances != nil {

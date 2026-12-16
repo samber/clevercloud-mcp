@@ -130,8 +130,15 @@ func fixture() []clevertest.Org {
 func newHarness(t *testing.T, opts ...clevertest.Option) *harness {
 	t.Helper()
 
+	return newHarnessWith(t, fixture(), opts...)
+}
+
+// newHarnessWith is newHarness over the given organisations.
+func newHarnessWith(t *testing.T, orgs []clevertest.Org, opts ...clevertest.Option) *harness {
+	t.Helper()
+
 	fake := clevertest.New(t, opts...)
-	cred := fake.AddUser(testUser, fixture())
+	cred := fake.AddUser(testUser, orgs)
 	rt := &countingTransport{inner: http.DefaultTransport}
 	clock := &testClock{t: time.Now()}
 

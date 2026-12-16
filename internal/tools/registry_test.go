@@ -68,7 +68,7 @@ func TestRegistryHas35Tools(t *testing.T) {
 var writeAccess = map[string]Access{
 	toolRedeploy: Destroy, toolRestart: Destroy, toolStop: Destroy, toolStart: Write, toolCancel: Destroy,
 	toolScale: Write, toolAddDomains: Write, toolRemoveDomains: Destroy,
-	toolSetEnvVars: Write, toolDeleteEnvVars: Destroy, toolRollback: Destroy,
+	toolSetEnvVars: Destroy, toolDeleteEnvVars: Destroy, toolRollback: Destroy,
 }
 
 // minDescriptionLen keeps one-word descriptions out: each says when to use the

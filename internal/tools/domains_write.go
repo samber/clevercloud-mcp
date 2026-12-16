@@ -107,7 +107,7 @@ func registerAddDomains(s *Server) {
 	register(s, Spec{
 		Name:  toolAddDomains,
 		Title: "Add domains",
-		Description: "Adds custom domains (hostnames such as www.example.com) to applications, so the application answers on them. " +
+		Description: "Adds custom domains (plain hostnames such as www.example.com; wildcards and path prefixes are not accepted) to applications, so the application answers on them. " +
 			"Use it for \"make my app answer on my domain\". It does not change DNS: the user must point the domain's DNS records at Clever Cloud. Call list_domains first to see what is attached; adding a domain already attached is accepted. " +
 			"Tell the user which domains you will add and wait for their go-ahead. One result per item; the call is not atomic. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. To detach a domain call remove_domains.",
@@ -122,7 +122,7 @@ func registerRemoveDomains(s *Server) {
 		Name:  toolRemoveDomains,
 		Title: "Remove domains",
 		Description: "Detaches domains from applications: the application stops answering on them. The application itself stays (no tool deletes an application). " +
-			"Use it for \"my app should no longer answer on this domain\". Give each domain as list_domains shows it. Clever Cloud decides which can be removed, the free default domain included, and its refusal is reported per item. " +
+			"Use it for \"my app should no longer answer on this domain\". Give each domain as a plain hostname, as list_domains shows it (a trailing slash is fine). Domains with a path prefix or a wildcard, such as api.example.com/v1/ or *.example.com, cannot be removed with this tool. Clever Cloud decides which can be removed, the free default domain included, and its refusal is reported per item. " +
 			"Tell the user which domains you will remove and wait for their go-ahead. One result per item; the call is not atomic. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. To attach a domain call add_domains.",
 		Access:    Destroy,

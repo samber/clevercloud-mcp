@@ -51,6 +51,20 @@ type App struct {
 	DeployURL string
 	// Stopped starts the application undeployed: no instance, state SHOULD_BE_DOWN.
 	Stopped bool
+	// Settings are the application's other settings, served by the application
+	// views and replaced by every PUT application, whose body must carry them: like
+	// the strictest reading of the real route, a setting the body leaves out falls
+	// back to its default.
+	Settings Settings
+}
+
+// Settings are the settings of an App besides its name, scaling and environment.
+type Settings struct {
+	Description    string
+	ForceHTTPS     string
+	StickySessions bool
+	CancelOnPush   bool
+	Branch         string
 }
 
 // Redirection is a TCP or UDP port redirection of an App.

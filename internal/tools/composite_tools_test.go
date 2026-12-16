@@ -699,18 +699,36 @@ func TestSearchLogs_RateLimitedBeforeAnyRequest(t *testing.T) {
 
 // ------------------------------------------------------------------ fan-out core
 
+// currentGoroutine returns the id of the goroutine that calls it: the first line of
+// its stack reads "goroutine N [running]:".
+func currentGoroutine() string {
+	buf := make([]byte, 64)
+	buf = buf[:runtime.Stack(buf, false)]
+
+	id, _, _ := strings.Cut(strings.TrimPrefix(string(buf), "goroutine "), " ")
+
+	return id
+}
+
+// The fan-out runs every item on the caller's goroutine. Comparing goroutine ids
+// proves it without a process-wide goroutine count, which other parallel tests
+// would move.
 func TestRunFanOut_StopsOnTimeBudgetWithoutGoroutines(t *testing.T) {
 	t.Parallel()
 
-	before := runtime.NumGoroutine()
+	caller := currentGoroutine()
 
 	clock := newSteppingClock(20 * time.Second)
 	timer := newFanOutTimer(clock.now)
 
-	var started []int
+	var (
+		started []int
+		ranOn   []string
+	)
 
 	got, err := runFanOut(context.Background(), timer, logReadReserve, 5, func(i int) (int, error) {
 		started = append(started, i)
+		ranOn = append(ranOn, currentGoroutine())
 
 		return i, nil
 	})
@@ -723,8 +741,8 @@ func TestRunFanOut_StopsOnTimeBudgetWithoutGoroutines(t *testing.T) {
 		t.Errorf("results = %v, started = %v, want only item 0", got, started)
 	}
 
-	if after := runtime.NumGoroutine(); after > before {
-		t.Errorf("%d goroutines after, %d before: the fan-out leaked", after, before)
+	if !slices.Equal(ranOn, []string{caller}) {
+		t.Errorf("items ran on goroutines %v, want the caller's %s: the fan-out started a goroutine", ranOn, caller)
 	}
 }
 

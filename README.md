@@ -64,14 +64,14 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 | `stop_applications`     | Stop up to 10 applications. They go offline until started.                                             |
 | `start_applications`    | Start up to 5 stopped applications.                                                                    |
 | `cancel_deployments`    | Cancel up to 10 deployments still in progress.                                                         |
-| `scale_applications`    | Change the instance and size limits of up to 3 applications. Scaling up costs money.                   |
+| `scale_applications`    | Change the instance and size limits of up to 4 applications. Scaling up costs money.                   |
 | `add_domains`           | Attach up to 10 domains to applications. It does not change DNS.                                       |
 | `remove_domains`        | Detach up to 10 domains from applications.                                                             |
-| `set_env_vars`          | Write up to 10 environment variables. Values are write-only: never returned and never logged.          |
-| `delete_env_vars`       | Remove up to 10 environment variables by name.                                                         |
+| `set_env_vars`          | Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned.   |
+| `delete_env_vars`       | Remove up to 5 environment variables by name.                                                          |
 | `rollback_applications` | Redeploy up to 10 applications at a commit you name.                                                   |
 
-The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (3 to scale, 5 to start, 10 for the others).
+The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (4 to scale, 5 to start, set or delete variables, 10 for the others). Environment writes first read the application's environment, so that the old value of a replaced secret stays out of earlier logs.
 
 ## 🎛️ You choose what each connection can reach
 
@@ -91,7 +91,7 @@ The server checks the selection on every request it sends to Clever Cloud, befor
 - **Show secret values.** Values of variables whose name contains `PASSWORD`, `SECRET`, `TOKEN`, `KEY`, `URI`, `URL`, `DSN`, `CERT`, `PASS`, `PWD`, `CRED`, `AUTH`, `PRIVATE`, `SALT`, `SIGN`, `WEBHOOK` or `CONN`, values shaped like credentials (`scheme://user:password@host`, `user:pass@tcp(...)`, `password=...`, PEM, JWT), and every add-on variable read `[masked]`. Masking is best effort: a secret stored under another name can still show. See [Security notes](docs/security.md#secrets).
 - **Deploy chosen code.** `redeploy_applications` and `restart_applications` rebuild the commit an application already runs. Only `rollback_applications` takes a commit, and Clever Cloud must already know it. No tool deploys a branch or an archive.
 - **Create or delete.** No tool creates or deletes applications or add-ons, or touches billing, members or SSH keys.
-- **Read back a variable value.** `set_env_vars` writes a value and never returns it; its arguments are never logged. A variable written under a plain name (one without a secret-looking fragment) is not scrubbed from later logs.
+- **Read back a variable value.** `set_env_vars` writes a value and never returns it; its arguments are never logged. A variable written under a plain name (one without a secret-looking fragment) is not scrubbed from later logs. A secret that `set_env_vars` replaces or `delete_env_vars` removes stays scrubbed from earlier log lines for 24 hours, in memory only.
 - **Run free-form queries.** Metrics come from a fixed list; logs from a bounded window.
 
 ## 🚀 Getting started

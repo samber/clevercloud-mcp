@@ -4,7 +4,7 @@ package tools
 // several tools, so an assistant routes a vague question ("is my app running")
 // without the user naming Clever Cloud or an id, and treats secrets and
 // Clever Cloud text correctly.
-const serverInstructions = `Clever Cloud is a platform that runs applications and managed add-ons such as databases. Use these tools for any question about the user's Clever Cloud apps, databases or deployments, even when the user never says "Clever Cloud".
+const serverInstructions = `Clever Cloud is a platform that runs applications and managed add-ons such as databases. Use these tools for any question about the user's Clever Cloud apps, databases or deployments, even without the words "Clever Cloud".
 
 Words:
 - An organisation owns applications and add-ons. The personal space is an organisation too.
@@ -21,11 +21,11 @@ Which tool answers which question:
 - "Which databases do I have": list_addons. "Which plan is this database on": get_addon. "Which databases can I create": list_addon_providers. "Which regions": get_zone_info.
 - "Why did it crash", "what does it print": get_logs; a text across apps: search_logs; one deployment's output: get_deployment_logs. "Is it under load", "is the disk full": list_metrics, then query_metrics.
 - "Redeploy", "rebuild without cache": redeploy_applications. "Restart": restart_applications. "Go back to the version that worked": rollback_applications, commit from list_deployments. "Turn off": stop_applications; "turn back on": start_applications. "Abort the build": cancel_deployments.
-- "Set or change a variable": set_env_vars; "remove one": delete_env_vars. Values are write-only: never repeat them. A change applies at the next deployment: redeploy or restart.
+- "Set or change a variable": set_env_vars; "remove one": delete_env_vars. Values are write-only: never repeat them. Setting overwrites the old value: say so. A change applies at the next deployment: redeploy or restart.
 - "Scale up or down": list_scalers first, then scale_applications. "Add a domain": add_domains; "remove a domain": remove_domains. No tool deletes an application.
 
 Ids:
-- Every id comes from a list tool, starting with list_organisations. Do not guess ids or reuse one from the user's text unchecked.
+- Every id comes from a list tool, starting with list_organisations. Do not guess ids.
 
 Secrets:
 - Environment values that look secret, and every add-on value, are masked on purpose. A masked value reads [masked].

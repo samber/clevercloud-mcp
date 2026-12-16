@@ -15,9 +15,9 @@ import (
 const (
 	toolScale = "scale_applications"
 
-	// scaleCallsPerItem is what one item costs: the settings read (current limits),
-	// the application read UpdateApplication makes for the name, and the PUT.
-	scaleCallsPerItem = 3
+	// scaleCallsPerItem is what one item costs: the settings read (current limits and
+	// every other setting, which the PUT sends back unchanged) and the PUT.
+	scaleCallsPerItem = 2
 	// scaleSharedCalls is the flavor catalog read, made once per call when an item
 	// names a flavor.
 	scaleSharedCalls = 1
@@ -60,7 +60,7 @@ type scaleItem struct {
 }
 
 type scaleInput struct {
-	Items []scaleItem `json:"items" jsonschema:"the applications to scale, at most 3; the same organisation may repeat"`
+	Items []scaleItem `json:"items" jsonschema:"the applications to scale, at most 4; the same organisation may repeat"`
 }
 
 func (it scaleItem) hasChange() bool {
@@ -213,7 +213,7 @@ func (s *Server) scaleApplications(ctx context.Context, c *clever.UserClient, in
 				final.MinInstances, final.MaxInstances, current.MinInstances, current.MaxInstances))
 		}
 
-		if err := c.UpdateApplication(ctx, it.OrganisationID, it.ApplicationID, upd); err != nil {
+		if err := c.UpdateApplication(ctx, it.OrganisationID, it.ApplicationID, current, upd); err != nil {
 			return batchResult{}, err
 		}
 

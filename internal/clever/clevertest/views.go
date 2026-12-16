@@ -22,13 +22,16 @@ const (
 	// fixedLastDeploy is a stable last-deploy date in milliseconds.
 	fixedLastDeploy = 1767312000000
 
-	roleAdmin         = "ADMIN"
-	vatNotNeeded      = "NOT_NEEDED"
-	appStateUp        = "SHOULD_BE_UP"
-	appStateDown      = "SHOULD_BE_DOWN"
-	providerRelease   = "RELEASE"
-	instanceLifetime  = "REGULAR"
-	appMaxInstances   = 40
+	roleAdmin        = "ADMIN"
+	vatNotNeeded     = "NOT_NEEDED"
+	appStateUp       = "SHOULD_BE_UP"
+	appStateDown     = "SHOULD_BE_DOWN"
+	providerRelease  = "RELEASE"
+	instanceLifetime = "REGULAR"
+	appMaxInstances  = 40
+	// Defaults of the settings a PUT application may leave out.
+	defaultForceHTTPS = "DISABLED"
+	defaultBranch     = "master"
 	flavorMemoryBytes = 1 << 30 // 1 GiB, a plausible XS flavor.
 )
 
@@ -115,7 +118,7 @@ func appView(o *orgState, a *appState) map[string]any {
 	view := map[string]any{
 		"id":          a.ID,
 		keyName:       name,
-		"description": "",
+		"description": a.Settings.Description,
 		"zone":        zoneID,
 		"zoneId":      zoneID,
 		"instance": map[string]any{
@@ -144,16 +147,16 @@ func appView(o *orgState, a *appState) map[string]any {
 		keyCreationDate:             fixedCreationDate,
 		"last_deploy":               fixedLastDeploy,
 		"archived":                  false,
-		"stickySessions":            false,
+		"stickySessions":            a.Settings.StickySessions,
 		"homogeneous":               false,
 		"favourite":                 false,
-		"cancelOnPush":              false,
+		"cancelOnPush":              a.Settings.CancelOnPush,
 		"redeployOnLinkedEnvChange": false,
 		"separateBuild":             false,
 		"ownerId":                   o.id,
 		keyState:                    appStateUp,
-		"forceHttps":                "DISABLED",
-		"branch":                    "master",
+		"forceHttps":                orDefault(a.Settings.ForceHTTPS, defaultForceHTTPS),
+		"branch":                    orDefault(a.Settings.Branch, defaultBranch),
 	}
 
 	if a.stopped {
@@ -342,4 +345,13 @@ func vhostViews(a *appState, name string) []any {
 	}
 
 	return out
+}
+
+// orDefault returns value, or fallback when it is empty.
+func orDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+
+	return value
 }

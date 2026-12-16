@@ -14,15 +14,24 @@ import (
 // delete_env_vars. A value is write-only: it goes from the call to Clever Cloud and
 // nowhere else. No result, summary, note, error, hint, log line or metric holds it,
 // and the items of `remaining` carry names only.
+//
+// Before the first write to an application the call reads its environment
+// (envPreRead): a variable it replaces or removes may hold a secret that the log
+// tools can no longer learn from the environment afterwards, so its old value is
+// kept for them (retiredStore) once the write succeeded. An item whose application
+// cannot be read is refused before any write.
 
 const (
 	toolSetEnvVars    = "set_env_vars"
 	toolDeleteEnvVars = "delete_env_vars"
 
-	// One request per item (one PUT or DELETE per variable): the cap is the whole
-	// batch share.
-	maxSetEnvItems    = maxBatchTokens
-	maxDeleteEnvItems = maxBatchTokens
+	// An item costs its own PUT or DELETE, and a call also reads the environment of
+	// each distinct application first (to keep the old value out of the logs, see
+	// env_retire.go). Worst case every item names its own application: two requests
+	// per item, so the cap is half the batch share.
+	envCallsPerItemWorst = 2
+	maxSetEnvItems       = maxBatchTokens / envCallsPerItemWorst
+	maxDeleteEnvItems    = maxBatchTokens / envCallsPerItemWorst
 
 	// maxEnvNameLen bounds a variable name: far above any real name, well below the
 	// length of a path segment Clever Cloud accepts.
@@ -79,7 +88,7 @@ type envSetItem struct {
 }
 
 type setEnvInput struct {
-	Items []envSetItem `json:"items" jsonschema:"the variables to write, at most 10; one application may repeat with other names"`
+	Items []envSetItem `json:"items" jsonschema:"the variables to write, at most 5; one application may repeat with other names"`
 }
 
 var setEnvBatch = batchTool[envSetItem]{
@@ -92,7 +101,7 @@ var setEnvBatch = batchTool[envSetItem]{
 	target:   func(it envSetItem) (string, string) { return it.OrganisationID, it.ApplicationID },
 	valid:    func(it envSetItem) bool { return it.valid() && validEnvValue(it.Value) },
 	key:      func(it envSetItem) string { return it.key() },
-	calls:    oneCall[envSetItem], shared: noSharedCalls[envSetItem],
+	calls:    oneCall[envSetItem], shared: envPreReads(func(it envSetItem) (string, string) { return it.OrganisationID, it.ApplicationID }),
 	hints: errorHints{refused: msgEnvRefused},
 }
 
@@ -103,9 +112,11 @@ func registerSetEnvVars(s *Server) {
 		Description: "Writes environment variables of applications: one name and one value per item, sent to Clever Cloud as given, creating the variable or replacing its value. " +
 			"A change takes effect at the next deployment: call redeploy_applications or restart_applications after it. Other variables stay as they are. " +
 			"Values are write-only: this tool never returns one, and you must not repeat them in your answer or pass them to other tools. Call list_env first to see which names exist (values show masked there). " +
-			"It runs immediately: tell the user which applications and names you will write, and wait for their go-ahead before calling. One result per item, with the name only; the call is not atomic. " +
+			"Replacing an existing variable destroys its previous value for good: it cannot be read back. " +
+			"It runs immediately: tell the user which applications and names you will write, say which of them already exist and will be overwritten, and wait for their go-ahead before calling. One result per item, with the name only; the call is not atomic. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. To remove a variable call delete_env_vars.",
-		Access:         Write,
+		// Destroy: a variable that exists is overwritten, and its old value is lost.
+		Access:         Destroy,
 		Class:          grants.ClassWrite,
 		SensitiveInput: true,
 		TuneInput:      tuneItems(toolSetEnvVars, minBatchItems, maxSetEnvItems),
@@ -113,9 +124,28 @@ func registerSetEnvVars(s *Server) {
 }
 
 func (s *Server) setEnvVars(ctx context.Context, c *clever.UserClient, in setEnvInput) (batchOutput[envVarItem], error) {
-	out, err := runBatch(ctx, s.deps.clock, setEnvBatch, in.Items, writeOnly(func(ctx context.Context, it envSetItem) error {
-		return c.PutEnvVar(ctx, it.OrganisationID, it.ApplicationID, clever.EnvVar{Name: it.Name, Value: it.Value})
-	}, func(it envSetItem) batchResult { return batchResult{Name: it.Name} }))
+	pre := newEnvPreRead(c)
+
+	out, err := runBatch(ctx, s.deps.clock, setEnvBatch, in.Items, func(ctx context.Context, _ int, it envSetItem) (batchResult, error) {
+		hidden, err := pre.hiddenOf(ctx, it.OrganisationID, it.ApplicationID)
+		if err != nil {
+			return batchResult{}, preReadFailure(err)
+		}
+
+		if err := c.PutEnvVar(ctx, it.OrganisationID, it.ApplicationID, clever.EnvVar{Name: it.Name, Value: it.Value}); err != nil {
+			return batchResult{}, err
+		}
+
+		// A value set again to what it was needs no second life in the store.
+		previous := hidden[it.Name]
+		if previous == it.Value {
+			previous = ""
+		}
+
+		s.afterEnvWrite(ctx, it.OrganisationID, it.ApplicationID, previous)
+
+		return batchResult{Name: it.Name}, nil
+	})
 	if err != nil {
 		return batchOutput[envVarItem]{}, err
 	}
@@ -140,7 +170,7 @@ func (s *Server) setEnvVars(ctx context.Context, c *clever.UserClient, in setEnv
 // --------------------------------------------------------------- delete
 
 type deleteEnvInput struct {
-	Items []envVarItem `json:"items" jsonschema:"the variables to remove, at most 10; one application may repeat with other names"`
+	Items []envVarItem `json:"items" jsonschema:"the variables to remove, at most 5; one application may repeat with other names"`
 }
 
 var deleteEnvBatch = batchTool[envVarItem]{
@@ -152,7 +182,7 @@ var deleteEnvBatch = batchTool[envVarItem]{
 	maxItems: maxDeleteEnvItems,
 	target:   func(it envVarItem) (string, string) { return it.OrganisationID, it.ApplicationID },
 	valid:    envVarItem.valid, key: envVarItem.key,
-	calls: oneCall[envVarItem], shared: noSharedCalls[envVarItem],
+	calls: oneCall[envVarItem], shared: envPreReads(func(it envVarItem) (string, string) { return it.OrganisationID, it.ApplicationID }),
 	hints: errorHints{notFound: msgEnvMissing, refused: msgEnvRefused},
 }
 
@@ -171,7 +201,20 @@ func registerDeleteEnvVars(s *Server) {
 }
 
 func (s *Server) deleteEnvVars(ctx context.Context, c *clever.UserClient, in deleteEnvInput) (batchOutput[envVarItem], error) {
-	return runBatch(ctx, s.deps.clock, deleteEnvBatch, in.Items, writeOnly(func(ctx context.Context, it envVarItem) error {
-		return c.DeleteEnvVar(ctx, it.OrganisationID, it.ApplicationID, it.Name)
-	}, func(it envVarItem) batchResult { return batchResult{Name: it.Name} }))
+	pre := newEnvPreRead(c)
+
+	return runBatch(ctx, s.deps.clock, deleteEnvBatch, in.Items, func(ctx context.Context, _ int, it envVarItem) (batchResult, error) {
+		hidden, err := pre.hiddenOf(ctx, it.OrganisationID, it.ApplicationID)
+		if err != nil {
+			return batchResult{}, preReadFailure(err)
+		}
+
+		if err := c.DeleteEnvVar(ctx, it.OrganisationID, it.ApplicationID, it.Name); err != nil {
+			return batchResult{}, err
+		}
+
+		s.afterEnvWrite(ctx, it.OrganisationID, it.ApplicationID, hidden[it.Name])
+
+		return batchResult{Name: it.Name}, nil
+	})
 }

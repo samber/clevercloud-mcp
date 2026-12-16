@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
@@ -23,6 +25,9 @@ const (
 	// minInstancesFloor is the lowest instance count Clever Cloud accepts for a
 	// minimum or a maximum.
 	minInstancesFloor = 1
+	// maxInstanceCount is the largest count the request type can carry (an int32).
+	// Clever Cloud's own ceiling is far lower; the tools enforce it before this.
+	maxInstanceCount = math.MaxInt32
 
 	contentTypeJSON = "application/json"
 )
@@ -297,7 +302,14 @@ func (u *UserClient) Flavors(ctx context.Context) ([]Flavor, error) {
 		// cpus is a bare number; anything else leaves it zero rather than failing the list.
 		var cpus float64
 
-		_ = json.Unmarshal(w.CPUs, &cpus) // a non-number leaves cpus at zero by design.
+		if len(w.CPUs) > 0 {
+			if err := json.Unmarshal(w.CPUs, &cpus); err != nil {
+				cpus = 0
+
+				// The catalog stays usable; the text of err could quote the answer, so it is not logged.
+				u.c.log.DebugContext(ctx, "clever flavor cpus is not a number, left at zero")
+			}
+		}
 
 		out = append(out, Flavor{Name: w.Name, CPUs: cpus, MemoryMB: w.Mem, DiskGB: w.Disk, GPUs: w.GPUs, Price: w.Price, Available: w.Available})
 	}
@@ -344,37 +356,55 @@ func (u *UserClient) CancelDeployment(ctx context.Context, org, app, deploymentI
 	return u.write(ctx, opCancelDeployment, params, nil)
 }
 
-// updateBody is the PUT body of an application update. Clever Cloud requires the
-// name; every other field is left out unless set, and the environment is never sent.
-type updateBody struct {
-	Name         string  `json:"name"`
-	MinInstances *int    `json:"minInstances,omitempty"`
-	MaxInstances *int    `json:"maxInstances,omitempty"`
-	MinFlavor    *string `json:"minFlavor,omitempty"`
-	MaxFlavor    *string `json:"maxFlavor,omitempty"`
-}
-
-// UpdateApplication changes the scaling bounds of an application. The route
-// needs the application's name, so the method reads it first (a grant-checked
-// read) and sends it back unchanged. A change with no field set, an instance
-// count below one, a minimum above the maximum or a flavor name of the wrong
-// shape is refused before any request.
-func (u *UserClient) UpdateApplication(ctx context.Context, org, app string, upd ApplicationUpdate) error {
+// UpdateApplication changes the scaling bounds of an application. The PUT route
+// takes the application's settings, so the body is current (the settings read just
+// before, see ApplicationSettings) with only the fields of upd replaced: every
+// other setting goes back as it was read. A change with no field set, an instance
+// count below one, a minimum above the maximum (also once merged with the current
+// bounds) or a flavor name of the wrong shape is refused before any request. The
+// read and the PUT are two requests: a change made elsewhere in between is
+// overwritten.
+func (u *UserClient) UpdateApplication(ctx context.Context, org, app string, current ApplicationSettings, upd ApplicationUpdate) error {
 	if err := upd.validate(); err != nil {
 		return err
 	}
 
-	// A caller the grant would refuse the write must not cost a read first.
+	// A caller the grant would refuse the write must not cost a request.
 	if err := u.grant.Allows(grants.ClassWrite, grants.Ref{Org: org, Kind: grants.KindApp, ID: app}); err != nil {
 		return err //nolint:wrapcheck // callers match the grants errors with errors.Is.
 	}
 
-	detail, err := u.Application(ctx, org, app)
-	if err != nil {
-		return err
+	// Without a read there is nothing to merge into: a zero value would send a
+	// body with only the new limits, which is what this method exists to avoid.
+	if current.current.Name == nil || current.current.MinInstances == nil || current.current.MaxInstances == nil {
+		return grants.ErrInvalidRequest
 	}
 
-	body := updateBody{Name: detail.Name, MinInstances: upd.MinInstances, MaxInstances: upd.MaxInstances, MinFlavor: upd.MinFlavor, MaxFlavor: upd.MaxFlavor}
+	// A copy: body shares its pointers with current, which the caller keeps.
+	body := current.current
+	minInstances, maxInstances := *body.MinInstances, *body.MaxInstances
+
+	if upd.MinInstances != nil {
+		minInstances = int32(*upd.MinInstances) //nolint:gosec // validate bounds it to maxInstanceCount, an int32.
+	}
+
+	if upd.MaxInstances != nil {
+		maxInstances = int32(*upd.MaxInstances) //nolint:gosec // validate bounds it to maxInstanceCount, an int32.
+	}
+
+	if minInstances > maxInstances {
+		return grants.ErrInvalidRequest
+	}
+
+	body.MinInstances, body.MaxInstances = &minInstances, &maxInstances
+
+	if upd.MinFlavor != nil {
+		body.MinFlavor = upd.MinFlavor
+	}
+
+	if upd.MaxFlavor != nil {
+		body.MaxFlavor = upd.MaxFlavor
+	}
 
 	return u.write(ctx, opUpdateApplication, appParams(org, app), body)
 }
@@ -399,7 +429,7 @@ func (upd ApplicationUpdate) validate() error {
 
 func (upd ApplicationUpdate) validateInstances() error {
 	for _, n := range []*int{upd.MinInstances, upd.MaxInstances} {
-		if n != nil && *n < minInstancesFloor {
+		if n != nil && (*n < minInstancesFloor || *n > maxInstanceCount) {
 			return grants.ErrInvalidRequest
 		}
 	}
@@ -421,9 +451,31 @@ func (u *UserClient) DeleteVhost(ctx context.Context, org, app, domain string) e
 	return u.vhost(ctx, opDeleteVhost, org, app, domain)
 }
 
+// domainShapeOK refuses what domainPattern's character set still lets through: a
+// host with an empty label ("a..b", ".a", a leading slash) and a path segment that
+// climbs or stays ("." or ".."). The tools validate hostnames more strictly; this
+// is the client's own check, so no caller can build a route from a crafted domain.
+func domainShapeOK(domain string) bool {
+	host, path, _ := strings.Cut(domain, "/")
+
+	for label := range strings.SplitSeq(host, ".") {
+		if label == "" {
+			return false
+		}
+	}
+
+	for segment := range strings.SplitSeq(path, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (u *UserClient) vhost(ctx context.Context, op Op, org, app, domain string) error {
-	if err := cleanPathValue(domain, domainPattern); err != nil {
-		return err
+	if err := cleanPathValue(domain, domainPattern); err != nil || !domainShapeOK(domain) {
+		return grants.ErrInvalidRequest
 	}
 
 	params := appParams(org, app)
