@@ -365,6 +365,11 @@ func TestFinish_MissingRightsOffersAuthorizeAgain(t *testing.T) {
 	wantPage(t, page, http.StatusForbidden, titleMissingRights, retryButtonLabel)
 	wantNoCode(t, page)
 
+	// The permissions are bold and the markup reaches the browser unescaped.
+	if !strings.Contains(page.Body, "<strong>read your profile</strong>") {
+		t.Fatalf("permissions are not in bold: %s", page.Body)
+	}
+
 	m := retryHref.FindStringSubmatch(page.Body)
 	if m == nil {
 		t.Fatalf("page has no retry button: %s", page.Body)
