@@ -2,7 +2,9 @@ package mcpauth
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -24,13 +27,16 @@ const (
 	// pageGlob selects page files, the package's and the app's.
 	pageGlob = "*.html"
 
-	// headerCSP is the policy of every page: no script at all, styles,
+	// headerCSP is the base policy of every page: no script (RenderPage adds hashes for a page's inline scripts), styles,
 	// fonts and images from the server only, never framed (the consent page
 	// is a clickjacking target). No form-action: Chrome applies it to the
 	// redirects that follow a form, and the consent form's answer redirects
 	// to the upstream and to the client, on any host or a private-use scheme.
 	headerCSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
 		"base-uri 'none'; frame-ancestors 'none'"
+	// scriptSrcPrefix opens the script-src directive RenderPage appends for a
+	// page that carries inline scripts; each script is allowed by its hash only.
+	scriptSrcPrefix = "; script-src"
 	headerNoReferer = "no-referrer"
 	mediaTypeHTML   = "text/html; charset=utf-8"
 
@@ -49,6 +55,29 @@ var pageHeaders = []struct{ name, value string }{
 	{"X-Content-Type-Options", "nosniff"},
 	{"Referrer-Policy", headerNoReferer},
 	{"Cache-Control", cacheControlNoStore},
+}
+
+// inlineScript matches a script element without attributes and captures its
+// body. A page's own template writes these; data is escaped by html/template
+// and cannot add one.
+var inlineScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+
+// pageCSP returns the policy of the rendered page: headerCSP, plus a
+// script-src allowing exactly the inline scripts the page holds, by SHA-256
+// hash. A page with no inline script keeps headerCSP, which allows no script.
+func pageCSP(rendered []byte) string {
+	var hashes []string
+
+	for _, m := range inlineScript.FindAllSubmatch(rendered, -1) {
+		sum := sha256.Sum256(m[1])
+		hashes = append(hashes, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
+	}
+
+	if len(hashes) == 0 {
+		return headerCSP
+	}
+
+	return headerCSP + scriptSrcPrefix + " " + strings.Join(hashes, " ")
 }
 
 //go:embed templates/*.html
@@ -291,6 +320,7 @@ func (s *Server) RenderPage(w http.ResponseWriter, r *http.Request, status int, 
 	}
 
 	setPageHeaders(w.Header())
+	w.Header().Set("Content-Security-Policy", pageCSP(buf.Bytes()))
 	w.WriteHeader(status)
 
 	if _, err := buf.WriteTo(w); err != nil {

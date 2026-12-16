@@ -44,9 +44,9 @@
 - `internal/cleverauth`: Clever Cloud sign-in behind `mcpauth` (`mcpauth.Upstream`) plus the selection page.
   - `Start`: request token, secret sealed with the keyring before parking, `state=<pending id>` appended to `oauth_callback` (OAuth 1.0a has no `state`).
   - `Finish`: verifier exchange, `/v2/self`, account read, user + sealed token swapped in one transaction (`SwapCleverToken`), the replaced token revoked. Page and step are built before the swap. Failure after the exchange revokes the new token (detached context, `RevokeTimeout`).
-  - Selection page (`templates/select.html`, no script): organisations all/only, apps and add-ons all/only, read-only/read-write, metrics checkbox (checked by default). Defaults: all, all, read-only.
+  - Selection page (`templates/select.html`, one inline script allowed by hash in the page CSP: ticking a box selects "Only these" and disables "All"; resources of an unticked organisation are disabled and unticked): organisations all/only, apps and add-ons all/only, read-only/read-write, metrics checkbox (checked by default). Defaults: all, all, read-only.
   - Personal space = org whose id equals the user id, listed first. Caps: 30 orgs, 60 resources per org, else only "All".
-  - `HandleSelection` re-reads ids from Clever Cloud (never trusts the form), saves the grant, then `Server.Resume` issues the code.
+  - `HandleSelection` re-reads ids from Clever Cloud (never trusts the form); "Only these" with nothing ticked, or a ticked resource of an unselected organisation, re-renders with an error (`errEmptySelection`, `errForeignResource`). Saves the grant, then `Server.Resume` issues the code.
   - Sealed `session` field: bound to the `mcpauth_csrf` cookie digest, 10 min deadline, 5 re-renders max. Route must sit under `/oauth/` (cookie path; `web.New` panics otherwise).
   - A 403 from `/v2/self` or the first account read (token lacks a right) shows `pageMissingRights` with a button to `Pending.AuthorizeURL()` (replays the client's authorize request, so the user reaches Clever Cloud's page again). Other failures keep `pageCleverFailed`, no button.
   - `RequiredRights`: the 4 OAuth1 rights the consumer must hold. Documentation only; nothing checks them at start.

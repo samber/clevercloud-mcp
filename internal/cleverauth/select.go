@@ -58,13 +58,17 @@ const (
 	labelUnnamed       = "Unnamed"
 	ellipsis           = "…"
 
-	msgEmptySelection = "Choose at least one item, or choose All."
-	msgTickedUnderAll = "You ticked items but chose All. Choose Only these, or untick the boxes."
+	msgEmptySelection  = "Choose at least one item, or choose All."
+	msgForeignResource = "You ticked an application or add-on of an organisation you did not select. Untick it, or select its organisation."
+	msgTickedUnderAll  = "You ticked items but chose All. Choose Only these, or untick the boxes."
 )
 
 var (
 	errInvalidSelection = errors.New("cleverauth: invalid selection")
 	errEmptySelection   = errors.New("cleverauth: empty selection")
+	// errForeignResource reports a ticked resource whose organisation the
+	// selection leaves out.
+	errForeignResource = errors.New("cleverauth: resource of an unselected organisation")
 )
 
 // resource is an application or an add-on offered on the page.
@@ -470,8 +474,8 @@ func keepKnown(want []string, known func(string) bool) []string {
 
 // grant builds the grant of (userID, clientID) from the selection and the
 // account read just now: an id the account does not offer is dropped, as is a
-// resource of an organisation the selection leaves out. A mode "only" left with
-// nothing is errEmptySelection.
+// A mode "only" left with nothing is errEmptySelection; a ticked resource of
+// an organisation the selection leaves out is errForeignResource.
 func (s selection) grant(userID, clientID string, acc account) (grants.Grant, error) {
 	g := grants.Grant{
 		UserID: userID, ClientID: clientID, Access: s.access,
@@ -505,6 +509,10 @@ func (s selection) grant(userID, clientID string, acc account) (grants.Grant, er
 	}
 
 	if s.resourceMode == grants.ModeOnly {
+		if hasForeign(s.apps, appOrg, orgAllowed) || hasForeign(s.addons, addonOrg, orgAllowed) {
+			return grants.Grant{}, errForeignResource
+		}
+
 		g.Apps = keepKnown(s.apps, func(id string) bool { o, ok := appOrg[id]; return ok && orgAllowed(o) })
 		g.Addons = keepKnown(s.addons, func(id string) bool { o, ok := addonOrg[id]; return ok && orgAllowed(o) })
 
@@ -514,6 +522,16 @@ func (s selection) grant(userID, clientID string, acc account) (grants.Grant, er
 	}
 
 	return g, nil
+}
+
+// hasForeign reports whether ids holds a resource the account offers whose
+// organisation (orgOf) allowed refuses. Ids the account does not offer are not
+// foreign: keepKnown drops them.
+func hasForeign(ids []string, orgOf map[string]string, allowed func(org string) bool) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		o, ok := orgOf[id]
+		return ok && !allowed(o)
+	})
 }
 
 // snapshot is an account read made for a sign-in's user during this request.
@@ -656,6 +674,8 @@ func (u *Upstream) precheck(w http.ResponseWriter, r *http.Request, pendingID, s
 		msg = msgTickedUnderAll
 	case errors.Is(err, errEmptySelection):
 		msg = msgEmptySelection
+	case errors.Is(err, errForeignResource):
+		msg = msgForeignResource
 	}
 
 	if msg == "" {
