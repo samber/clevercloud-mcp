@@ -2,13 +2,16 @@ package cleverauth_test
 
 import (
 	"bytes"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
 	"github.com/samber/clevercloud-mcp/internal/cleverauth"
 	"github.com/samber/clevercloud-mcp/internal/mcpauth"
 	"github.com/samber/clevercloud-mcp/internal/mcpauth/conformance"
@@ -338,6 +341,64 @@ func TestFinish_LogsHoldNoSecrets(t *testing.T) {
 			if rec.Contains(id) {
 				t.Fatalf("a log record names a Clever Cloud resource or account id: %q", rec.Message)
 			}
+		}
+	}
+}
+
+const (
+	titleMissingRights = "Permissions missing on Clever Cloud"
+	retryButtonLabel   = "Authorize on Clever Cloud again"
+	cleverSelfPath     = "/v2/self"
+)
+
+// retryHref matches the retry button's link in an error page.
+var retryHref = regexp.MustCompile(`<a class="button" href="([^"]+)">` + retryButtonLabel)
+
+func TestFinish_MissingRightsOffersAuthorizeAgain(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, accountOrgs(), clevertest.WithStatus(cleverSelfPath, http.StatusForbidden))
+
+	b := conformance.NewBrowser(t, e.srv.URL)
+	page := b.Get(e.approveAtConsole(e.toConsole(b, clientA)).String())
+
+	wantPage(t, page, http.StatusForbidden, titleMissingRights, retryButtonLabel)
+	wantNoCode(t, page)
+
+	m := retryHref.FindStringSubmatch(page.Body)
+	if m == nil {
+		t.Fatalf("page has no retry button: %s", page.Body)
+	}
+
+	// The button replays the client's request: following it reaches the consent page again.
+	href := html.UnescapeString(m[1])
+	if !strings.HasPrefix(href, e.srv.URL+"/oauth/authorize?") || !strings.Contains(href, "client_id="+clientA) {
+		t.Fatalf("retry link = %q, want the authorization request of %s", href, clientA)
+	}
+
+	if again := b.Get(href); again.Status != http.StatusOK || !strings.Contains(again.Body, "consent") {
+		t.Fatalf("retry link answered %d, want the consent page: %s", again.Status, again.Body)
+	}
+
+	// The refused sign-in revokes the token it created. No user is stored: the
+	// account read comes first.
+	access := e.tap.accessTokens()
+	if got := e.fake.RevokedTokens(); len(got) != 1 || len(access) != 1 || got[0] != access[0] {
+		t.Fatalf("revoked = %q, exchanged = %q: want the new token revoked", got, access)
+	}
+}
+
+func TestFinish_OtherCleverFailureOffersNoRetry(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []int{http.StatusInternalServerError, http.StatusUnauthorized} {
+		e := newEnv(t, accountOrgs(), clevertest.WithStatus(cleverSelfPath, status))
+
+		b := conformance.NewBrowser(t, e.srv.URL)
+		page := b.Get(e.approveAtConsole(e.toConsole(b, clientA)).String())
+
+		if strings.Contains(page.Body, retryButtonLabel) || strings.Contains(page.Body, titleMissingRights) {
+			t.Errorf("status %d: page offers the missing-rights retry: %s", status, page.Body)
 		}
 	}
 }
