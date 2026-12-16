@@ -4,7 +4,7 @@ package tools
 // several tools, so an assistant routes a vague question ("is my app running")
 // without the user naming Clever Cloud or an id, and treats secrets and
 // Clever Cloud text correctly.
-const serverInstructions = `Clever Cloud is a platform that runs applications and managed add-ons such as databases. These tools show what the connected account runs there. Use them for any question about the user's Clever Cloud apps, databases, deployments or configuration, even when the user never says "Clever Cloud".
+const serverInstructions = `Clever Cloud is a platform that runs applications and managed add-ons such as databases. Use these tools for any question about the user's Clever Cloud apps, databases or deployments, even when the user never says "Clever Cloud".
 
 Words:
 - An organisation owns applications and add-ons. The personal space is an organisation too.
@@ -13,17 +13,17 @@ Words:
 
 Which tool answers which question:
 - "Which organisations do I have": list_organisations.
-- "Which apps do I have": list_applications. "Is my app running", "is it healthy": get_application_status (one call). More detail: get_application.
+- "Which apps do I have": list_applications. "Is my app healthy": get_application_status; many apps of an organisation: health_report. More detail: get_application.
 - "Which domains": list_domains. "Which ports, what does it expose": get_app_exposure. "How do I push": list_ssh_access.
 - "Instances running now": list_instances. "How far can it scale": list_scalers.
-- "What is deployed", "did the last deploy work": list_deployments. One deployment's cause: get_deployment.
-- "Which variables does my app have": list_env.
+- "What is deployed", "did the last deploy work": list_deployments. One deployment: get_deployment; two compared: diff_deployments.
+- "Which variables does my app have": list_env; names of two apps compared: compare_environments.
 - "Which databases do I have": list_addons. "Which plan is this database on": get_addon. "Which databases can I create": list_addon_providers. "Which regions": get_zone_info.
-- "Why did it crash", "what does it print": get_logs. "Is it under load", "is the disk full": list_metrics, then query_metrics.
+- "Why did it crash", "what does it print": get_logs; a text across apps: search_logs; one deployment's output: get_deployment_logs. "Is it under load", "is the disk full": list_metrics, then query_metrics.
 - "Redeploy", "restart with the latest build": redeploy_applications.
 
 Ids:
-- Every id comes from a list tool. Start with list_organisations. Do not guess ids and do not reuse an id from the user's text without checking it in a list.
+- Every id comes from a list tool. Start with list_organisations. Do not guess ids or reuse one from the user's text without checking it in a list.
 
 Secrets:
 - Environment values that look secret, and every add-on value, are masked on purpose. A masked value reads [masked].

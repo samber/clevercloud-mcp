@@ -80,6 +80,8 @@ type Deps struct {
 	// one tool set it: registering every tool remarshals every input schema,
 	// which costs minutes per suite under the race detector.
 	onlyTools map[string]struct{}
+	// now is the clock of the fan-out tools' time budget; nil means time.Now.
+	now func() time.Time
 }
 
 // skipsTool reports whether register must leave the tool out.

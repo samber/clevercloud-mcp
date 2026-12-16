@@ -353,6 +353,11 @@ func withOnlyTools(names ...string) harnessOption {
 	}
 }
 
+// withClock sets the clock of the fan-out tools' time budget.
+func withClock(now func() time.Time) harnessOption {
+	return func(c *harnessConfig) { c.deps.now = now }
+}
+
 func withLogLevel(level slog.Level) harnessOption {
 	return func(c *harnessConfig) { c.logLevel = level }
 }

@@ -13,15 +13,17 @@ import (
 )
 
 // expectedToolCount is the number of tools the catalog registers.
-const expectedToolCount = 20
+const expectedToolCount = 25
 
-func TestRegistryHas20Tools(t *testing.T) {
+func TestRegistryHas25Tools(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
-		toolGetAddon, toolGetAppExposure, toolGetApplication, toolGetApplicationStatus, toolGetDeployment, toolGetLogs, toolGetZoneInfo,
+		toolCompareEnvironments, toolDiffDeployments, toolGetAddon, toolGetAppExposure, toolGetApplication, toolGetApplicationStatus,
+		toolGetDeployment, toolGetDeploymentLogs, toolGetLogs, toolGetZoneInfo, toolHealthReport,
 		toolListAddonProviders, toolListAddons, toolListApplications, toolListDeployments, toolListDomains, toolListEnv,
 		toolListInstances, toolListMetrics, toolListOrganisations, toolListScalers, toolListSSHAccess, toolQueryMetrics, toolRedeploy,
+		toolSearchLogs,
 	}
 
 	if len(want) != expectedToolCount {
@@ -181,6 +183,7 @@ func TestInstructionsMentionKeyRules(t *testing.T) {
 		toolGetLogs, toolQueryMetrics, toolRedeploy,
 		toolGetApplicationStatus, toolGetDeployment, toolListDomains, toolListInstances, toolListScalers, toolGetAppExposure,
 		toolListSSHAccess, toolListAddonProviders, toolGetZoneInfo, toolListMetrics,
+		toolHealthReport, toolDiffDeployments, toolCompareEnvironments, toolSearchLogs, toolGetDeploymentLogs,
 		"runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
 		"Do not guess ids",
 		"masked on purpose",

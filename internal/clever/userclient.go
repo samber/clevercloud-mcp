@@ -528,6 +528,10 @@ func logRoute(kind grants.Kind, org, resourceID string) (Op, map[string]string, 
 	return Op{}, nil, grants.ErrInvalidRequest
 }
 
+// queryDeploymentID is the parameter of the application log route that keeps one
+// deployment's lines (the OpenAPI file names it deploymentId).
+const queryDeploymentID = "deploymentId"
+
 func logQueryValues(q LogQuery, limit int) url.Values {
 	v := url.Values{"limit": {strconv.Itoa(limit)}}
 
@@ -537,6 +541,11 @@ func logQueryValues(q LogQuery, limit int) url.Values {
 
 	if !q.Until.IsZero() {
 		v.Set("until", q.Until.UTC().Format(time.RFC3339Nano))
+	}
+
+	// The add-on route has no such parameter: send it for applications only.
+	if q.DeploymentID != "" && (q.Kind == grants.KindApp || q.Kind == "") {
+		v.Set(queryDeploymentID, q.DeploymentID)
 	}
 
 	return v

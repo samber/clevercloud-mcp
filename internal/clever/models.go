@@ -77,6 +77,9 @@ type LogQuery struct {
 	// Limit is the number of lines wanted. Zero means as many as the hard cap
 	// allows; a negative value counts as one; anything above the cap is lowered.
 	Limit int
+	// DeploymentID, when set, keeps only the lines Clever Cloud tags with that
+	// deployment. Only the application route knows it; an add-on read ignores it.
+	DeploymentID string
 }
 
 // LogLine is one log line. Message is untrusted text, uncut: a cut before the

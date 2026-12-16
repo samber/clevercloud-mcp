@@ -64,7 +64,7 @@ func registerStatus(s *Server) {
 		Name:  toolGetApplicationStatus,
 		Title: "Get application status",
 		Description: "Answers \"is my app healthy\" in one call: the application's state, its latest deployment, how many instances run against the configured minimum and maximum, the instance size range and the number of domains. " +
-			"Prefer it over calling get_application, list_deployments and list_instances one after the other. " +
+			"Prefer it over calling get_application, list_deployments and list_instances one after the other; for many applications of an organisation call health_report. " +
 			"If one part cannot be read, the rest is still returned with an error text for that part. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. " +
 			"Call list_deployments, list_instances or list_domains for the full lists.",

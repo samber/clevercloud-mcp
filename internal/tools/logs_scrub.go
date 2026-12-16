@@ -189,6 +189,38 @@ func hiddenValues(env clever.EnvSet, maskFn func(name, value string) string) []s
 // Linked add-ons the grant withholds are scrubbed too: their values are read
 // through the scrub-only client method and never leave this file.
 func (s *Server) scrubValues(ctx context.Context, c *clever.UserClient, org string, kind grants.Kind, id string) (*mask.Scrubber, error) {
+	return s.scrubValuesPaid(ctx, c, org, kind, id, false)
+}
+
+// scrubKeyFor is the cache key of a resource read in the call in ctx.
+func scrubKeyFor(ctx context.Context, org string, kind grants.Kind, id string) (scrubKey, bool) {
+	st, ok := stateFrom(ctx)
+	if !ok || st.userID == "" {
+		return scrubKey{}, false
+	}
+
+	return scrubKey{user: st.userID, org: org, kind: kind, id: id}, true
+}
+
+// scrubCached reports whether the scrubber of a resource is in the cache: a read
+// of its environment would then cost nothing. A fan-out tool uses it to plan
+// what it must charge before it starts.
+func (s *Server) scrubCached(ctx context.Context, org string, kind grants.Kind, id string) bool {
+	key, ok := scrubKeyFor(ctx, org, kind, id)
+	if !ok {
+		return false
+	}
+
+	_, hit := s.scrub.get(key)
+
+	return hit
+}
+
+// scrubValuesPaid is scrubValues for a caller that already charged the
+// environment reads (prepaid): on a cache miss it reads without charging again.
+// A hit that expired between the caller's plan and this read is charged here, so
+// the call never reads more than it paid for.
+func (s *Server) scrubValuesPaid(ctx context.Context, c *clever.UserClient, org string, kind grants.Kind, id string, prepaid bool) (*mask.Scrubber, error) {
 	st, ok := stateFrom(ctx)
 	if !ok || st.userID == "" {
 		// Without the call's user the cache key would be shared by every such caller.
@@ -206,8 +238,10 @@ func (s *Server) scrubValues(ctx context.Context, c *clever.UserClient, org stri
 		reads = appEnvReads
 	}
 
-	if err := chargeExtra(ctx, reads); err != nil {
-		return nil, err
+	if !prepaid {
+		if err := chargeExtra(ctx, reads); err != nil {
+			return nil, err
+		}
 	}
 
 	values, err := readScrubValues(ctx, c, org, kind, id)

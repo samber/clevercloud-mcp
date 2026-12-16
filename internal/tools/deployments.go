@@ -81,7 +81,7 @@ func registerDeployments(s *Server) {
 		Description: "Shows one deployment of an application: its state (OK, WIP, FAIL), action, commit, start time and the cause recorded for it. " +
 			"Use it to explain why one deployment ran or failed. " +
 			"Take organisation_id from list_organisations, application_id from list_applications and deployment_id from list_deployments. " +
-			"Call list_deployments first to find the deployment, and get_logs for what it printed.",
+			"Call list_deployments first to find the deployment, get_deployment_logs for what it printed and diff_deployments to compare it with another.",
 		Access: Read,
 		Class:  grants.ClassRead,
 	}, getDeployment)

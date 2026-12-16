@@ -841,6 +841,33 @@ func TestLogs_WindowIsSentAndNoFilterEver(t *testing.T) {
 	}
 }
 
+func TestLogs_DeploymentIDIsSentForApplicationsOnly(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	if _, err := h.user(onlyGrant([]string{appOne}, nil)).Logs(context.Background(), orgA, appOne, clever.LogQuery{DeploymentID: deploymentID, Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.user(onlyGrant(nil, []string{addonOne})).Logs(context.Background(), orgA, addonOneReal, clever.LogQuery{Kind: grants.KindAddon, DeploymentID: deploymentID, Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range h.fake.Requests() {
+		switch r.Operation {
+		case "application_logs":
+			if !strings.Contains(r.RawQuery, "deploymentId=dep_1") {
+				t.Errorf("application query %q lacks deploymentId", r.RawQuery)
+			}
+		case "resource_logs":
+			if strings.Contains(r.RawQuery, "deploymentId") {
+				t.Errorf("add-on query %q must not carry deploymentId", r.RawQuery)
+			}
+		}
+	}
+}
+
 func TestRedeploy_WriteGrantCallsFake(t *testing.T) {
 	t.Parallel()
 

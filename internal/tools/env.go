@@ -85,6 +85,7 @@ func registerEnv(s *Server) {
 		Description: "Lists the environment variable names of one application, with their values masked when they look secret (names such as password, token or key, and credentials inside URLs). " +
 			"Use it to see which variables an application has or whether one is set. Masked values cannot be shown. " +
 			"Set include_linked_addons to also list the variables of the add-ons linked to the application; all of those values are masked. " +
+			"To compare two applications' variable names call compare_environments. " +
 			"Take organisation_id from list_organisations and application_id from list_applications.",
 		Access: Read,
 		Class:  grants.ClassSecret,

@@ -12,8 +12,13 @@ var catalog = []func(*Server){
 	registerAddons,
 	registerCatalogs,
 	registerDeployments,
+	registerDiffDeployments,
 	registerEnv,
+	registerCompareEnvironments,
 	registerLogs,
+	registerDeploymentLogs,
+	registerSearchLogs,
+	registerHealth,
 	registerMetrics,
 	registerRedeploy,
 }
