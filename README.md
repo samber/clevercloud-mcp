@@ -1,6 +1,6 @@
 # Clever Cloud MCP
 
-> Connect Claude or ChatGPT to your Clever Cloud account. Your assistant can then tell you which applications and add-ons you run, whether an application is up, what was deployed last, what its logs say and how much CPU or memory it uses, and redeploy an application when you ask. You choose, for each connection, exactly what it can reach.
+> Connect ChatGPT or Claude to your Clever Cloud account. Your assistant can then tell you which applications and add-ons you run, whether an application is up, what was deployed last, what its logs say and how much CPU or memory it uses, and redeploy an application when you ask. You choose, for each connection, exactly what it can reach.
 
 [![tag](https://img.shields.io/github/tag/samber/clevercloud-mcp.svg)](https://github.com/samber/clevercloud-mcp/releases)
 ![Go Version](https://img.shields.io/badge/Go-%3E%3D%201.26-%23007d9c)
