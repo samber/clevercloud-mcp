@@ -53,6 +53,8 @@ const (
 	fieldAddon        = "addon"
 	fieldAccess       = "access"
 	fieldMetrics      = "metrics"
+	fieldBilling      = "billing"
+	fieldDelete       = "delete"
 
 	labelPersonalSpace = "Personal space"
 	labelUnnamed       = "Unnamed"
@@ -109,9 +111,10 @@ type selectView struct {
 	Orgs       []orgView
 	OrgsCapped bool
 	MaxOrgs    int
-	// OrgOnly, ResourceOnly, Write and Metrics are the radios and the box as
-	// the user left them; a first page has the defaults (all, all, read, metrics on).
-	OrgOnly, ResourceOnly, Write, Metrics bool
+	// OrgOnly, ResourceOnly, Write, Metrics, Billing and Delete are the radios
+	// and the boxes as the user left them; a first page has the defaults (all,
+	// all, read, metrics on, billing off, delete off).
+	OrgOnly, ResourceOnly, Write, Metrics, Billing, Delete bool
 }
 
 // session is what the page's form carries back, sealed for the one pending
@@ -223,6 +226,7 @@ func (u *Upstream) viewOf(pendingID, sealedSession string, acc account, msg stri
 
 	v.OrgOnly, v.ResourceOnly = sel.orgMode == grants.ModeOnly, sel.resourceMode == grants.ModeOnly
 	v.Write, v.Metrics = sel.access == grants.AccessWrite, sel.metrics
+	v.Billing, v.Delete = sel.billing, sel.delete
 	v.Orgs = make([]orgView, len(acc.orgs))
 
 	for i, o := range acc.orgs {
@@ -396,12 +400,17 @@ type selection struct {
 	orgMode, resourceMode grants.Mode
 	orgs, apps, addons    []string
 	metrics               bool
+	// billing and delete are the opt-in boxes for credits and invoices and for
+	// deleting applications and add-ons. delete only holds on a read-write selection.
+	billing, delete bool
 }
 
 // parseSelection reads the form's fields. A field left out takes the page's
 // default (read-only, all organisations, all resources); a value it cannot
-// take, or a repeated field that is too long, is an error. The metrics box is
-// a checkbox: it is on when the browser sent it, off when it did not.
+// take, or a repeated field that is too long, is an error. The metrics,
+// billing and delete boxes are checkboxes: on when the browser sent them, off
+// when it did not. The delete box is dropped on a read-only selection, which
+// cannot delete anyway, so the stored grant never claims a right it cannot use.
 func parseSelection(f url.Values) (selection, error) {
 	s := selection{
 		access:       grants.AccessRead,
@@ -411,12 +420,14 @@ func parseSelection(f url.Values) (selection, error) {
 		apps:         f[fieldApp],
 		addons:       f[fieldAddon],
 		metrics:      f.Get(fieldMetrics) != "",
+		billing:      f.Get(fieldBilling) != "",
 	}
 
 	switch v := f.Get(fieldAccess); grants.Access(v) {
 	case "", grants.AccessRead:
 	case grants.AccessWrite:
 		s.access = grants.AccessWrite
+		s.delete = f.Get(fieldDelete) != ""
 	default:
 		return selection{}, errInvalidSelection
 	}
@@ -480,6 +491,7 @@ func (s selection) grant(userID, clientID string, acc account) (grants.Grant, er
 	g := grants.Grant{
 		UserID: userID, ClientID: clientID, Access: s.access,
 		OrgMode: s.orgMode, ResourceMode: s.resourceMode, MetricsEnabled: s.metrics,
+		BillingEnabled: s.billing, DeleteEnabled: s.delete,
 	}
 
 	offeredOrg := map[string]bool{}
@@ -732,7 +744,8 @@ func (u *Upstream) storeGrant(ctx context.Context, appData []byte, sel selection
 
 	u.log.InfoContext(ctx, "cleverauth: grant saved", slog.String(logKeyUserID, st.UserID),
 		slog.String("access", string(g.Access)), slog.String("org_mode", string(g.OrgMode)),
-		slog.String("resource_mode", string(g.ResourceMode)), slog.Bool("metrics", g.MetricsEnabled))
+		slog.String("resource_mode", string(g.ResourceMode)), slog.Bool("metrics", g.MetricsEnabled),
+		slog.Bool("billing", g.BillingEnabled), slog.Bool("delete", g.DeleteEnabled))
 
 	return st.UserID, nil
 }

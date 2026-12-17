@@ -29,10 +29,40 @@ func sampleGrant(userID, clientID string) grants.Grant {
 	return grants.Grant{
 		UserID: userID, ClientID: clientID,
 		Access: grants.AccessWrite, OrgMode: grants.ModeOnly, ResourceMode: grants.ModeOnly,
-		MetricsEnabled: true,
-		Orgs:           []string{"orga_z", "orga_a"},
-		Apps:           []string{"app_2", appOne},
-		Addons:         []string{"addon_9"},
+		MetricsEnabled: true, BillingEnabled: true, DeleteEnabled: true,
+		Orgs:   []string{"orga_z", "orga_a"},
+		Apps:   []string{"app_2", appOne},
+		Addons: []string{"addon_9"},
+	}
+}
+
+// A grant saved without the billing and delete switches reads back with both off,
+// and a replace turns them off again.
+func TestSaveGrant_BillingAndDeleteSwitchesDefaultOffAndReplace(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u-switches")
+
+	if err := s.SaveGrant(ctx, sampleGrant(uid, "c1")); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	off := sampleGrant(uid, "c1")
+	off.BillingEnabled, off.DeleteEnabled = false, false
+
+	if err := s.SaveGrant(ctx, off); err != nil {
+		t.Fatalf("SaveGrant replace: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if got.BillingEnabled || got.DeleteEnabled {
+		t.Fatalf("switches survived a replace: billing=%v delete=%v", got.BillingEnabled, got.DeleteEnabled)
 	}
 }
 

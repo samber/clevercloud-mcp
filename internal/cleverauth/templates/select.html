@@ -62,12 +62,14 @@ escaped by html/template.
 <fieldset class="field">
 <legend>Access</legend>
 <label class="option"><input type="radio" name="access" value="read"{{if not .Data.Write}} checked{{end}}><span><strong>Read-only.</strong> It can read applications, add-ons, deployments, logs and environment variable names; values that look secret are masked (best effort). It changes nothing.</span></label>
-<label class="option"><input type="radio" name="access" value="write"{{if .Data.Write}} checked{{end}}><span><strong>Read-write.</strong> Everything above, and it can also redeploy applications.</span></label>
+<label class="option"><input type="radio" name="access" value="write"{{if .Data.Write}} checked{{end}}><span><strong>Read-write.</strong> Everything above, and it can also redeploy, restart, stop, start and scale applications, change their domains and environment variables, and create applications and add-ons. Creating can cost money.</span></label>
+<label class="option"><input type="checkbox" name="delete" value="on"{{if .Data.Delete}} checked{{end}}><span>Also allow deleting applications and add-ons (read-write only). A deletion cannot be undone.</span></label>
 </fieldset>
 
 <fieldset class="field">
-<legend>Metrics</legend>
+<legend>Metrics and billing</legend>
 <label class="option"><input type="checkbox" name="metrics" value="on"{{if .Data.Metrics}} checked{{end}}><span>Allow reading the metrics of what you selected.</span></label>
+<label class="option"><input type="checkbox" name="billing" value="on"{{if .Data.Billing}} checked{{end}}><span>Allow reading credits, consumption and invoices of your organisations.</span></label>
 </fieldset>
 
 <p class="note">You can only change this selection by connecting again.</p>

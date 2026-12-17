@@ -11,6 +11,10 @@ var (
 	ErrReadOnly = errors.New("this connection is read-only, so this change is not allowed; " + reconnectHint)
 	// ErrMetricsDisabled refuses a metrics query when the metrics switch is off.
 	ErrMetricsDisabled = errors.New("metrics are turned off for this connection; " + reconnectHint)
+	// ErrBillingDisabled refuses a credits, consumption or invoice read when the billing switch is off.
+	ErrBillingDisabled = errors.New("credits and billing are turned off for this connection; " + reconnectHint)
+	// ErrDeleteDisabled refuses a deletion when the delete switch is off.
+	ErrDeleteDisabled = errors.New("deleting applications and add-ons is turned off for this connection; " + reconnectHint)
 	// ErrOrgNotGranted refuses an organisation outside the selection.
 	ErrOrgNotGranted = errors.New("this organisation is not part of what this connection may access; " + reconnectHint)
 	// ErrResourceNotGranted refuses an application or add-on outside the selection.
