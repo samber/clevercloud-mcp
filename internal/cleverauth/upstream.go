@@ -108,6 +108,13 @@ var RequiredRights = []string{
 //go:embed templates/*.html
 var templatesFS embed.FS
 
+// selectScript is the selection page's inline script (ticking a box selects
+// "Only these", disabled choices follow the access level and the organisations).
+// It is fixed code shipped with the binary, never built from request data.
+//
+//go:embed select.js
+var selectScript string
+
 // PageTemplates returns the adapter's pages for mcpauth.Config.PageTemplates.
 func PageTemplates() fs.FS {
 	sub, err := fs.Sub(templatesFS, templatesDir)
@@ -123,6 +130,7 @@ func PageTemplates() fs.FS {
 // implements it.
 type Pages interface {
 	RenderPage(w http.ResponseWriter, r *http.Request, status int, name string, data any)
+	RenderPageWithScript(w http.ResponseWriter, r *http.Request, status int, name string, data any, script string)
 }
 
 // Resumer ends an app step: *mcpauth.Server implements it. A fake stands in for
@@ -637,9 +645,18 @@ func signInResult(pg *page) string {
 	}
 }
 
-// render writes a page when a renderer is set.
+// render writes a page when a renderer is set. The selection page carries its
+// one fixed script, which the page CSP allows by hash; no other page has one.
 func (u *Upstream) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
-	if u.pages != nil {
-		u.pages.RenderPage(w, r, status, name, data)
+	if u.pages == nil {
+		return
 	}
+
+	if name == pageSelect {
+		u.pages.RenderPageWithScript(w, r, status, name, data, selectScript)
+
+		return
+	}
+
+	u.pages.RenderPage(w, r, status, name, data)
 }

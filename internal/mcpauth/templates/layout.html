@@ -1,7 +1,9 @@
 {{/*
 The layout every page shares: the product's header and footer around one
-page. A page file defines "title" and "main". The pages carry no inline style and no
-third-party URL. A page may hold inline scripts; the CSP allows each by hash.
+page. A page file defines "title" and "main". The pages carry no inline
+style and no third-party URL: the page CSP allows none. Only a page rendered
+with RenderPageWithScript carries a script, one inline script the CSP allows
+by hash.
 */}}
 {{define "layout" -}}
 <!doctype html>
@@ -55,6 +57,9 @@ third-party URL. A page may hold inline scripts; the CSP allows each by hash.
 {{- end}}
 </div>
 </footer>
+{{- with .Script}}
+<script>{{.}}</script>
+{{- end}}
 </body>
 </html>
 {{end}}

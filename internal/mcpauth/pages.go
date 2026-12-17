@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -27,16 +26,13 @@ const (
 	// pageGlob selects page files, the package's and the app's.
 	pageGlob = "*.html"
 
-	// headerCSP is the base policy of every page: no script (RenderPage adds hashes for a page's inline scripts), styles,
+	// headerCSP is the policy of every page: no script at all, styles,
 	// fonts and images from the server only, never framed (the consent page
 	// is a clickjacking target). No form-action: Chrome applies it to the
 	// redirects that follow a form, and the consent form's answer redirects
 	// to the upstream and to the client, on any host or a private-use scheme.
 	headerCSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
 		"base-uri 'none'; frame-ancestors 'none'"
-	// scriptSrcPrefix opens the script-src directive RenderPage appends for a
-	// page that carries inline scripts; each script is allowed by its hash only.
-	scriptSrcPrefix = "; script-src"
 	headerNoReferer = "no-referrer"
 	mediaTypeHTML   = "text/html; charset=utf-8"
 
@@ -55,29 +51,6 @@ var pageHeaders = []struct{ name, value string }{
 	{"X-Content-Type-Options", "nosniff"},
 	{"Referrer-Policy", headerNoReferer},
 	{"Cache-Control", cacheControlNoStore},
-}
-
-// inlineScript matches a script element without attributes and captures its
-// body. A page's own template writes these; data is escaped by html/template
-// and cannot add one.
-var inlineScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
-
-// pageCSP returns the policy of the rendered page: headerCSP, plus a
-// script-src allowing exactly the inline scripts the page holds, by SHA-256
-// hash. A page with no inline script keeps headerCSP, which allows no script.
-func pageCSP(rendered []byte) string {
-	var hashes []string
-
-	for _, m := range inlineScript.FindAllSubmatch(rendered, -1) {
-		sum := sha256.Sum256(m[1])
-		hashes = append(hashes, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
-	}
-
-	if len(hashes) == 0 {
-		return headerCSP
-	}
-
-	return headerCSP + scriptSrcPrefix + " " + strings.Join(hashes, " ")
 }
 
 //go:embed templates/*.html
@@ -149,6 +122,9 @@ func parsePage(layout *template.Template, fsys fs.FS, name string) (*template.Te
 type pageView struct {
 	Brand brandView
 	Data  any
+	// Script is the page's one inline script; empty for every page but one
+	// rendered by RenderPageWithScript.
+	Script template.JS
 }
 
 // brandView is the product's identity as the layout shows it.
@@ -305,11 +281,24 @@ var errUnknownPage = errors.New("mcpauth: unknown page")
 // security headers. The page is rendered in full before anything is sent,
 // so a template error never sends half a page.
 func (s *Server) RenderPage(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+	s.renderPage(w, r, status, name, data, "")
+}
+
+// RenderPageWithScript is RenderPage for a page that needs one inline
+// script. The page CSP gains that script's SHA-256 hash and connect-src
+// 'self', so the browser runs this exact text and nothing else, and the
+// script may only fetch from this server. script is fixed code the app
+// ships: never build it from request data.
+func (s *Server) RenderPageWithScript(w http.ResponseWriter, r *http.Request, status int, name string, data any, script string) {
+	s.renderPage(w, r, status, name, data, script)
+}
+
+func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, name string, data any, script string) {
 	var buf bytes.Buffer
 
 	err := errUnknownPage
 	if t, ok := s.pages[name]; ok {
-		err = t.ExecuteTemplate(&buf, tmplLayout, pageView{Brand: s.brand, Data: data})
+		err = t.ExecuteTemplate(&buf, tmplLayout, pageView{Brand: s.brand, Data: data, Script: template.JS(script)}) //nolint:gosec // G203: script is the app's fixed code, see RenderPageWithScript
 	}
 
 	if err != nil {
@@ -320,12 +309,24 @@ func (s *Server) RenderPage(w http.ResponseWriter, r *http.Request, status int, 
 	}
 
 	setPageHeaders(w.Header())
-	w.Header().Set("Content-Security-Policy", pageCSP(buf.Bytes()))
+
+	if script != "" {
+		w.Header().Set("Content-Security-Policy", scriptCSP(script))
+	}
+
 	w.WriteHeader(status)
 
 	if _, err := buf.WriteTo(w); err != nil {
 		s.log.DebugContext(r.Context(), "mcpauth: write page", slog.Any("error", err))
 	}
+}
+
+// scriptCSP is the page CSP plus permission for script alone, by hash, and
+// for requests to this server.
+func scriptCSP(script string) string {
+	sum := sha256.Sum256([]byte(script))
+
+	return headerCSP + "; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; connect-src 'self'"
 }
 
 // renderError shows pg.
