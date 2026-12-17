@@ -41,17 +41,18 @@ import {
   <p>
     When you connect an assistant, you let it act on your Clever Cloud account through the Clever Cloud API, inside the
     selection you choose for that connection: read your organisations, applications, add-ons, deployments, environment
-    variable names, logs and metrics, and, on a read-write connection, redeploy applications. Clever Cloud grants this
+    variable names, logs and metrics, and, on a read-write connection, change applications: redeploy, restart, stop, start, scale, edit domains and environment variables, and redeploy at a commit. Clever Cloud grants this
     service wider rights than your selection, which the server narrows itself, so a flaw in this service could reach beyond
-    it. A redeploy restarts an application: it can interrupt it for a moment, fail, and cost money, for example for build
-    time. Secret values are masked on a best-effort basis only. You stay responsible for what you ask your assistant to do.
+    it. A redeploy, restart or rollback interrupts an application: it can go offline for a moment, fail, and cost money,
+    for example for build time. A stop keeps the application offline until it is started again or redeployed. Scaling up and starting instances can cost money too. Removing an environment variable can
+    break an application. Secret values are masked on a best-effort basis only. You stay responsible for what you ask your assistant to do.
   </p>
 
   <h2>Acceptable use</h2>
   <ul>
     <li>
       Stay within the limits: {READS_PER_MINUTE} reading calls and {WRITES_PER_MINUTE} writing calls per user per minute,
-      and a shared limit for the whole service. A redeploy counts as one writing call per application. Over a limit, the
+      and a shared limit for the whole service. A change counts as one or more writing calls per application, depending on the tool. Over a limit, the
       assistant is told when to retry.
     </li>
     <li>Do not try to reach another person's data, or to disrupt the service.</li>

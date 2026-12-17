@@ -5,6 +5,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
@@ -80,6 +81,15 @@ type Deps struct {
 	// one tool set it: registering every tool remarshals every input schema,
 	// which costs minutes per suite under the race detector.
 	onlyTools map[string]struct{}
+	// logGate replaces the process-wide limit on log calls in flight; tests set it
+	// to hold slots and to fake the wait. Nil builds the default gate.
+	logGate *logGate
+	// now is the clock of the fan-out tools' time budget; nil means time.Now.
+	now func() time.Time
+	// scrubNow is the clock of the scrub cache and of the retired values; nil
+	// means time.Now. Separate from now: reading it must not move a test's
+	// fan-out budget.
+	scrubNow func() time.Time
 }
 
 // skipsTool reports whether register must leave the tool out.
@@ -108,6 +118,11 @@ type Server struct {
 	specs []Spec
 	// scrub holds the values to hide from log lines, per user and resource.
 	scrub *scrubCache
+	// retired holds, per user and application, the values env writes replaced or
+	// removed, which log lines written before the change still hold.
+	retired *retiredStore
+	// logs bounds the log calls running at once; nil admits every call.
+	logs *logGate
 }
 
 // NewServer builds the MCP server with every catalog tool registered.
@@ -136,8 +151,10 @@ func serverCapabilities() *mcp.ServerCapabilities {
 // order; tests add their own groups.
 func newServer(deps Deps, groups []func(*Server)) *Server {
 	s := &Server{
-		deps:  deps,
-		scrub: newScrubCache(),
+		deps:    deps,
+		scrub:   newScrubCache(),
+		retired: newRetiredStore(),
+		logs:    cmp.Or(deps.logGate, newLogGate(maxConcurrentLogReads, time.After)),
 		mcp: mcp.NewServer(&mcp.Implementation{Name: serverName, Title: serverTitle, Version: deps.Version, Icons: serverIcons()}, &mcp.ServerOptions{
 			Instructions: serverInstructions,
 			Logger:       deps.logger(),
@@ -150,6 +167,10 @@ func newServer(deps Deps, groups []func(*Server)) *Server {
 			},
 		}),
 	}
+	if deps.scrubNow != nil {
+		s.scrub.now, s.retired.now = deps.scrubNow, deps.scrubNow
+	}
+
 	s.mcp.AddReceivingMiddleware(s.boundWrites, endListenWhenDraining(deps.Draining), s.listToolsFiltered, s.gateCalls)
 
 	for _, register := range groups {

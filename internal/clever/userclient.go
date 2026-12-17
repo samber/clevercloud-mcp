@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -29,7 +30,11 @@ const (
 	// cache. Clever Cloud treats any other value, or none, as "use the cache".
 	useCacheOff   = "no"
 	paramUseCache = "useCache"
+	paramCommit   = "commit"
 )
+
+// commitPattern accepts a git commit hash, abbreviated or full (SHA-1 or SHA-256).
+var commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
 var (
 	opListOrganisations = mustOp("list_organisations")
@@ -116,13 +121,22 @@ type applicationWire struct {
 	Archived bool   `json:"archived"`
 	Last     int64  `json:"last_deploy"`
 	Instance struct {
-		Version      string `json:"version"`
-		MinInstances int    `json:"minInstances"`
-		MaxInstances int    `json:"maxInstances"`
+		Version      string      `json:"version"`
+		MinInstances int         `json:"minInstances"`
+		MaxInstances int         `json:"maxInstances"`
+		MinFlavor    *flavorWire `json:"minFlavor"`
+		MaxFlavor    *flavorWire `json:"maxFlavor"`
 		Variant      struct {
 			Slug string `json:"slug"`
 		} `json:"variant"`
 	} `json:"instance"`
+	BuildFlavor   *flavorWire `json:"buildFlavor"`
+	SeparateBuild bool        `json:"separateBuild"`
+	Deployment    struct {
+		Type    string `json:"type"`
+		URL     string `json:"url"`
+		HTTPURL string `json:"httpUrl"`
+	} `json:"deployment"`
 	Vhosts []struct {
 		FQDN string `json:"fqdn"`
 	} `json:"vhosts"`
@@ -429,9 +443,25 @@ func (u *UserClient) AddonEnv(ctx context.Context, org, addonID string) (EnvSet,
 // its id. useCache false builds without the build cache. The request is never
 // retried: a retry could start a second deployment.
 func (u *UserClient) Redeploy(ctx context.Context, org, app string, useCache bool) (string, error) {
-	var query url.Values
+	return u.RedeployCommit(ctx, org, app, "", useCache)
+}
+
+// RedeployCommit is Redeploy for a given commit (a hash, which also rolls the
+// application back to it); an empty commit deploys the current one. A commit that
+// is not a hex hash is refused before any request.
+func (u *UserClient) RedeployCommit(ctx context.Context, org, app, commit string, useCache bool) (string, error) {
+	query := url.Values{}
+
+	if commit != "" {
+		if !commitPattern.MatchString(commit) {
+			return "", grants.ErrInvalidRequest
+		}
+
+		query.Set(paramCommit, commit)
+	}
+
 	if !useCache {
-		query = url.Values{paramUseCache: {useCacheOff}}
+		query.Set(paramUseCache, useCacheOff)
 	}
 
 	var wire struct {
@@ -466,12 +496,12 @@ func (u *UserClient) Logs(ctx context.Context, org, resourceID string, q LogQuer
 		limit = 1
 	}
 
-	events, more, _, err := u.c.StreamSSE(ctx, op, u.args(params, logQueryValues(q, limit)), limit, maxLogBytes)
+	events, more, _, stats, err := u.c.streamSSEStats(ctx, op, u.args(params, logQueryValues(q, limit)), limit, maxLogBytes)
 	if err != nil {
 		return LogPage{}, err
 	}
 
-	page := LogPage{Lines: make([]LogLine, 0, len(events)), More: more}
+	page := LogPage{Lines: make([]LogLine, 0, len(events)), More: more, Dropped: stats.Dropped}
 
 	for _, ev := range events {
 		line := parseLogLine(ev.Data)
@@ -498,6 +528,10 @@ func logRoute(kind grants.Kind, org, resourceID string) (Op, map[string]string, 
 	return Op{}, nil, grants.ErrInvalidRequest
 }
 
+// queryDeploymentID is the parameter of the application log route that keeps one
+// deployment's lines (the OpenAPI file names it deploymentId).
+const queryDeploymentID = "deploymentId"
+
 func logQueryValues(q LogQuery, limit int) url.Values {
 	v := url.Values{"limit": {strconv.Itoa(limit)}}
 
@@ -507,6 +541,11 @@ func logQueryValues(q LogQuery, limit int) url.Values {
 
 	if !q.Until.IsZero() {
 		v.Set("until", q.Until.UTC().Format(time.RFC3339Nano))
+	}
+
+	// The add-on route has no such parameter: send it for applications only.
+	if q.DeploymentID != "" && (q.Kind == grants.KindApp || q.Kind == "") {
+		v.Set(queryDeploymentID, q.DeploymentID)
 	}
 
 	return v

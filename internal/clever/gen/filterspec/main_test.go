@@ -374,6 +374,39 @@ func TestFilterDowngradesOnlyOpenAPI31(t *testing.T) {
 	}
 }
 
+func TestFilterDowngradesOpenAPI32LikeOpenAPI31(t *testing.T) {
+	t.Parallel()
+
+	endpoints, err := parseEndpoints(strings.NewReader("GET /keep\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	outputs := map[string][]byte{}
+
+	for _, version := range []string{"3.1.0", "3.2.0"} {
+		spec := loadFixture(t)
+		spec["openapi"] = version
+
+		out, err := filterSpec(spec, endpoints)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if out["openapi"] != downgradedVersion {
+			t.Fatalf("%s: openapi = %v, want %s", version, out["openapi"], downgradedVersion)
+		}
+
+		if outputs[version], err = json.Marshal(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if string(outputs["3.1.0"]) != string(outputs["3.2.0"]) {
+		t.Fatalf("3.2.0 output differs from 3.1.0 output:\n%s\n%s", outputs["3.1.0"], outputs["3.2.0"])
+	}
+}
+
 func TestFilterTypesUntypedParameters(t *testing.T) {
 	t.Parallel()
 	spec := loadFixture(t)

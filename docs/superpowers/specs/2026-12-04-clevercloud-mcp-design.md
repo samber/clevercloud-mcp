@@ -158,7 +158,7 @@ Tool count test: `TestRegistryHas10Tools`. Annotations follow `TestToolAnnotatio
 
 Logs: checked in the OpenAPI file. `GET /v4/logs/organisations/{orgId}/applications/{appId}/logs` and `.../resources/{resourceId}/logs` (add-ons) are in it, accept OAuth1 with the `access_organisations` right, and answer Server-Sent Events. The stream ends with an `END_OF_STREAM` event at `limit`, `until` or a timeout, and resumes with `Last-Event-ID`. The generated client does not handle SSE, so a small hand-written SSE reader sits behind the same wall. The tool reads a bounded window with a hard cap on lines and bytes, and returns a "more available" marker plus the next `since`.
 
-Redeploy: `POST /v2/organisations/{id}/applications/{appId}/instances` (query `commit`, `useCache`). v1 exposes neither `commit` nor arbitrary commits: it redeploys the application's current commit, with an optional `use_cache`. A read-write grant therefore cannot deploy chosen code. The tool redeploys immediately; there is no preview step. Read-only connections never see it and the wall refuses it, and the item cap is lower than for reads (a named constant).
+Redeploy: `POST /v2/organisations/{id}/applications/{appId}/instances` (query `commit`, `useCache`). v1 exposes neither `commit` nor arbitrary commits: it redeploys the application's current commit, without the build cache (`redeploy_applications`) or, in `restart_applications`, with it. A read-write grant therefore cannot deploy chosen code. The tool redeploys immediately; there is no preview step. Read-only connections never see it and the wall refuses it, and the item cap is lower than for reads (a named constant).
 
 ### Metrics
 

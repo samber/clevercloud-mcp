@@ -138,6 +138,8 @@ type fakeClients struct {
 
 	mu  sync.Mutex
 	err error
+	// panics makes Client panic inside a tool call, as a bug in a handler would.
+	panics bool
 }
 
 func (f *fakeClients) setErr(err error) {
@@ -149,8 +151,12 @@ func (f *fakeClients) setErr(err error) {
 
 func (f *fakeClients) Client(_ context.Context, userID string, g grants.Grant) (*clever.UserClient, error) {
 	f.mu.Lock()
-	err := f.err
+	err, panics := f.err, f.panics
 	f.mu.Unlock()
+
+	if panics {
+		panic("fake client factory failure")
+	}
 
 	if err != nil {
 		return nil, err
@@ -319,6 +325,8 @@ type harness struct {
 	reg     *prometheus.Registry
 	srv     *httptest.Server
 	session *mcp.ClientSession
+	// server is the tools server behind srv, for tests that read what it keeps.
+	server *Server
 }
 
 type harnessConfig struct {
@@ -351,6 +359,16 @@ func withOnlyTools(names ...string) harnessOption {
 			c.deps.onlyTools[n] = struct{}{}
 		}
 	}
+}
+
+// withClock sets the clock of the fan-out tools' time budget.
+func withClock(now func() time.Time) harnessOption {
+	return func(c *harnessConfig) { c.deps.now = now }
+}
+
+// withScrubClock sets the clock of the scrub cache and of the retired values.
+func withScrubClock(now func() time.Time) harnessOption {
+	return func(c *harnessConfig) { c.deps.scrubNow = now }
 }
 
 func withLogLevel(level slog.Level) harnessOption {
@@ -416,7 +434,9 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	cfg.deps.Metrics = obs.NewMetrics(h.reg)
 	cfg.deps.Logger = slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: cfg.logLevel}))
 
-	handler := newHandler(cfg.deps, append(slices.Clone(catalog), cfg.extra...))
+	h.server = newServer(cfg.deps, append(slices.Clone(catalog), cfg.extra...))
+
+	handler := h.server.Handler()
 	if cfg.wrap != nil {
 		handler = cfg.wrap(handler)
 	}

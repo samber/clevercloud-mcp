@@ -112,12 +112,15 @@ func (o metricsOutput) resultCount() int { return o.Count }
 const metricsNote = "Each point is the average over the range, one per series; the values are percentages for cpu, memory and disk and bytes per second for network_in and network_out."
 
 func registerMetrics(s *Server) {
+	registerListMetrics(s)
+
 	register(s, Spec{
 		Name:  toolQueryMetrics,
 		Title: "Query metrics",
 		Description: "Reads one metric (cpu, memory, disk, network_in or network_out) of one application or add-on, averaged over a range of 1h, 6h, 24h or 7d. " +
 			"Use it for \"is my app under load\" or \"is the disk filling up\". Give exactly one of application_id or addon_id. " +
 			"Only available when the owner allowed metrics for this connection. " +
+			"Call list_metrics first to see the metrics, units and ranges it accepts. " +
 			"Take organisation_id from list_organisations, application_id from list_applications and addon_id from list_addons.",
 		Access: Read,
 		Class:  grants.ClassMetrics,

@@ -77,11 +77,14 @@ type LogQuery struct {
 	// Limit is the number of lines wanted. Zero means as many as the hard cap
 	// allows; a negative value counts as one; anything above the cap is lowered.
 	Limit int
+	// DeploymentID, when set, keeps only the lines Clever Cloud tags with that
+	// deployment. Only the application route knows it; an add-on read ignores it.
+	DeploymentID string
 }
 
 // LogLine is one log line. Message is untrusted text, uncut: a cut before the
 // caller's scrub could keep the head of a secret no scrub variant matches. The
-// stream's byte cap (maxLogBytes) bounds it; the caller bounds what it shows.
+// per-event byte cap (maxLogEventBytes) bounds it, a longer event never gets here; the caller bounds what it shows.
 type LogLine struct {
 	Time     time.Time // zero when Clever Cloud sent none.
 	Message  string
@@ -96,6 +99,9 @@ type LogPage struct {
 	// Next is the time just after the last returned line (zero when no line had a
 	// time). Pass it back as LogQuery.Since to continue.
 	Next time.Time
+	// Dropped counts the events skipped because one held more than the per-event
+	// byte cap; they are not in Lines.
+	Dropped int
 }
 
 // EnvVar is one environment variable. Value is the raw value.
@@ -146,3 +152,93 @@ func (LinkedEnvVar) GoString() string { return redacted }
 
 // LogValue implements slog.LogValuer.
 func (LinkedEnvVar) LogValue() slog.Value { return slog.StringValue(redacted) }
+
+// DeploymentDetail is one deployment with the cause and the action it ran.
+type DeploymentDetail struct {
+	Deployment
+
+	Action    string // for example DEPLOY, UNDEPLOY or CANCEL.
+	Cause     string // untrusted free text.
+	Instances int    // instances the deployment runs.
+}
+
+// Instance is one running (or starting) instance of an application.
+type Instance struct {
+	ID          string
+	State       string // for example UP, STARTING or DELETED.
+	Flavor      string // size name, for example XS.
+	Commit      string
+	DeployID    string
+	DeployNum   int
+	Number      int
+	CreatedAt   time.Time // zero when unknown.
+	DisplayName string    // untrusted free text.
+}
+
+// Redirection is a TCP or UDP port redirection of an application.
+type Redirection struct {
+	Namespace string // untrusted free text.
+	Port      int
+}
+
+// AddonPlan is a plan of an add-on provider.
+type AddonPlan struct {
+	ID    string
+	Name  string
+	Price float64 // monthly, in euros.
+}
+
+// AddonProvider is a provider of the add-on catalog.
+type AddonProvider struct {
+	ID          string // for example postgresql-addon.
+	Name        string
+	Description string
+	Status      string // for example RELEASE or BETA_PUB.
+	Regions     []string
+	Plans       []AddonPlan
+}
+
+// Flavor is an instance size of the catalog.
+type Flavor struct {
+	Name      string
+	CPUs      float64
+	MemoryMB  int
+	DiskGB    int // zero when the flavor names none.
+	GPUs      int
+	Price     float64 // as Clever Cloud lists it, in euros.
+	Available bool
+}
+
+// Zone is a deployment zone of the catalog.
+type Zone struct {
+	ID       string
+	Name     string
+	Provider string
+	Tags     []string
+}
+
+// ApplicationUpdate is the scaling change UpdateApplication applies. A nil field
+// is left as it is; at least one must be set.
+type ApplicationUpdate struct {
+	// MinInstances and MaxInstances bound the number of instances (nullable).
+	MinInstances *int
+	MaxInstances *int
+	// MinFlavor and MaxFlavor bound the instance size (nullable).
+	MinFlavor *string
+	MaxFlavor *string
+}
+
+// envValueBody is the request body of an environment variable write. Its value
+// is a raw secret: every way of printing it shows redacted.
+type envValueBody struct {
+	Value string `json:"value"`
+}
+
+// String implements fmt.Stringer.
+func (envValueBody) String() string { return redacted }
+
+// GoString implements fmt.GoStringer.
+func (envValueBody) GoString() string { return redacted }
+
+// LogValue implements slog.LogValuer.
+func (envValueBody) LogValue() slog.Value { return slog.StringValue(redacted) }

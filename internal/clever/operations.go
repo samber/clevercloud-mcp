@@ -33,8 +33,14 @@ type Op struct {
 	// path resource. A call that names none is refused (fail closed). Only the stats
 	// token mint uses it: its token is scoped to one application or add-on.
 	ResourceArg bool
+	// Catalog marks a public product catalog read (add-on providers, flavors,
+	// zones): no organisation, no resource, no per-user data. Only a GET of class
+	// read may be one; the wall still needs a usable grant, and the generated
+	// client may call it under any organisation selection.
+	Catalog bool
 	// ExtraParams names path parameters that are neither the organisation nor a
-	// grantable resource (only the token to revoke).
+	// grantable resource: the token to revoke, a deployment id, a domain name, an
+	// environment variable name. The resource of the route still decides the grant.
 	ExtraParams []string
 	// PreGrant marks the operations the sign-in uses before any grant exists.
 	// They are methods of Client, never reachable from a grant-bound call, and
@@ -63,17 +69,24 @@ const (
 	paramResource = "resourceId"
 	paramToken    = "token"
 
+	paramDeployment = "deploymentId"
+	paramDomain     = "domain"
+	paramEnvName    = "envName"
+
 	orgsPath      = "/v2/organisations/{id}"
 	logsOrgPath   = "/v4/logs/organisations/{orgId}"
 	statsOrgPath  = "/v4/stats/organisations/{orgId}"
 	appPath       = orgsPath + "/applications/{appId}"
 	addonPath     = orgsPath + "/addons/{addonId}"
 	oauthBasePath = "/v2/oauth"
+
+	productsV2Path = "/v2/products"
+	productsV4Path = "/v4/products"
 )
 
-// Operations lists every route the client can call. Instance listing, writes
-// other than the redeploy and every /v2/self route except the sign-in ones are
-// deliberately absent.
+// Operations lists every route the client can call. Application deletion,
+// dependencies, env history, tasks, consumption and every /v2/self route except
+// the sign-in ones are deliberately absent.
 var Operations = []Op{
 	{Name: "list_organisations", Method: http.MethodGet, PathTemplate: "/v2/organisations", Class: grants.ClassRead},
 	{Name: "list_applications", Method: http.MethodGet, PathTemplate: orgsPath + "/applications", Class: grants.ClassRead, OrgParam: orgParamV2},
@@ -88,6 +101,29 @@ var Operations = []Op{
 	// The resource of a resource log stream is an add-on.
 	{Name: "resource_logs", Method: http.MethodGet, PathTemplate: logsOrgPath + "/resources/{resourceId}/logs", Class: grants.ClassRead, OrgParam: orgParamV4, ResourceParam: paramResource, ResourceKind: grants.KindAddon, Stream: true},
 	{Name: "redeploy_application", Method: http.MethodPost, PathTemplate: appPath + "/instances", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	// Application reads beyond the basics. exposed_env is the environment the
+	// application exposes to the applications that depend on it: values are raw
+	// secrets, so it is a secret route like the env reads.
+	{Name: "get_deployment", Method: http.MethodGet, PathTemplate: appPath + "/deployments/{deploymentId}", Class: grants.ClassRead, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramDeployment}},
+	{Name: "list_vhosts", Method: http.MethodGet, PathTemplate: appPath + "/vhosts", Class: grants.ClassRead, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	{Name: "list_instances", Method: http.MethodGet, PathTemplate: appPath + "/instances", Class: grants.ClassRead, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	{Name: "application_exposed_env", Method: http.MethodGet, PathTemplate: appPath + "/exposed_env", Class: grants.ClassSecret, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	{Name: "list_tcp_redirs", Method: http.MethodGet, PathTemplate: appPath + "/tcpRedirs", Class: grants.ClassRead, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	{Name: "list_udp_redirs", Method: http.MethodGet, PathTemplate: appPath + "/udpRedirs", Class: grants.ClassRead, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+
+	// Public product catalogs: no organisation, no resource.
+	{Name: "list_addon_providers", Method: http.MethodGet, PathTemplate: productsV2Path + "/addonproviders", Class: grants.ClassRead, Catalog: true},
+	{Name: "list_flavors", Method: http.MethodGet, PathTemplate: productsV2Path + "/flavors", Class: grants.ClassRead, Catalog: true},
+	{Name: "list_zones", Method: http.MethodGet, PathTemplate: productsV4Path + "/zones", Class: grants.ClassRead, Catalog: true},
+
+	// Application writes. Each one is checked as a write of the application.
+	{Name: "stop_application", Method: http.MethodDelete, PathTemplate: appPath + "/instances", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	{Name: "cancel_deployment", Method: http.MethodDelete, PathTemplate: appPath + "/deployments/{deploymentId}/instances", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramDeployment}},
+	{Name: "update_application", Method: http.MethodPut, PathTemplate: appPath, Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	{Name: "put_vhost", Method: http.MethodPut, PathTemplate: appPath + "/vhosts/{domain}", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramDomain}},
+	{Name: "delete_vhost", Method: http.MethodDelete, PathTemplate: appPath + "/vhosts/{domain}", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramDomain}},
+	{Name: "put_env_var", Method: http.MethodPut, PathTemplate: appPath + "/env/{envName}", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramEnvName}},
+	{Name: "delete_env_var", Method: http.MethodDelete, PathTemplate: appPath + "/env/{envName}", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramEnvName}},
 	// The v4 stats API that mints Warp 10 read tokens is not in Clever Cloud's OpenAPI file.
 	{Name: "stats_token", Method: http.MethodPost, PathTemplate: statsOrgPath + "/tokens/read", Class: grants.ClassMetrics, OrgParam: orgParamV4, ResourceArg: true, NotInSpec: true},
 

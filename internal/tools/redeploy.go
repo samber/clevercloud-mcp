@@ -34,12 +34,17 @@ const (
 	// application as an earlier one: it is not redeployed twice.
 	msgItemDuplicatePrefix = "not attempted: duplicate of item "
 
-	redeployNote = "Each item is its own request and the call is not atomic: check each status. A redeploy rebuilds and restarts the application's current commit; the new deployment shows in list_deployments."
+	// redeployUseCache is what a redeploy sends: no build cache, so every redeploy is
+	// a clean build. A restart (restart_applications) is the same request with the
+	// cache on.
+	redeployUseCache = false
+
+	redeployNote = "Each item is its own request and the call is not atomic: check each status. A redeploy rebuilds the application's current commit from scratch, without the build cache, and replaces its instances; the new deployment shows in list_deployments."
 )
 
 var msgBadRedeployInput = fmt.Sprintf(
-	`invalid input: give %d to %d items, each with a non-empty organisation_id and application_id from the list tools, and optionally use_cache (default true); `+
-		`example: {"items":[{"organisation_id":"orga_...","application_id":"app_..."}],"use_cache":true}`,
+	`invalid input: give %d to %d items, each with a non-empty organisation_id and application_id from the list tools; `+
+		`example: {"items":[{"organisation_id":"orga_...","application_id":"app_..."}]}`,
 	minRedeployItems, maxRedeployItems)
 
 type redeployItem struct {
@@ -48,8 +53,7 @@ type redeployItem struct {
 }
 
 type redeployInput struct {
-	Items    []redeployItem `json:"items" jsonschema:"the applications to redeploy now, at most 10; the same organisation may repeat"`
-	UseCache *bool          `json:"use_cache,omitempty" jsonschema:"false builds without the build cache (default true: use it)"`
+	Items []redeployItem `json:"items" jsonschema:"the applications to rebuild and redeploy from scratch now, at most 10; the same organisation may repeat"`
 }
 
 type redeployResult struct {
@@ -88,8 +92,10 @@ func registerRedeploy(s *Server) {
 	register(s, Spec{
 		Name:  toolRedeploy,
 		Title: "Redeploy applications",
-		Description: "Redeploys applications now: rebuilds and restarts each one's current commit, with the build cache unless use_cache is false. It runs immediately, with no preview, and briefly interrupts the application. " +
-			"Tell the user which applications you will redeploy and wait for their go-ahead before calling. One result per item; the call is not atomic. " +
+		Description: "Redeploys applications from scratch now: each one's current commit is rebuilt WITHOUT the build cache (a clean build, slower than a restart) and its instances are replaced. " +
+			"Use it for \"redeploy\", \"rebuild\", \"clean build\" or \"rebuild without the cache\", for example after a build that failed on stale cache. " +
+			"For \"restart\", \"reboot\" or a plain \"deploy again\" call restart_applications instead, which keeps the cache and is faster. It deploys the current commit only: to go back to an older one call rollback_applications. " +
+			"It runs immediately, with no preview, and briefly interrupts the application: tell the user which applications you will redeploy and wait for their go-ahead before calling. One result per item; the call is not atomic. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. Use list_deployments afterwards to follow the new deployment.",
 		Access:    Destroy,
 		Class:     grants.ClassWrite,
@@ -102,14 +108,16 @@ func registerRedeploy(s *Server) {
 // failed item never stops the others, and a failed POST is never repeated: the
 // client does not retry a POST, and neither does this loop.
 func redeploy(ctx context.Context, c *clever.UserClient, in redeployInput) (redeployOutput, error) {
-	if n := len(in.Items); n < minRedeployItems || n > maxRedeployItems {
+	if !validRedeployItems(in.Items) {
 		return redeployOutput{}, newToolError(msgBadRedeployInput)
 	}
 
-	for _, it := range in.Items {
-		if !validID(it.OrganisationID) || !validID(it.ApplicationID) {
-			return redeployOutput{}, newToolError(msgBadRedeployInput)
-		}
+	// An item outside the grant refuses the whole call, before any charge.
+	targets := indexedTargets("item", len(in.Items), func(i int) (string, string) {
+		return in.Items[i].OrganisationID, in.Items[i].ApplicationID
+	})
+	if err := checkGrant(ctx, grants.ClassWrite, targets); err != nil {
+		return redeployOutput{}, err
 	}
 
 	firstOf := firstOccurrences(in.Items)
@@ -120,7 +128,6 @@ func redeploy(ctx context.Context, c *clever.UserClient, in redeployInput) (rede
 		return redeployOutput{}, err
 	}
 
-	useCache := in.UseCache == nil || *in.UseCache
 	out := redeployOutput{Results: make([]redeployResult, 0, len(in.Items))}
 
 	var failed []string
@@ -132,7 +139,7 @@ func redeploy(ctx context.Context, c *clever.UserClient, in redeployInput) (rede
 			res.Status, res.Error = statusItemError, msgItemDuplicatePrefix+strconv.Itoa(first)
 		} else if ctx.Err() != nil {
 			res.Status, res.Error = statusItemError, msgItemNotAttempted
-		} else if id, err := c.Redeploy(ctx, it.OrganisationID, it.ApplicationID, useCache); err != nil {
+		} else if id, err := c.Redeploy(ctx, it.OrganisationID, it.ApplicationID, redeployUseCache); err != nil {
 			res.Status, res.Error = statusItemError, itemError(err)
 		} else {
 			res.Status, res.DeploymentID = statusItemOK, clean(id)
@@ -154,6 +161,22 @@ func redeploy(ctx context.Context, c *clever.UserClient, in redeployInput) (rede
 	out.Note = redeployNote
 
 	return out, nil
+}
+
+// validRedeployItems reports whether items holds the accepted number of items,
+// each with well-formed ids.
+func validRedeployItems(items []redeployItem) bool {
+	if n := len(items); n < minRedeployItems || n > maxRedeployItems {
+		return false
+	}
+
+	for _, it := range items {
+		if !validID(it.OrganisationID) || !validID(it.ApplicationID) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // firstOccurrences maps each item to the index of the first item naming the

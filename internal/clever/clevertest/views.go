@@ -22,12 +22,16 @@ const (
 	// fixedLastDeploy is a stable last-deploy date in milliseconds.
 	fixedLastDeploy = 1767312000000
 
-	roleAdmin         = "ADMIN"
-	vatNotNeeded      = "NOT_NEEDED"
-	appStateUp        = "SHOULD_BE_UP"
-	providerRelease   = "RELEASE"
-	instanceLifetime  = "REGULAR"
-	appMaxInstances   = 40
+	roleAdmin        = "ADMIN"
+	vatNotNeeded     = "NOT_NEEDED"
+	appStateUp       = "SHOULD_BE_UP"
+	appStateDown     = "SHOULD_BE_DOWN"
+	providerRelease  = "RELEASE"
+	instanceLifetime = "REGULAR"
+	appMaxInstances  = 40
+	// Defaults of the settings a PUT application may leave out.
+	defaultForceHTTPS = "DISABLED"
+	defaultBranch     = "master"
 	flavorMemoryBytes = 1 << 30 // 1 GiB, a plausible XS flavor.
 )
 
@@ -43,7 +47,7 @@ func selfView(id string) map[string]any {
 		"preferredMFA":   "NONE",
 		"hasPassword":    true,
 		"lang":           "en",
-		"creationDate":   fixedCreationDate,
+		keyCreationDate:  fixedCreationDate,
 	}
 }
 
@@ -80,11 +84,18 @@ func envPairs(env map[string]string) []any {
 	return out
 }
 
-func flavorView() map[string]any {
+func flavorView() map[string]any { return flavorNamed(flavorSlug) }
+
+// flavorNamed is the catalog flavor with the given name, "XS" when empty.
+func flavorNamed(name string) map[string]any {
+	if name == "" {
+		name = flavorSlug
+	}
+
 	return map[string]any{
-		keyName:                "XS",
+		keyName:                name,
 		"gpus":                 0,
-		"price":                0.0,
+		keyPrice:               0.0,
 		"available":            true,
 		"microservice":         false,
 		"nice":                 0,
@@ -104,18 +115,20 @@ func appView(o *orgState, a *appState) map[string]any {
 		name = a.ID
 	}
 
-	return map[string]any{
+	view := map[string]any{
 		"id":          a.ID,
 		keyName:       name,
-		"description": "",
+		"description": a.Settings.Description,
 		"zone":        zoneID,
 		"zoneId":      zoneID,
 		"instance": map[string]any{
 			"type":                instanceTypeNode,
 			"version":             "24",
 			"variant":             map[string]any{"id": "variant_node", "slug": instanceTypeNode, keyName: "Node.js", "deployType": "git"},
-			"minInstances":        1,
-			"maxInstances":        1,
+			"minInstances":        a.minInstances,
+			"maxInstances":        a.maxInstances,
+			"minFlavor":           flavorNamed(a.minFlavor),
+			"maxFlavor":           flavorNamed(a.maxFlavor),
 			"maxAllowedInstances": appMaxInstances,
 			"flavors":             []any{flavorView()},
 			"defaultEnv":          map[string]any{},
@@ -126,25 +139,46 @@ func appView(o *orgState, a *appState) map[string]any {
 			"shutdownable": true,
 			"type":         "GIT",
 			"repoState":    "CREATED",
-			"url":          "git+ssh://git@push.example.test/" + a.ID + ".git",
+			"url":          deployURL(a),
 			"httpUrl":      "https://push.example.test/" + a.ID + ".git",
 		},
-		"vhosts":                    []any{map[string]any{"fqdn": strings.ToLower(name) + ".example.test"}},
+		"vhosts":                    vhostViews(a, name),
 		"env":                       envPairs(a.Env),
-		"creationDate":              fixedCreationDate,
+		keyCreationDate:             fixedCreationDate,
 		"last_deploy":               fixedLastDeploy,
 		"archived":                  false,
-		"stickySessions":            false,
+		"stickySessions":            a.Settings.StickySessions,
 		"homogeneous":               false,
 		"favourite":                 false,
-		"cancelOnPush":              false,
+		"cancelOnPush":              a.Settings.CancelOnPush,
 		"redeployOnLinkedEnvChange": false,
 		"separateBuild":             false,
 		"ownerId":                   o.id,
-		"state":                     appStateUp,
-		"forceHttps":                "DISABLED",
-		"branch":                    "master",
+		keyState:                    appStateUp,
+		"forceHttps":                orDefault(a.Settings.ForceHTTPS, defaultForceHTTPS),
+		"branch":                    orDefault(a.Settings.Branch, defaultBranch),
 	}
+
+	if a.stopped {
+		view[keyState] = appStateDown
+	}
+
+	if a.BuildFlavor != "" {
+		view["separateBuild"] = true
+		view["buildFlavor"] = flavorNamed(a.BuildFlavor)
+	}
+
+	return view
+}
+
+// deployURL is the address the application's code is pushed to: the seeded one,
+// else a platform git address.
+func deployURL(a *appState) string {
+	if a.DeployURL != "" {
+		return a.DeployURL
+	}
+
+	return "git+ssh://git@push.example.test/" + a.ID + ".git"
 }
 
 func addonView(a *addonState) map[string]any {
@@ -154,14 +188,14 @@ func addonView(a *addonState) map[string]any {
 	}
 
 	return map[string]any{
-		"id":           a.ID,
-		"realId":       a.RealID,
-		keyName:        a.Name,
-		"region":       zoneID,
-		"zoneId":       zoneID,
-		"creationDate": fixedCreationDate,
-		"configKeys":   slices.Sorted(maps.Keys(a.Env)),
-		"tags":         []any{},
+		"id":            a.ID,
+		"realId":        a.RealID,
+		keyName:         a.Name,
+		"region":        zoneID,
+		"zoneId":        zoneID,
+		keyCreationDate: fixedCreationDate,
+		"configKeys":    slices.Sorted(maps.Keys(a.Env)),
+		"tags":          []any{},
 		"provider": map[string]any{
 			"id":           provider,
 			keyName:        provider,
@@ -174,7 +208,7 @@ func addonView(a *addonState) map[string]any {
 			"id":       "plan_dev",
 			keyName:    "DEV",
 			"slug":     "dev",
-			"price":    0.0,
+			keyPrice:   0.0,
 			"zones":    []any{zoneID},
 			"features": []any{map[string]any{keyName: "storage", "type": "BYTES", keyValue: "268435456"}},
 		},
@@ -190,7 +224,7 @@ func deploymentView(userID string, d deploymentState) map[string]any {
 	return map[string]any{
 		"id":        d.seq,
 		"uuid":      d.UUID,
-		"state":     state,
+		keyState:    state,
 		"action":    "DEPLOY",
 		"instances": 1,
 		"author":    map[string]any{"id": userID, keyName: "User " + userID},
@@ -209,7 +243,7 @@ func summaryApp(a *appState) map[string]any {
 		"variantSlug":     instanceTypeNode,
 		"archived":        false,
 		"homogeneous":     false,
-		"state":           appStateUp,
+		keyState:          appStateUp,
 		"commit":          "",
 		"variantLogoUrl":  "https://assets.example.test/node.svg",
 		"systemTags":      []any{},
@@ -296,4 +330,28 @@ func summaryView(userID string, personal *orgState, orgs []*orgState) map[string
 		},
 		"organisations": out,
 	}
+}
+
+// vhostViews lists the application's domains; an application with none seeded
+// has one default domain, as every real application does.
+func vhostViews(a *appState, name string) []any {
+	if len(a.Domains) == 0 {
+		return []any{map[string]any{"fqdn": strings.ToLower(name) + ".example.test"}}
+	}
+
+	out := make([]any, 0, len(a.Domains))
+	for _, d := range a.Domains {
+		out = append(out, map[string]any{"fqdn": d})
+	}
+
+	return out
+}
+
+// orDefault returns value, or fallback when it is empty.
+func orDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+
+	return value
 }

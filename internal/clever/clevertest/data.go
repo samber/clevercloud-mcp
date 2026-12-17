@@ -39,6 +39,38 @@ type App struct {
 	Linked []string
 	// Deployments seeds the deployment list.
 	Deployments []Deployment
+	// Domains seeds the application's domains (fqdn); empty serves one default domain.
+	Domains []string
+	// Exposed is the environment the application exposes to its dependents.
+	Exposed map[string]string
+	// TCP and UDP seed the port redirections.
+	TCP, UDP []Redirection
+	// BuildFlavor, when set, turns on a separate build of this flavor.
+	BuildFlavor string
+	// DeployURL overrides the address the application's code is pushed to.
+	DeployURL string
+	// Stopped starts the application undeployed: no instance, state SHOULD_BE_DOWN.
+	Stopped bool
+	// Settings are the application's other settings, served by the application
+	// views and replaced by every PUT application, whose body must carry them: like
+	// the strictest reading of the real route, a setting the body leaves out falls
+	// back to its default.
+	Settings Settings
+}
+
+// Settings are the settings of an App besides its name, scaling and environment.
+type Settings struct {
+	Description    string
+	ForceHTTPS     string
+	StickySessions bool
+	CancelOnPush   bool
+	Branch         string
+}
+
+// Redirection is a TCP or UDP port redirection of an App.
+type Redirection struct {
+	Namespace string
+	Port      int
 }
 
 // Addon is an add-on of an Org.
@@ -81,6 +113,11 @@ type orgState struct {
 type appState struct {
 	App
 	deployments []deploymentState
+	// stopped is true after an undeploy: no instance is listed.
+	stopped bool
+	// scaling holds the last update's bounds, served back by the application views.
+	minInstances, maxInstances int
+	minFlavor, maxFlavor       string
 }
 
 type deploymentState struct {
@@ -172,8 +209,12 @@ func newOrgState(o Org) *orgState {
 		a.Env = maps.Clone(a.Env)
 		a.Logs = slices.Clone(a.Logs)
 		a.Linked = slices.Clone(a.Linked)
+		a.Domains = slices.Clone(a.Domains)
+		a.Exposed = maps.Clone(a.Exposed)
+		a.TCP = slices.Clone(a.TCP)
+		a.UDP = slices.Clone(a.UDP)
 
-		as := &appState{App: a}
+		as := &appState{App: a, minInstances: 1, maxInstances: 1, stopped: a.Stopped}
 		for i, d := range a.Deployments {
 			as.deployments = append(as.deployments, deploymentState{Deployment: d, seq: i + 1})
 		}
@@ -241,6 +282,8 @@ func (s *Server) dispatch(c *call) {
 		c.handleListOrganisations()
 	case "stats_token":
 		c.handleStatsToken()
+	case "list_addon_providers", "list_flavors", "list_zones":
+		c.handleCatalog()
 	case "application_logs", "resource_logs":
 		c.handleLogs()
 	default:
@@ -292,6 +335,10 @@ func (c *call) handleOrgScoped() {
 
 			return http.StatusOK, addonView(a)
 		default:
+			if status, body, handled := c.handleManage(o); handled {
+				return status, body
+			}
+
 			return errorAnswer(http.StatusNotFound, "no such route")
 		}
 	})
@@ -375,6 +422,7 @@ func (c *call) redeploy(a *appState) any {
 		seq:        c.s.deploySeq,
 	}
 	a.deployments = append(a.deployments, d)
+	a.stopped = false
 
 	return map[string]any{
 		"id":           c.s.deploySeq,

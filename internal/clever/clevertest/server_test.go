@@ -1227,6 +1227,16 @@ func TestFake_ResponsesDecodeWithClientTypes(t *testing.T) {
 		{http.MethodGet, app + "/env", "/v2/organisations/{id}/applications/{appId}/env", "200"},
 		{http.MethodGet, app + "/addons/env", "/v2/organisations/{id}/applications/{appId}/addons/env", "200"},
 		{http.MethodGet, org + "/addons/" + addonOne + "/env", "/v2/organisations/{id}/addons/{addonId}/env", "200"},
+		{http.MethodGet, app + "/vhosts", "/v2/organisations/{id}/applications/{appId}/vhosts", "200"},
+		{http.MethodGet, app + "/instances", "/v2/organisations/{id}/applications/{appId}/instances", "200"},
+		{http.MethodGet, app + "/tcpRedirs", "/v2/organisations/{id}/applications/{appId}/tcpRedirs", "200"},
+		{http.MethodGet, app + "/udpRedirs", "/v2/organisations/{id}/applications/{appId}/udpRedirs", "200"},
+		{http.MethodGet, "/v2/products/addonproviders", "/v2/products/addonproviders", "200"},
+		{http.MethodGet, "/v2/products/flavors", "/v2/products/flavors", "200"},
+		{http.MethodGet, "/v4/products/zones", "/v4/products/zones", "200"},
+		{http.MethodPut, app + "/vhosts/new.example.test", "/v2/organisations/{id}/applications/{appId}/vhosts/{domain}", "200"},
+		{http.MethodDelete, app + "/vhosts/new.example.test", "/v2/organisations/{id}/applications/{appId}/vhosts/{domain}", "200"},
+		{http.MethodDelete, app + "/instances", "/v2/organisations/{id}/applications/{appId}/instances", "200"},
 		{http.MethodDelete, "/v2/self/tokens/" + cred.Token, "/v2/self/tokens/{token}", "200"},
 	}
 

@@ -207,10 +207,11 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 // everything else. Next comes the wall: unless the operation is PreGrant, the call
 // must carry a grant and the grant must allow the operation (see wall); a refusal
 // is returned as is, before anything is built or sent. Retries: a 429 with a
-// Retry-After that fits maxRetryAfterWait is retried for GET and DELETE; a 5xx is
-// retried for GET only, with exponential backoff and jitter; a POST is never
-// retried, so a redeploy cannot run twice. Every attempt is signed afresh. On
-// success the caller owns resp.Body.
+// Retry-After that fits maxRetryAfterWait is retried for GET and DELETE (a
+// rate-limited request was not processed); a 5xx is retried for GET only, with
+// exponential backoff and jitter. A POST or PUT is never retried on a 429, and no
+// write is retried on a 5xx, so a redeploy cannot run twice. Every attempt is
+// signed afresh. On success the caller owns resp.Body.
 func (c *Client) do(ctx context.Context, op Op, a callArgs) (*http.Response, error) {
 	entry, ok := lookupOp(op.Method, op.PathTemplate)
 	if !ok {
@@ -532,9 +533,17 @@ func (c *Client) decodeJSON(resp *http.Response, v any) error {
 // and an error if the headers had not arrived). The caps are clamped to
 // maxLogEvents and maxLogBytes. The body is always closed.
 func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, maxBytes int) (events []SSEEvent, more bool, lastID string, err error) {
+	events, more, lastID, _, err = c.streamSSEStats(ctx, op, a, maxEvents, maxBytes)
+
+	return events, more, lastID, err
+}
+
+// streamSSEStats is StreamSSE with the read's stats (bytes consumed, events
+// skipped for their size).
+func (c *Client) streamSSEStats(ctx context.Context, op Op, a callArgs, maxEvents, maxBytes int) (events []SSEEvent, more bool, lastID string, stats SSEStats, err error) {
 	entry, ok := lookupOp(op.Method, op.PathTemplate)
 	if !ok || !entry.Stream {
-		return nil, false, "", &Error{Kind: KindNotAllowed}
+		return nil, false, "", SSEStats{}, &Error{Kind: KindNotAllowed}
 	}
 
 	maxEvents = min(maxEvents, maxLogEvents)
@@ -559,7 +568,7 @@ func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, ma
 	headerTimer.Stop()
 
 	if err != nil {
-		return nil, false, "", err
+		return nil, false, "", SSEStats{}, err
 	}
 
 	var timedOut atomic.Bool
@@ -580,9 +589,9 @@ func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, ma
 		}
 	}()
 
-	events, more, lastID, err = ReadSSE(ctx, resp.Body, maxEvents, maxBytes)
+	events, more, lastID, stats, err = ReadSSEStats(ctx, resp.Body, maxEvents, maxBytes, maxLogEventBytes)
 	if err != nil && timedOut.Load() {
-		return events, true, lastID, nil
+		return events, true, lastID, stats, nil
 	}
 
 	if err != nil {
@@ -590,10 +599,10 @@ func (c *Client) StreamSSE(ctx context.Context, op Op, a callArgs, maxEvents, ma
 			err = &Error{Kind: KindUnreachable, Cause: err}
 		}
 
-		return events, more, lastID, err
+		return events, more, lastID, stats, err
 	}
 
-	return events, more, lastID, nil
+	return events, more, lastID, stats, nil
 }
 
 // sendMetrics performs one GET on the PromQL proxy with a stats token as the

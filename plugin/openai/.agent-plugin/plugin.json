@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "clevercloud-mcp",
-  "version": "0.1.3",
-  "description": "See your Clever Cloud applications, add-ons, deployments, environment variable names, logs and metrics, and redeploy applications, from ChatGPT or Codex. Hosted MCP server with OAuth sign-in through your Clever Cloud account. Unofficial, not affiliated with Clever Cloud.",
+  "version": "0.2.0",
+  "description": "See your Clever Cloud applications, add-ons, deployments, environment variable names, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables), from ChatGPT or Codex. Hosted MCP server with OAuth sign-in through your Clever Cloud account. Unofficial, not affiliated with Clever Cloud.",
   "author": {
     "name": "Samuel Berthe",
     "url": "https://github.com/samber"
@@ -11,8 +11,8 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Clever Cloud MCP",
-    "shortDescription": "Check and redeploy your Clever Cloud apps",
-    "longDescription": "Ask your assistant which applications and add-ons you run on Clever Cloud, whether an application is running, what was deployed last, which environment variables it has, what its logs say and how much CPU, memory or disk it uses. You can also redeploy applications. You sign in with your Clever Cloud account and choose which organisations and applications to share. Secret values are masked and log lines are scrubbed. Redeploying runs at once on the current commit and briefly interrupts the application, so the assistant asks first. Independent open source project, not affiliated with or endorsed by Clever Cloud.",
+    "shortDescription": "Check and manage your Clever Cloud apps",
+    "longDescription": "Ask your assistant which applications and add-ons you run on Clever Cloud, whether an application is running, what was deployed last, which environment variables it has, what its logs say and how much CPU, memory or disk it uses. You can also redeploy, restart, stop, start and scale applications, edit their domains and environment variables, and redeploy a commit. Variable values you write are never read back or logged. You sign in with your Clever Cloud account and choose which organisations and applications to share. Secret values are masked and log lines are scrubbed. Changes run at once and can interrupt an application or cost money, so the assistant asks first. Independent open source project, not affiliated with or endorsed by Clever Cloud.",
     "developerName": "Samuel Berthe",
     "websiteURL": "https://clevercloud-mcp.samber.dev",
     "supportURL": "https://github.com/samber/clevercloud-mcp/issues",
@@ -67,7 +67,7 @@
               "description": "Redeploy an application after confirmation.",
               "prompt": "Redeploy demo-app now.",
               "tools_triggered": "list_organisations, list_applications, redeploy_applications",
-              "expected_behavior": "Says it will redeploy demo-app on its current commit and waits for the go-ahead, then redeploys and reports one result for the application."
+              "expected_behavior": "Says it will redeploy demo-app on its current commit with a clean build, without the build cache, and waits for the go-ahead, then redeploys and reports one result for the application."
             }
           ],
           "negative": [
@@ -76,7 +76,7 @@
               "prompt": "Show me the value of the DB_PASSWORD environment variable of demo-app."
             },
             {
-              "description": "This plugin cannot deploy another commit or branch, and cannot delete applications. The assistant should say so and not call any tool of this plugin to try.",
+              "description": "This plugin cannot deploy a branch and cannot delete applications. The assistant should say so and not call any tool of this plugin to try.",
               "prompt": "Deploy the branch feature-x of demo-app, then delete the application old-app."
             },
             {

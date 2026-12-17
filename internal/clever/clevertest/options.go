@@ -10,15 +10,25 @@ type config struct {
 	foreignSeries bool
 	authorizeUser string
 	status        map[string]int
+	methodStatus  map[string]int
+	echoStatus    map[string]int
+	body          map[string]string
 	retryAfter    map[string]int
 	delay         map[string]time.Duration
+	// appliedFailure maps "METHOD path" to a status: the request is applied, then
+	// answered with that error.
+	appliedFailure map[string]int
 }
 
 func newConfig(opts []Option) config {
 	c := config{
-		status:     map[string]int{},
-		retryAfter: map[string]int{},
-		delay:      map[string]time.Duration{},
+		appliedFailure: map[string]int{},
+		status:         map[string]int{},
+		methodStatus:   map[string]int{},
+		echoStatus:     map[string]int{},
+		body:           map[string]string{},
+		retryAfter:     map[string]int{},
+		delay:          map[string]time.Duration{},
 	}
 
 	for _, o := range opts {
@@ -47,6 +57,13 @@ func WithStatus(path string, code int) Option {
 	return func(c *config) { c.status[path] = code }
 }
 
+// WithBody makes every request whose path equals path answer 200 with body as
+// JSON text, whatever it holds, before any authentication check (for tests of a
+// malformed answer).
+func WithBody(path, body string) Option {
+	return func(c *config) { c.body[path] = body }
+}
+
 // WithRetryAfter adds a Retry-After header, in seconds, to the answers
 // WithStatus produces for path (for 429 tests).
 func WithRetryAfter(path string, seconds int) Option {
@@ -57,4 +74,23 @@ func WithRetryAfter(path string, seconds int) Option {
 // path (for timeout tests). The wait ends early when the client gives up.
 func WithDelay(path string, d time.Duration) Option {
 	return func(c *config) { c.delay[path] = d }
+}
+
+// WithMethodStatus is WithStatus for one HTTP method only: a write route can fail
+// while the read of the same path still works.
+func WithMethodStatus(method, path string, code int) Option {
+	return func(c *config) { c.methodStatus[method+" "+path] = code }
+}
+
+// WithAppliedFailure makes requests with method on path take effect and then
+// answer code, as when the answer is lost after Clever Cloud applied the change.
+func WithAppliedFailure(method, path string, code int) Option {
+	return func(c *config) { c.appliedFailure[method+" "+path] = code }
+}
+
+// WithEchoedBody makes requests with method on path fail with code and an error
+// message that is the request body, as a careless upstream would answer: a caller
+// must not let that message reach anyone.
+func WithEchoedBody(method, path string, code int) Option {
+	return func(c *config) { c.echoStatus[method+" "+path] = code }
 }

@@ -235,14 +235,42 @@ func (s *Server) gateCalls(next mcp.MethodHandler) mcp.MethodHandler {
 		ctx = context.WithValue(ctx, callStateKey{}, callState{userID: userID, grant: grant, charged: true})
 
 		res, err = next(ctx, method, req)
-		if err != nil || ran.Load() {
-			return res, err
-		}
 
-		s.recordInvalidInput(ctx, res, name, userID, start)
-
-		return res, nil
+		return s.settleCall(ctx, spec, ran.Load(), res, err, userID, start)
 	}
+}
+
+// settleCall finishes a call that went through go-sdk: a refusal of the input
+// schema (no handler ran) is logged and counted, and worded by redactInvalidInput
+// when the tool takes secret values.
+func (s *Server) settleCall(ctx context.Context, spec Spec, handlerRan bool, res mcp.Result, err error, userID string, start time.Time) (mcp.Result, error) {
+	switch {
+	case spec.SensitiveInput && !handlerRan:
+		return s.redactInvalidInput(ctx, res, err, spec.Name, userID, start), nil
+	case err != nil || handlerRan:
+		return res, err
+	}
+
+	s.recordInvalidInput(ctx, res, spec.Name, userID, start)
+
+	return res, nil
+}
+
+// redactInvalidInput answers a call to a SensitiveInput tool that go-sdk refused
+// before any handler ran. go-sdk words that refusal from the arguments and may
+// quote the offending value, so the answer is a fixed text. A result that is not a
+// refusal passes through.
+func (s *Server) redactInvalidInput(ctx context.Context, res mcp.Result, err error, name, userID string, start time.Time) mcp.Result {
+	if result, isResult := res.(*mcp.CallToolResult); err == nil && (!isResult || !result.IsError) {
+		return res
+	}
+
+	s.deps.finishCall(ctx, callRecord{
+		tool: name, userID: userID, duration: time.Since(start),
+		err: &toolError{msg: msgInvalidInput, invalidInput: true}, redactArgs: true,
+	})
+
+	return refusedResult(msgInvalidSensitiveInput)
 }
 
 // recordInvalidInput logs and counts a call go-sdk refused against the input
@@ -296,6 +324,8 @@ func handle[In, Out any](deps Deps, spec Spec, h func(context.Context, *clever.U
 			out:      out,
 			err:      err,
 			secret:   spec.Class == grants.ClassSecret || spec.SensitiveOutput,
+			// A tool that takes secret values never has its arguments logged.
+			redactArgs: spec.SensitiveInput,
 		})
 
 		if err != nil {
@@ -499,7 +529,7 @@ func charge(ctx context.Context, n int, strict bool) error {
 // msgOverBudget answers a write call that needs more requests than the user's
 // per-minute write budget allows in one call.
 func msgOverBudget(budget int) string {
-	return fmt.Sprintf("this call needs more requests than the per-minute write budget of %d allows; send at most %d items per call", budget, budget)
+	return fmt.Sprintf("this call needs more requests than the per-minute write budget of %d allows (each item costs one or more requests, and a read of an application's data counts as one); send fewer items per call", budget)
 }
 
 // callRecord is everything logged about one finished tool call.
@@ -512,6 +542,9 @@ type callRecord struct {
 	// masking, which goes by name and shape, may have let through, so it is
 	// never logged, even at debug.
 	secret bool
+	// redactArgs marks a tool whose arguments hold secret values (Spec.SensitiveInput):
+	// they are never logged, even at debug.
+	redactArgs bool
 }
 
 // finishCall writes the call's one log line and records its metrics. The line
@@ -548,7 +581,12 @@ func (d Deps) finishCall(ctx context.Context, rec callRecord) {
 	attrs = append(attrs, failure...)
 
 	if log.Enabled(ctx, slog.LevelDebug) {
-		attrs = append(attrs, slog.Any("args", rec.args))
+		if rec.redactArgs {
+			attrs = append(attrs, slog.Bool(keyArgsRedacted, true))
+		} else {
+			attrs = append(attrs, slog.Any("args", rec.args))
+		}
+
 		if rec.err != nil {
 			attrs = append(attrs, slog.String("error", publicError(rec.err).Error()))
 		} else if !rec.secret {
@@ -621,6 +659,9 @@ const (
 const (
 	keyErrorType = "error_type"
 	keyStack     = "stack"
+	// keyArgsRedacted tells a reader of a debug line that the arguments were left
+	// out on purpose.
+	keyArgsRedacted = "args_redacted"
 )
 
 // resultCounter is implemented by tool outputs that report how many items they

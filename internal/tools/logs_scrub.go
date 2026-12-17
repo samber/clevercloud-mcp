@@ -64,6 +64,9 @@ type scrubCache struct {
 	now     func() time.Time
 	mu      sync.Mutex
 	entries map[scrubKey]scrubEntry
+	// epoch counts the drops: a Scrubber built from an environment read that began
+	// before a drop is returned to its caller but never cached (see putAt).
+	epoch uint64
 }
 
 func newScrubCache() *scrubCache {
@@ -90,11 +93,41 @@ func (c *scrubCache) get(k scrubKey) (*mask.Scrubber, bool) {
 
 // put builds the Scrubber of values, remembers it under k and returns it.
 func (c *scrubCache) put(k scrubKey, values []string) *mask.Scrubber {
+	return c.putAt(k, values, c.generation())
+}
+
+// generation is the value to pass to putAt: take it before reading the environment.
+func (c *scrubCache) generation() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.epoch
+}
+
+// drop forgets the entry of k, after a write changed the environment it was built
+// from: the next read builds a new one.
+func (c *scrubCache) drop(k scrubKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	delete(c.entries, k)
+
+	c.epoch++
+}
+
+// putAt is put for a Scrubber whose environment read began at generation gen: when
+// a drop happened since, the environment may already be stale, so the Scrubber
+// serves this call only and is not remembered.
+func (c *scrubCache) putAt(k scrubKey, values []string, gen uint64) *mask.Scrubber {
 	scrubber := mask.NewScrubber()
 	scrubber.NoteAll(values)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if gen != c.epoch {
+		return scrubber
+	}
 
 	c.sweepLocked()
 
@@ -131,10 +164,27 @@ func (c *scrubCache) sweepLocked() {
 	}
 }
 
+// dropApp forgets the entries of every user for one application, after a write
+// changed its environment.
+func (c *scrubCache) dropApp(org, app string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for key := range c.entries {
+		if key.org == org && key.kind == grants.KindApp && key.id == app {
+			delete(c.entries, key)
+		}
+	}
+
+	c.epoch++
+}
+
 // dropUser forgets every entry of a user.
 func (c *scrubCache) dropUser(userID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	c.epoch++
 
 	for key := range c.entries {
 		if key.user == userID {
@@ -149,21 +199,35 @@ func (s *Server) Run(ctx context.Context) {
 	t := time.NewTicker(scrubSweepInterval)
 	defer t.Stop()
 
+	// Whatever the way out, no replaced or removed value outlives the sweeper.
+	defer s.retired.clear()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			s.scrub.sweep()
+			s.retired.sweep()
 		}
 	}
 }
 
-// ForgetUser drops what the server remembers about a user (the values hidden
-// from their log lines); the app calls it when the user's last connection is
-// revoked or the user is deleted.
+// ForgetUser drops the cached Scrubbers of a user (the values hidden from their log
+// lines); the app calls it on every revoked connection, and the next read of a
+// remaining one rebuilds them. It keeps the old values of replaced and removed
+// secrets: they cannot be rebuilt, and the user's other connections need them.
 func (s *Server) ForgetUser(userID string) {
 	s.scrub.dropUser(userID)
+}
+
+// UserDeleted drops the old values of replaced and removed secrets that a user's
+// changes kept; the app calls it once their last connection ended and the user was
+// deleted. Their application's other readers lose that scrubbing early, which the
+// 24 h TTL would have ended anyway.
+func (s *Server) UserDeleted(userID string) {
+	s.scrub.dropUser(userID)
+	s.retired.dropWriter(userID)
 }
 
 // hiddenValues returns the values mask would hide from the answers of list_env:
@@ -172,12 +236,20 @@ func hiddenValues(env clever.EnvSet, maskFn func(name, value string) string) []s
 	var out []string
 
 	for _, v := range env {
-		if v.Value != "" && maskFn(v.Name, v.Value) != v.Value {
+		if scrubbable(v.Name, v.Value, maskFn) {
 			out = append(out, v.Value)
 		}
 	}
 
 	return out
+}
+
+// scrubbable is the one predicate for "the Scrubber removes this variable's
+// value": mask changes the value (name or shape looks secret) and the Scrubber
+// records values of that length. The values kept after a variable is replaced or
+// removed use it too, so they never hold more or less than the current ones.
+func scrubbable(name, value string, maskFn func(name, value string) string) bool {
+	return value != "" && maskFn(name, value) != value && mask.Scrubbable(value)
 }
 
 // scrubValues returns the Scrubber of every value to remove from the log lines of one resource:
@@ -189,6 +261,14 @@ func hiddenValues(env clever.EnvSet, maskFn func(name, value string) string) []s
 // Linked add-ons the grant withholds are scrubbed too: their values are read
 // through the scrub-only client method and never leave this file.
 func (s *Server) scrubValues(ctx context.Context, c *clever.UserClient, org string, kind grants.Kind, id string) (*mask.Scrubber, error) {
+	return s.scrubValuesPaid(ctx, c, org, kind, id, false)
+}
+
+// scrubValuesPaid is scrubValues for a caller that already charged the
+// environment reads (prepaid): on a cache miss it reads without charging again.
+// A hit that expired between the caller's plan and this read is charged here, so
+// the call never reads more than it paid for.
+func (s *Server) scrubValuesPaid(ctx context.Context, c *clever.UserClient, org string, kind grants.Kind, id string, prepaid bool) (*mask.Scrubber, error) {
 	st, ok := stateFrom(ctx)
 	if !ok || st.userID == "" {
 		// Without the call's user the cache key would be shared by every such caller.
@@ -201,13 +281,19 @@ func (s *Server) scrubValues(ctx context.Context, c *clever.UserClient, org stri
 		return scrubber, nil
 	}
 
+	// Taken before the reads: a write that lands meanwhile makes the result
+	// uncacheable (see scrubCache.putAt).
+	gen := s.scrub.generation()
+
 	reads := addonEnvReads
 	if kind == grants.KindApp {
 		reads = appEnvReads
 	}
 
-	if err := chargeExtra(ctx, reads); err != nil {
-		return nil, err
+	if !prepaid {
+		if err := chargeExtra(ctx, reads); err != nil {
+			return nil, err
+		}
 	}
 
 	values, err := readScrubValues(ctx, c, org, kind, id)
@@ -215,7 +301,24 @@ func (s *Server) scrubValues(ctx context.Context, c *clever.UserClient, org stri
 		return nil, err
 	}
 
-	return s.scrub.put(key, values), nil
+	// Values this server removed or replaced in the application's environment are
+	// gone from what was just read, but the lines written before the change hold them.
+	var retiredOverflow bool
+
+	if kind == grants.KindApp {
+		var retired []string
+
+		retired, retiredOverflow = s.retired.values(retiredKey{org: org, app: id})
+		values = append(values, retired...)
+	}
+
+	scrubber := s.scrub.putAt(key, values, gen)
+	if retiredOverflow {
+		// A retired value was dropped for lack of room: fail closed.
+		scrubber.MarkOverflowed()
+	}
+
+	return scrubber, nil
 }
 
 // readScrubValues reads the environment behind a scrub list.

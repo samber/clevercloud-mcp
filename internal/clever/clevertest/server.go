@@ -58,6 +58,10 @@ const (
 	keyMessage = "message"
 	keyType    = "type"
 	keyValue   = "value"
+	// keyState, keyPrice and keyCreationDate repeat across the views.
+	keyState        = "state"
+	keyPrice        = "price"
+	keyCreationDate = "creationDate"
 	// statusClientGone is nginx's convention for a request the client abandoned;
 	// it only labels the record, nothing is sent.
 	statusClientGone = 499
@@ -183,6 +187,8 @@ type call struct {
 	params map[string]string
 	userID string
 	auth   authResult
+	// body is the request body, capped at maxRequestBody.
+	body []byte
 }
 
 // ServeHTTP implements http.Handler.
@@ -221,7 +227,7 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	case r.URL.Path == authorizePath && r.Method == http.MethodGet:
 		s.update(idx, func(rec *Recorded) { rec.Operation = operationAuthorize })
 
-		if !s.fault(w, r) {
+		if !s.fault(w, r, nil) {
 			s.handleAuthorize(w, r)
 		}
 
@@ -229,7 +235,7 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	case r.URL.Path == promQLQuery && r.Method == http.MethodGet:
 		s.update(idx, func(rec *Recorded) { rec.Operation = operationPromQL })
 
-		if !s.fault(w, r) {
+		if !s.fault(w, r, nil) {
 			s.handlePromQL(w, r)
 		}
 
@@ -249,7 +255,7 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 		rec.Operation, rec.SignatureOK, rec.User = name, auth.ok, auth.userID
 	})
 
-	if s.fault(w, r) {
+	if s.fault(w, r, body) {
 		return
 	}
 
@@ -259,13 +265,41 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	case !matched:
 		writeError(w, http.StatusNotFound, "no such route")
 	default:
-		s.dispatch(&call{s: s, w: w, r: r, op: op, params: params, userID: auth.userID, auth: auth})
+		if code, lost := s.cfg.appliedFailure[r.Method+" "+r.URL.Path]; lost {
+			// The change is applied, the answer is lost: what a timeout after the
+			// request reached Clever Cloud looks like to the caller.
+			s.dispatch(&call{s: s, w: httptest.NewRecorder(), r: r, op: op, params: params, userID: auth.userID, auth: auth, body: body})
+			writeError(w, code, "injected failure after the change was applied")
+
+			return
+		}
+
+		s.dispatch(&call{s: s, w: w, r: r, op: op, params: params, userID: auth.userID, auth: auth, body: body})
 	}
 }
 
 // fault answers a request the options say to fail; it reports whether it did.
-func (s *Server) fault(w http.ResponseWriter, r *http.Request) bool {
-	code, ok := s.cfg.status[r.URL.Path]
+func (s *Server) fault(w http.ResponseWriter, r *http.Request, body []byte) bool {
+	if code, echo := s.cfg.echoStatus[r.Method+" "+r.URL.Path]; echo {
+		writeError(w, code, string(body))
+
+		return true
+	}
+
+	if answer, has := s.cfg.body[r.URL.Path]; has {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		_, _ = io.WriteString(w, answer) // a failed write to a test client surfaces as its own error.
+
+		return true
+	}
+
+	code, ok := s.cfg.methodStatus[r.Method+" "+r.URL.Path]
+	if !ok {
+		code, ok = s.cfg.status[r.URL.Path]
+	}
+
 	if !ok {
 		return false
 	}

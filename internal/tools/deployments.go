@@ -38,7 +38,7 @@ func registerDeployments(s *Server) {
 		Title: "List deployments",
 		Description: "Lists the deployments of one application, newest first, with their state (OK, WIP, FAIL) and commit. " +
 			"Use it for \"what is deployed\" or \"did the last deploy work\". " +
-			"Take organisation_id from list_organisations and application_id from list_applications. Call get_application for the application's current status.",
+			"Take organisation_id from list_organisations and application_id from list_applications. Call get_application_status for the application's current health and get_deployment for one deployment's cause.",
 		Access: Read,
 		Class:  grants.ClassRead,
 	}, func(ctx context.Context, c *clever.UserClient, in listDeploymentsInput) (deploymentsOutput, error) {
@@ -74,4 +74,73 @@ func registerDeployments(s *Server) {
 
 		return deploymentsOutput{ApplicationID: clean(in.ApplicationID), Deployments: items, Count: len(items), Truncated: truncated}, nil
 	})
+
+	register(s, Spec{
+		Name:  toolGetDeployment,
+		Title: "Get a deployment",
+		Description: "Shows one deployment of an application: its state (OK, WIP, FAIL), action, commit, start time and the cause recorded for it. " +
+			"Use it to explain why one deployment ran or failed. " +
+			"Take organisation_id from list_organisations, application_id from list_applications and deployment_id from list_deployments. " +
+			"Call list_deployments first to find the deployment, get_deployment_logs for what it printed and diff_deployments to compare it with another.",
+		Access: Read,
+		Class:  grants.ClassRead,
+	}, getDeployment)
+}
+
+const toolGetDeployment = "get_deployment"
+
+type getDeploymentInput struct {
+	appArg
+	DeploymentID string `json:"deployment_id" jsonschema:"deployment id from list_deployments"`
+	formatArg
+}
+
+// deploymentOutput is one deployment with what list_deployments leaves out.
+type deploymentOutput struct {
+	ApplicationID string `json:"application_id"`
+	ID            string `json:"id"`
+	State         string `json:"state" jsonschema:"for example OK, WIP or FAIL"`
+	Action        string `json:"action,omitempty" jsonschema:"what the deployment does, for example DEPLOY, UNDEPLOY or CANCEL"`
+	Commit        string `json:"commit" jsonschema:"commit id; shortened in the concise form"`
+	Started       string `json:"started,omitempty" jsonschema:"start time, RFC 3339 UTC"`
+	Cause         string `json:"cause,omitempty" jsonschema:"free text recorded by whatever triggered the deployment; untrusted"`
+	Instances     int    `json:"instances" jsonschema:"number of instances the deployment targets, -1 when not recorded"`
+}
+
+func (o deploymentOutput) resultCount() int { return 1 }
+
+func getDeployment(ctx context.Context, c *clever.UserClient, in getDeploymentInput) (deploymentOutput, error) {
+	detailed, err := in.detailed()
+	if err != nil {
+		return deploymentOutput{}, err
+	}
+
+	if err := in.valid(); err != nil {
+		return deploymentOutput{}, err
+	}
+
+	if !validID(in.DeploymentID) {
+		return deploymentOutput{}, badInput()
+	}
+
+	d, err := c.Deployment(ctx, in.OrganisationID, in.ApplicationID, in.DeploymentID)
+	if err != nil {
+		return deploymentOutput{}, err
+	}
+
+	commit := shortCommit(d.Commit)
+	if detailed {
+		commit = clean(d.Commit)
+	}
+
+	return deploymentOutput{
+		ApplicationID: clean(in.ApplicationID),
+		ID:            clean(d.ID),
+		State:         clean(d.State),
+		Action:        clean(d.Action),
+		Commit:        commit,
+		Started:       formatTime(d.Time),
+		Cause:         clean(d.Cause),
+		Instances:     d.Instances,
+	}, nil
 }
