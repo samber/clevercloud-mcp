@@ -414,7 +414,7 @@ func TestDo_RefusesUnlistedPath(t *testing.T) {
 		{Name: "x", Method: http.MethodDelete, PathTemplate: "/v2/organisations/{id}"},
 		{Name: "x", Method: http.MethodDelete, PathTemplate: "/v2/organisations/{id}/applications/{appId}/env"},
 		// A listed path with a method the table does not list for it.
-		{Name: "x", Method: http.MethodPost, PathTemplate: "/v2/organisations"},
+		{Name: "x", Method: http.MethodPost, PathTemplate: orgListPath},
 		{Name: "x", Method: http.MethodPut, PathTemplate: "/v2/organisations/{id}/applications/{appId}/env"},
 		{Name: "x", Method: http.MethodGet, PathTemplate: ""},
 	} {

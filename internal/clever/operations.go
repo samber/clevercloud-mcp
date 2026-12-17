@@ -73,7 +73,8 @@ const (
 	paramDomain     = "domain"
 	paramEnvName    = "envName"
 
-	orgsPath       = "/v2/organisations/{id}"
+	orgListPath    = "/v2/organisations"
+	orgsPath       = orgListPath + "/{id}"
 	logsOrgPath    = "/v4/logs/organisations/{orgId}"
 	statsOrgPath   = "/v4/stats/organisations/{orgId}"
 	billingOrgPath = "/v4/billing/organisations/{orgId}"
@@ -89,7 +90,7 @@ const (
 // tasks, per-resource consumption (read through Warp 10, not a route here) and
 // every /v2/self route except the sign-in ones are deliberately absent.
 var Operations = []Op{
-	{Name: "list_organisations", Method: http.MethodGet, PathTemplate: "/v2/organisations", Class: grants.ClassRead},
+	{Name: "list_organisations", Method: http.MethodGet, PathTemplate: orgListPath, Class: grants.ClassRead},
 	{Name: "list_applications", Method: http.MethodGet, PathTemplate: orgsPath + "/applications", Class: grants.ClassRead, OrgParam: orgParamV2},
 	{Name: "get_application", Method: http.MethodGet, PathTemplate: appPath, Class: grants.ClassRead, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
 	{Name: "list_addons", Method: http.MethodGet, PathTemplate: orgsPath + "/addons", Class: grants.ClassRead, OrgParam: orgParamV2},

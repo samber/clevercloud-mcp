@@ -68,20 +68,7 @@ var (
 // nothing here may read them. body, when not nil, is sent as JSON; it is never
 // part of an error. A write is never retried after a 5xx or a lost answer.
 func (u *UserClient) write(ctx context.Context, op Op, params map[string]string, body any) error {
-	a := u.args(params, nil)
-
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			// The encoder's message could quote the body: drop it.
-			return &Error{Kind: KindMalformed}
-		}
-
-		a.body = bytes.NewReader(data)
-		a.header = http.Header{"Content-Type": {contentTypeJSON}}
-	}
-
-	resp, err := u.c.do(ctx, op, a) //nolint:bodyclose // discard closes the body.
+	resp, err := u.send(ctx, op, params, body) //nolint:bodyclose // discard closes the body.
 	if err != nil {
 		return err
 	}
@@ -89,6 +76,25 @@ func (u *UserClient) write(ctx context.Context, op Op, params map[string]string,
 	discard(resp.Body)
 
 	return nil
+}
+
+// send builds and sends a write request and returns the response, which the
+// caller must read or discard. body, when not nil, is sent as JSON; the encoder's
+// error is dropped because it could quote the body.
+func (u *UserClient) send(ctx context.Context, op Op, params map[string]string, body any) (*http.Response, error) {
+	a := u.args(params, nil)
+
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, &Error{Kind: KindMalformed}
+		}
+
+		a.body = bytes.NewReader(data)
+		a.header = http.Header{"Content-Type": {contentTypeJSON}}
+	}
+
+	return u.c.do(ctx, op, a)
 }
 
 func cleanPathValue(value string, pattern *regexp.Regexp) error {

@@ -332,7 +332,7 @@ func TestApplications_FilteredByGrant(t *testing.T) {
 		t.Fatalf("apps = %+v", apps)
 	}
 
-	if apps[0].VariantSlug != "node" || apps[0].State == "" {
+	if apps[0].VariantSlug != runtimeNode || apps[0].State == "" {
 		t.Fatalf("app fields not decoded: %+v", apps[0])
 	}
 }

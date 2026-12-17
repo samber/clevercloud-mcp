@@ -122,7 +122,7 @@ func appView(o *orgState, a *appState) map[string]any {
 		"zone":        zoneID,
 		"zoneId":      zoneID,
 		"instance": map[string]any{
-			"type":                instanceTypeNode,
+			keyType:               instanceTypeNode,
 			"version":             "24",
 			"variant":             map[string]any{"id": "variant_node", "slug": instanceTypeNode, keyName: "Node.js", "deployType": "git"},
 			"minInstances":        a.minInstances,
@@ -199,7 +199,7 @@ func addonView(a *addonState) map[string]any {
 		"provider": map[string]any{
 			"id":           provider,
 			keyName:        provider,
-			"status":       providerRelease,
+			keyStatus:      providerRelease,
 			"openInNewTab": false,
 			"canUpgrade":   true,
 			"regions":      []any{zoneID},

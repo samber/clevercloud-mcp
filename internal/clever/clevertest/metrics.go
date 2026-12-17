@@ -144,8 +144,8 @@ func (s *Server) handlePromQL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "success",
-		"data":   map[string]any{"resultType": "vector", "result": result},
+		keyStatus: "success",
+		"data":    map[string]any{"resultType": "vector", "result": result},
 	})
 }
 

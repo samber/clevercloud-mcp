@@ -60,6 +60,7 @@ const (
 	keyValue   = "value"
 	// keyState, keyPrice and keyCreationDate repeat across the views.
 	keyState        = "state"
+	keyStatus       = "status"
 	keyPrice        = "price"
 	keyCreationDate = "creationDate"
 	// statusClientGone is nginx's convention for a request the client abandoned;
@@ -110,6 +111,8 @@ type Server struct {
 	metricsTokens map[string]metricsTokenState
 	requests      []Recorded
 	deploySeq     int
+	// createSeq numbers the applications and add-ons created through the API.
+	createSeq int
 }
 
 // New starts a fake server, closed when the test ends.

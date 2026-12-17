@@ -80,9 +80,9 @@ func (s Spec) valid() bool {
 	}
 
 	switch s.Class {
-	case grants.ClassWrite:
+	case grants.ClassWrite, grants.ClassCreate, grants.ClassDelete:
 		return s.Access.writes()
-	case grants.ClassRead, grants.ClassSecret, grants.ClassMetrics:
+	case grants.ClassRead, grants.ClassSecret, grants.ClassMetrics, grants.ClassBilling:
 		return !s.Access.writes()
 	}
 

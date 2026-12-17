@@ -23,6 +23,20 @@ func pathParams(template string) []string {
 	return out
 }
 
+// scopedPrefixes are the route families that name an organisation in their path.
+var scopedPrefixes = []string{
+	orgListPath,
+	"/v4/logs/organisations/{orgId}/",
+	"/v4/stats/organisations/{orgId}/",
+	"/v4/billing/organisations/{orgId}/",
+}
+
+// organisationScoped reports whether op is a public catalog or sits under a route
+// family that names an organisation.
+func organisationScoped(op Op) bool {
+	return op.Catalog || slices.ContainsFunc(scopedPrefixes, func(p string) bool { return strings.HasPrefix(op.PathTemplate, p) })
+}
+
 func TestOperations_AllPathsAreOrganisationScoped(t *testing.T) {
 	t.Parallel()
 
@@ -35,11 +49,7 @@ func TestOperations_AllPathsAreOrganisationScoped(t *testing.T) {
 			continue
 		}
 
-		scoped := op.Catalog || strings.HasPrefix(op.PathTemplate, "/v2/organisations") ||
-			strings.HasPrefix(op.PathTemplate, "/v4/logs/organisations/{orgId}/") ||
-			strings.HasPrefix(op.PathTemplate, "/v4/stats/organisations/{orgId}/") ||
-			strings.HasPrefix(op.PathTemplate, "/v4/billing/organisations/{orgId}/")
-		if !scoped {
+		if !organisationScoped(op) {
 			t.Errorf("%s: %s is not organisation scoped", op.Name, op.PathTemplate)
 		}
 
@@ -49,7 +59,7 @@ func TestOperations_AllPathsAreOrganisationScoped(t *testing.T) {
 
 		// Only the organisation list and the public catalogs have no organisation in their path.
 		if op.OrgParam == "" {
-			if op.PathTemplate != "/v2/organisations" && !op.Catalog {
+			if op.PathTemplate != orgListPath && !op.Catalog {
 				t.Errorf("%s: no OrgParam", op.Name)
 			}
 
@@ -77,6 +87,9 @@ func TestOperations_SelfRoutesAreOnlySignIn(t *testing.T) {
 	}
 }
 
+// nonGetClasses are the only classes a non-GET operation may have outside the sign-in.
+var nonGetClasses = []grants.Class{grants.ClassWrite, grants.ClassCreate, grants.ClassDelete, grants.ClassMetrics}
+
 func TestOperations_WriteOpsAreTheKnownSet(t *testing.T) {
 	t.Parallel()
 
@@ -94,12 +107,8 @@ func TestOperations_WriteOpsAreTheKnownSet(t *testing.T) {
 
 		// Any non-GET operation outside the sign-in must be a write, a create, a
 		// delete or the stats token.
-		switch op.Class {
-		case grants.ClassWrite, grants.ClassCreate, grants.ClassDelete, grants.ClassMetrics:
-		default:
-			if op.Method != http.MethodGet && !op.PreGrant {
-				t.Errorf("%s: non-GET with class %v", op.Name, op.Class)
-			}
+		if !slices.Contains(nonGetClasses, op.Class) && op.Method != http.MethodGet && !op.PreGrant {
+			t.Errorf("%s: non-GET with class %v", op.Name, op.Class)
 		}
 	}
 
@@ -131,14 +140,15 @@ func TestOperations_CreateAndDeleteOpsAreTheKnownSet(t *testing.T) {
 	var creates, deletes []string
 
 	for _, op := range Operations {
-		switch op.Class {
-		case grants.ClassCreate:
+		if op.Class == grants.ClassCreate {
 			creates = append(creates, op.Method+" "+op.PathTemplate)
 
 			if op.Method != http.MethodPost || op.OrgParam == "" || op.ResourceParam != "" || op.ResourceArg {
 				t.Errorf("%s: a create must be an organisation-level POST", op.Name)
 			}
-		case grants.ClassDelete:
+		}
+
+		if op.Class == grants.ClassDelete {
 			deletes = append(deletes, op.Method+" "+op.PathTemplate)
 
 			if op.Method != http.MethodDelete || op.OrgParam == "" || op.ResourceParam == "" {
