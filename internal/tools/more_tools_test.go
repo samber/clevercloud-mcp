@@ -902,7 +902,7 @@ func TestListAddonProviders(t *testing.T) {
 	h.ok(toolListAddonProviders, obj{argFormat: formatDetailed}, &detailed)
 
 	first := list(t, concise, "providers")[0]
-	if first["id"] != "postgresql-addon" || first["name"] != "PostgreSQL" {
+	if first["id"] != testProvider || first["name"] != "PostgreSQL" {
 		t.Fatalf("provider = %v", first)
 	}
 
@@ -985,7 +985,7 @@ func TestGetZoneInfo(t *testing.T) {
 	h.ok(toolGetZoneInfo, obj{}, &out)
 
 	zones := list(t, out, "zones")
-	if len(zones) != 1 || zones[0]["id"] != "par" || zones[0]["name"] != "Paris" || zones[0]["provider"] != moreProvider {
+	if len(zones) != 1 || zones[0]["id"] != testZoneID || zones[0]["name"] != "Paris" || zones[0]["provider"] != moreProvider {
 		t.Fatalf("zones = %v", out)
 	}
 

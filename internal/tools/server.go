@@ -47,6 +47,14 @@ type GrantReader interface {
 	GrantFor(ctx context.Context, userID, clientID string) (grants.Grant, error)
 }
 
+// GrantItemAdder adds one application or add-on id to a connection's grant;
+// *store.Store implements it. A resource a connection creates under a selection
+// of "Only these" joins the selection through it, so the connection can use what
+// it made. Nil leaves the resource out of the selection.
+type GrantItemAdder interface {
+	AddGrantItem(ctx context.Context, userID, clientID string, kind grants.Kind, id string) error
+}
+
 // UserToucher records user activity; *store.Store implements it.
 type UserToucher interface {
 	TouchUser(ctx context.Context, id string) error
@@ -54,10 +62,12 @@ type UserToucher interface {
 
 // Deps are the collaborators of the MCP endpoint.
 type Deps struct {
-	Clever  CleverClients
-	Grants  GrantReader
-	Store   UserToucher
-	Limiter *limits.Limiter
+	Clever CleverClients
+	Grants GrantReader
+	// GrantItems adds a created resource to the connection's selection; optional.
+	GrantItems GrantItemAdder
+	Store      UserToucher
+	Limiter    *limits.Limiter
 	// Verifier checks bearer tokens; (*mcpauth.Server).Verifier() in
 	// production, whose user and client ids mcpauth.UserID and mcpauth.ClientID
 	// read in each call.

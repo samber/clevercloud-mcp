@@ -335,6 +335,7 @@ func newApp(d appDeps) (*app, error) {
 	toolServer = tools.NewServer(tools.Deps{
 		Clever:              cleverClients{st: d.st, client: cc},
 		Grants:              d.st,
+		GrantItems:          d.st,
 		Store:               d.st,
 		Limiter:             lim,
 		Verifier:            authSrv.Verifier(),

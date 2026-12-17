@@ -31,4 +31,12 @@ var catalog = []func(*Server){
 	registerSetEnvVars,
 	registerDeleteEnvVars,
 	registerRollback,
+	registerListRuntimes,
+	registerGetCredits,
+	registerListInvoices,
+	registerGetConsumption,
+	registerCreateApplications,
+	registerCreateAddons,
+	registerDeleteApplications,
+	registerDeleteAddons,
 }

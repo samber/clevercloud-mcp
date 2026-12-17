@@ -403,7 +403,7 @@ func TestDetails_DecodeTheFieldsTheToolsNeed(t *testing.T) {
 	want := clever.ApplicationDetail{
 		Application:  clever.Application{ID: appOne, Name: appOneName, State: "SHOULD_BE_UP", Zone: zoneParis, Branch: "master", VariantSlug: "node"},
 		Version:      "24",
-		MinInstances: 1, MaxInstances: 1,
+		MinInstances: 1, MaxInstances: 1, MaxFlavor: "XS",
 		Domains: []string{"web.example.test"},
 	}
 

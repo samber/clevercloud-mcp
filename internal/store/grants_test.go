@@ -12,7 +12,10 @@ import (
 )
 
 // appOne is a sample app id reused across tests.
-const appOne = "app_1"
+const (
+	appOne = "app_1"
+	appTwo = "app_2"
+)
 
 func newGrantUser(t *testing.T, s *Store, cleverID string) string {
 	t.Helper()
@@ -31,7 +34,7 @@ func sampleGrant(userID, clientID string) grants.Grant {
 		Access: grants.AccessWrite, OrgMode: grants.ModeOnly, ResourceMode: grants.ModeOnly,
 		MetricsEnabled: true, BillingEnabled: true, DeleteEnabled: true,
 		Orgs:   []string{"orga_z", "orga_a"},
-		Apps:   []string{"app_2", appOne},
+		Apps:   []string{appTwo, appOne},
 		Addons: []string{"addon_9"},
 	}
 }
@@ -137,7 +140,7 @@ func TestSaveGrant_DuplicateIDsCollapse(t *testing.T) {
 	s := openTemp(t)
 	uid := newGrantUser(t, s, "u1")
 	g := sampleGrant(uid, "c1")
-	g.Apps = []string{"app_1", "app_2", appOne}
+	g.Apps = []string{"app_1", appTwo, appOne}
 
 	if err := s.SaveGrant(ctx, g); err != nil {
 		t.Fatalf("SaveGrant: %v", err)
@@ -148,7 +151,7 @@ func TestSaveGrant_DuplicateIDsCollapse(t *testing.T) {
 		t.Fatalf("GrantFor: %v", err)
 	}
 
-	if want := []string{appOne, "app_2"}; !reflect.DeepEqual(got.Apps, want) {
+	if want := []string{appOne, appTwo}; !reflect.DeepEqual(got.Apps, want) {
 		t.Errorf("Apps = %v, want %v", got.Apps, want)
 	}
 }
@@ -521,5 +524,86 @@ func TestGrant_SurvivesRestart(t *testing.T) {
 	got, err := s2.GrantFor(ctx, uid, "c1")
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("after restart got %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestAddGrantItem(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u-add")
+
+	if err := s.SaveGrant(ctx, sampleGrant(uid, "c1")); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	if err := s.AddGrantItem(ctx, uid, "c1", grants.KindApp, "app_new"); err != nil {
+		t.Fatalf("AddGrantItem: %v", err)
+	}
+
+	if err := s.AddGrantItem(ctx, uid, "c1", grants.KindAddon, "addon_new"); err != nil {
+		t.Fatalf("AddGrantItem add-on: %v", err)
+	}
+
+	// Adding an id already listed changes nothing.
+	if err := s.AddGrantItem(ctx, uid, "c1", grants.KindApp, appOne); err != nil {
+		t.Fatalf("AddGrantItem duplicate: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if want := []string{appTwo, appOne, "app_new"}; !reflect.DeepEqual(got.Apps, want) {
+		t.Fatalf("apps = %v, want %v", got.Apps, want)
+	}
+
+	if want := []string{"addon_9", "addon_new"}; !reflect.DeepEqual(got.Addons, want) {
+		t.Fatalf("add-ons = %v, want %v", got.Addons, want)
+	}
+
+	// The rest of the grant is untouched.
+	if got.Access != grants.AccessWrite || !got.MetricsEnabled || !got.BillingEnabled || !reflect.DeepEqual(got.Orgs, []string{"orga_z", "orga_a"}) {
+		t.Fatalf("grant changed besides its items: %+v", got)
+	}
+}
+
+func TestAddGrantItem_Refusals(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u-add-refused")
+
+	if err := s.AddGrantItem(ctx, uid, "no-such-client", grants.KindApp, "app_x"); !errors.Is(err, ErrNoGrant) {
+		t.Fatalf("err = %v, want ErrNoGrant", err)
+	}
+
+	if err := s.SaveGrant(ctx, sampleGrant(uid, "c1")); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	for name, call := range map[string]func() error{
+		"empty id":         func() error { return s.AddGrantItem(ctx, uid, "c1", grants.KindApp, "") },
+		"organisation":     func() error { return s.AddGrantItem(ctx, uid, "c1", grants.KindOrg, "orga_x") },
+		"unknown kind":     func() error { return s.AddGrantItem(ctx, uid, "c1", grants.Kind("zone"), "x") },
+		"another user":     func() error { return s.AddGrantItem(ctx, "user_other", "c1", grants.KindApp, "app_x") },
+		"another client":   func() error { return s.AddGrantItem(ctx, uid, "c2", grants.KindApp, "app_x") },
+		"wrong user/empty": func() error { return s.AddGrantItem(ctx, "", "", grants.KindApp, "app_x") },
+	} {
+		if call() == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if want := []string{appTwo, appOne}; !reflect.DeepEqual(got.Apps, want) {
+		t.Fatalf("a refused add changed the apps: %v", got.Apps)
 	}
 }

@@ -31,6 +31,8 @@ const (
 	msgNotGrantedResource = "this application or add-on is not part of what this connection may access; the selection can only be changed by reconnecting the connector"
 	msgNotGrantedReadOnly = "this connection has read-only access, so this change is not allowed; the access level can only be changed by reconnecting the connector"
 	msgNotGrantedMetrics  = "metrics are turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedBilling  = "credits and billing are turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedDelete   = "deleting applications and add-ons is turned off for this connection; this can only be changed by reconnecting the connector"
 
 	// msgNotFound also covers an id that exists in another organisation: Clever
 	// Cloud answers 404 for both.
@@ -198,6 +200,10 @@ func mapError(err error, writes bool) error {
 		return refusal(msgNotGrantedReadOnly)
 	case errors.Is(err, grants.ErrMetricsDisabled):
 		return refusal(msgNotGrantedMetrics)
+	case errors.Is(err, grants.ErrBillingDisabled):
+		return refusal(msgNotGrantedBilling)
+	case errors.Is(err, grants.ErrDeleteDisabled):
+		return refusal(msgNotGrantedDelete)
 	case errors.Is(err, grants.ErrOrgNotGranted):
 		return refusal(msgNotGrantedOrg)
 	case errors.Is(err, grants.ErrResourceNotGranted):
