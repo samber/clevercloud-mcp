@@ -70,6 +70,8 @@ type App struct {
 	DeployURL string
 	// Stopped starts the application undeployed: no instance, state SHOULD_BE_DOWN.
 	Stopped bool
+	// UsageSeconds is how long the application ran, as the consumption query reports it.
+	UsageSeconds float64
 	// Settings are the application's other settings, served by the application
 	// views and replaced by every PUT application, whose body must carry them: like
 	// the strictest reading of the real route, a setting the body leaves out falls
@@ -105,6 +107,8 @@ type Addon struct {
 	Env map[string]string
 	// Logs are the lines of the add-on's log stream, oldest first.
 	Logs []string
+	// UsageSeconds is how long the add-on ran, as the consumption query reports it.
+	UsageSeconds float64
 }
 
 // Deployment is one entry of an application's deployment list.

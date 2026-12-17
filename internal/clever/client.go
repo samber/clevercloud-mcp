@@ -56,6 +56,8 @@ const (
 	defaultUserAgent = "clevercloud-mcp"
 	acceptJSON       = "application/json"
 	acceptEventStrm  = "text/event-stream"
+	// contentTypeText is the content type of a WarpScript body.
+	contentTypeText = "text/plain; charset=utf-8"
 )
 
 // Config configures a Client.
@@ -612,15 +614,42 @@ func (c *Client) streamSSEStats(ctx context.Context, op Op, a callArgs, maxEvent
 // path), so the caller (UserClient.ResourceMetrics) checks the grant first. A GET
 // is never retried here: the caller asks again on the next tool call.
 func (c *Client) sendMetrics(ctx context.Context, token string, query url.Values) ([]byte, error) {
+	return c.metricsCall(ctx, http.MethodGet, promQLQueryPath+"?"+query.Encode(), token, "", nil)
+}
+
+// sendWarp performs one POST of a fixed WarpScript on the metrics stack and
+// returns the body of a 2xx answer, size-capped. The stats token travels inside
+// the script, so the script is never logged, never part of an error and never
+// retried; the caller (UserClient.Consumption) checks the grant first and builds
+// the script from validated parts only.
+func (c *Client) sendWarp(ctx context.Context, script string) ([]byte, error) {
+	return c.metricsCall(ctx, http.MethodPost, warpExecPath, "", contentTypeText, strings.NewReader(script))
+}
+
+// metricsCall is the request both metrics routes share: path is appended to the
+// metrics URL, token (when not empty) is the basic-auth password, and a non-2xx
+// answer becomes the typed error with its retries already spent.
+func (c *Client) metricsCall(ctx context.Context, method, path, token, contentType string, body io.Reader) ([]byte, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.metricsURL+promQLQueryPath+"?"+query.Encode(), http.NoBody)
+	if body == nil {
+		body = http.NoBody
+	}
+
+	req, err := http.NewRequestWithContext(reqCtx, method, c.metricsURL+path, body)
 	if err != nil {
 		return nil, &Error{Kind: KindNotAllowed, Cause: stripURL(err)}
 	}
 
-	req.SetBasicAuth(metricsBasicUser, token)
+	if token != "" {
+		req.SetBasicAuth(metricsBasicUser, token)
+	}
+
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+
 	req.Header.Set("User-Agent", c.userAgent)
 	req.Header.Set("Accept", acceptJSON)
 
@@ -637,7 +666,7 @@ func (c *Client) sendMetrics(ctx context.Context, token string, query url.Values
 
 		// Retries exhausted up front: failure answers with the typed error.
 		spent := retryCounts{rateLimit: maxRateLimitRetries, server: maxServerRetries}
-		ferr := c.failure(ctx, http.MethodGet, status, retryAfter, has, &spent)
+		ferr := c.failure(ctx, method, status, retryAfter, has, &spent)
 
 		// A 401 here means the stats token is bad, not the user's OAuth token:
 		// reconnecting would not help, so it is an upstream failure.

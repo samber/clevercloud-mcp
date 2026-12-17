@@ -111,7 +111,7 @@ func TestCreateApplication_GrantRules(t *testing.T) {
 	}{
 		{"read-only", readOnly, orgA, grants.ErrReadOnly},
 		{"organisation outside", selection, orgB, grants.ErrOrgNotGranted},
-		{"zero grant", grants.Grant{}, orgA, grants.ErrOrgNotGranted},
+		{caseZeroGrant, grants.Grant{}, orgA, grants.ErrOrgNotGranted},
 		// A new application is in no list yet: a resource selection allows the create.
 		{"under a resource selection", selection, orgA, nil},
 	}

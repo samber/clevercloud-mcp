@@ -347,7 +347,15 @@ var opStatsToken = mustOp("stats_token")
 // statsTokenKey is what a token is cached under. Organisation and resource are
 // part of it, so a token never serves another organisation; the user is our
 // user id, so no OAuth token sits in the map as a key.
-type statsTokenKey struct{ user, org, resource string }
+//
+// purpose tells the query a token was minted for: a metrics token never serves a
+// consumption query, whose grant check differs.
+type statsTokenKey struct{ user, org, resource, purpose string }
+
+const (
+	purposeMetrics     = "metrics"
+	purposeConsumption = "consumption"
+)
 
 type statsTokenEntry struct {
 	token   string
@@ -425,15 +433,21 @@ type mintRequest struct {
 // resource or switches metrics off. The wall checks the mint again as a
 // metrics read of the resource, so an ungranted resource costs no request.
 func (u *UserClient) statsToken(ctx context.Context, org string, kind grants.Kind, resource string) (string, error) {
+	return u.mintToken(ctx, opStatsToken, grants.ClassMetrics, purposeMetrics, org, kind, resource)
+}
+
+// mintToken is statsToken for any purpose: op is the mint route as the purpose's
+// class checks it, and class is the grant check made before the cache is read.
+func (u *UserClient) mintToken(ctx context.Context, op Op, class grants.Class, purpose, org string, kind grants.Kind, resource string) (string, error) {
 	if u.grant == nil {
 		return "", ErrNoGrant
 	}
 
-	if err := u.grant.Allows(grants.ClassMetrics, grants.Ref{Org: org, Kind: kind, ID: resource}); err != nil {
+	if err := u.grant.Allows(class, grants.Ref{Org: org, Kind: kind, ID: resource}); err != nil {
 		return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
 	}
 
-	key := statsTokenKey{user: u.grant.UserID, org: org, resource: resource}
+	key := statsTokenKey{user: u.grant.UserID, org: org, resource: resource, purpose: purpose}
 	if key.user != "" {
 		if token, ok := u.c.stats.get(key, u.c.now()); ok {
 			return token, nil
@@ -450,7 +464,7 @@ func (u *UserClient) statsToken(ctx context.Context, org string, kind grants.Kin
 	a.body = bytes.NewReader(body)
 	a.header = http.Header{"Content-Type": {acceptJSON}}
 
-	resp, err := u.c.do(ctx, opStatsToken, a) //nolint:bodyclose // decodeJSON reads and closes the body.
+	resp, err := u.c.do(ctx, op, a) //nolint:bodyclose // decodeJSON reads and closes the body.
 	if err != nil {
 		return "", err
 	}
