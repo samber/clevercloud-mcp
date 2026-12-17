@@ -73,9 +73,9 @@ const (
 	jsonIndent = "  "
 	// nullType is the JSON Schema type name OpenAPI 3.0 expresses as nullable.
 	nullType = "null"
-	// outputFileMode makes the generated spec readable by everyone, like
-	// any other committed source file.
-	outputFileMode = 0o644
+	// outputFileMode keeps the generated spec private to its owner (gosec G306):
+	// git tracks only the executable bit, so the committed file is unaffected.
+	outputFileMode = 0o600
 )
 
 // httpMethods lists the operation keys of an OpenAPI path item.
@@ -149,7 +149,7 @@ func run(specPath, endpointsPath, outPath string) error {
 
 func readSpec(path string) (map[string]any, error) {
 	// path is a CLI flag of this offline code generator, never network or tool input.
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := os.ReadFile(filepath.Clean(path)) //nolint:gosec // G703: path is a flag of this offline generator, not network input
 	if err != nil {
 		return nil, fmt.Errorf("read spec: %w", err)
 	}

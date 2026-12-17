@@ -49,7 +49,7 @@ const (
 )
 
 // nonceReader is the entropy source of NewNonce; tests replace it to force a failure.
-var nonceReader io.Reader = rand.Reader
+var nonceReader = rand.Reader
 
 // Consumer is the OAuth consumer (the registered application) key and secret.
 type Consumer struct{ Key, Secret string }
