@@ -18,7 +18,7 @@ Which tool answers which question:
 - "Did the last deploy work": list_deployments. One deployment: get_deployment; two compared: diff_deployments.
 - "Which variables does my app have": list_env; names of two apps compared: compare_environments.
 - Databases: list_addons; its plan: get_addon; ones you can create: list_addon_providers. Regions: get_zone_info.
-- "Why did it crash": get_logs; a text in one app's logs: search_logs; a deployment's build: get_deployment_logs. Logs are costly: smallest window and a filter first. Load, disk: list_metrics, then query_metrics.
+- "Why did it crash": get_logs; a text in one app's logs: search_logs; a deployment's build: get_deployment_logs. Logs are costly: smallest window and a filter first. Load, disk, trends: list_metrics, then query_metrics (a metric, or a PromQL query).
 - "Restart", "reboot", "deploy again": restart_applications (keeps build cache). "Redeploy", "rebuild", "clean build": redeploy_applications (no cache). "Go back": rollback_applications, commit from list_deployments. Off: stop_applications; on: start_applications. Abort a build: cancel_deployments.
 - "Set or change a variable": set_env_vars; "remove one": delete_env_vars. Values are write-only: never repeat them. Setting overwrites the old value: say so. It applies at the next deployment: restart.
 - "Scale up or down": list_scalers first, then scale_applications. "Add a domain": add_domains; "remove a domain": remove_domains.

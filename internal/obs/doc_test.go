@@ -238,6 +238,7 @@ func checkOwnedValues(t *testing.T, documented map[string]docMetric) {
 		"clevercloud_mcp_wall_refusals_total":        {labelReason: clever.WallClasses},
 		"clevercloud_mcp_addon_lookups_total":        {labelResult: clever.AddonLookupResults},
 		"clevercloud_mcp_stats_token_requests_total": {labelResult: clever.StatsTokenResults},
+		"clevercloud_mcp_promql_queries_total":       {labelMode: clever.PromQLModes, labelResult: clever.PromQLResults},
 		metricBatchItems:                             {labelResult: BatchResults},
 		"clevercloud_mcp_sign_ins_total":             {labelResult: SignInResults},
 		"clevercloud_mcp_selections_total":           {labelResult: SelectionResults},

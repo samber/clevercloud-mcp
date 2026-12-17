@@ -625,8 +625,8 @@ func (c *Client) streamSSEStats(ctx context.Context, op Op, a callArgs, maxEvent
 // a Clever Cloud API operation (no OAuth signature, no organisation in its
 // path), so the caller (UserClient.ResourceMetrics) checks the grant first. A GET
 // is never retried here: the caller asks again on the next tool call.
-func (c *Client) sendMetrics(ctx context.Context, token string, query url.Values) ([]byte, error) {
-	return c.metricsCall(ctx, http.MethodGet, promQLQueryPath+"?"+query.Encode(), token, "", nil)
+func (c *Client) sendMetrics(ctx context.Context, token, path string, query url.Values) ([]byte, error) {
+	return c.metricsCall(ctx, http.MethodGet, path+"?"+query.Encode(), token, "", nil)
 }
 
 // sendWarp performs one POST of a fixed WarpScript on the metrics stack and

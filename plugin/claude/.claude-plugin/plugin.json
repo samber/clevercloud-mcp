@@ -1,7 +1,7 @@
 {
   "name": "clevercloud-mcp",
   "displayName": "Clever Cloud MCP",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "See your Clever Cloud applications, add-ons, deployments, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables), from Claude. Unofficial, not affiliated with Clever Cloud.",
   "author": {
     "name": "Samuel Berthe",

@@ -17,8 +17,9 @@ type statsObserver struct {
 	results map[string]int
 }
 
-func (o *statsObserver) WallRefused(string) {}
-func (o *statsObserver) AddonLookup(string) {}
+func (o *statsObserver) WallRefused(string)         {}
+func (o *statsObserver) AddonLookup(string)         {}
+func (o *statsObserver) PromQLQuery(string, string) {}
 
 func (o *statsObserver) StatsToken(result string) {
 	o.mu.Lock()

@@ -11,17 +11,18 @@ import (
 
 // countingObserver counts the events of each kind by value.
 type countingObserver struct {
-	mu                         sync.Mutex
-	wall, addons, statsRecords map[string]int
+	mu                                 sync.Mutex
+	wall, addons, statsRecords, promQL map[string]int
 }
 
 func newCountingObserver() *countingObserver {
-	return &countingObserver{wall: map[string]int{}, addons: map[string]int{}, statsRecords: map[string]int{}}
+	return &countingObserver{wall: map[string]int{}, addons: map[string]int{}, statsRecords: map[string]int{}, promQL: map[string]int{}}
 }
 
-func (o *countingObserver) WallRefused(class string)  { o.add(o.wall, class) }
-func (o *countingObserver) AddonLookup(result string) { o.add(o.addons, result) }
-func (o *countingObserver) StatsToken(result string)  { o.add(o.statsRecords, result) }
+func (o *countingObserver) WallRefused(class string)        { o.add(o.wall, class) }
+func (o *countingObserver) AddonLookup(result string)       { o.add(o.addons, result) }
+func (o *countingObserver) StatsToken(result string)        { o.add(o.statsRecords, result) }
+func (o *countingObserver) PromQLQuery(mode, result string) { o.add(o.promQL, mode+"/"+result) }
 
 func (o *countingObserver) add(m map[string]int, k string) {
 	o.mu.Lock()

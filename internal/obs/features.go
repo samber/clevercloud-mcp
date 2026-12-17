@@ -120,6 +120,7 @@ type featureMetrics struct {
 	wallRefusals *prometheus.CounterVec
 	addonLookups *prometheus.CounterVec
 	statsTokens  *prometheus.CounterVec
+	promQL       *prometheus.CounterVec
 
 	toolsInFlight prometheus.Gauge
 	batchItems    *prometheus.CounterVec
@@ -158,6 +159,7 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		wallRefusals: counter("wall_refusals_total", "Clever Cloud calls the grant wall refused, by the part of the selection that refused.", labelReason),
 		addonLookups: counter("addon_lookups_total", "Add-on id resolutions of the wall, by result (cache_hit, resolved, failed).", labelResult),
 		statsTokens:  counter("stats_token_requests_total", "Metrics read-token requests, by result (cache_hit, minted, failed).", labelResult),
+		promQL:       counter("promql_queries_total", "Free-form PromQL query calls, by mode (instant, range) and result (ok, refused, failed).", labelMode, labelResult),
 
 		toolsInFlight: gauge("tool_calls_in_flight", "Tool calls running now."),
 		batchItems:    counter("batch_items_total", "Items of write calls by tool and result (ok, failed, remaining).", labelTool, labelResult),
@@ -193,7 +195,7 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		purged:  counter("purged_total", "Rows the daily purge deleted, by kind (users, clients, grants).", labelKind),
 	}
 
-	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.toolsInFlight, f.batchItems,
+	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.promQL, f.toolsInFlight, f.batchItems,
 		f.logReadsInFlight, f.logReadsRefused, f.logLinesSkipped, f.scrubEntries, f.retiredValues,
 		f.signIns, f.selections, f.grantsSaved, f.grantSwitches,
 		f.users, f.connections, f.clients, f.activeUsers, f.jobRuns, f.purged)
@@ -226,6 +228,15 @@ func (m *Metrics) StatsToken(result string) {
 	}
 
 	m.f.statsTokens.WithLabelValues(result).Inc()
+}
+
+// PromQLQuery implements clever.Observer.
+func (m *Metrics) PromQLQuery(mode, result string) {
+	if m == nil {
+		return
+	}
+
+	m.f.promQL.WithLabelValues(mode, result).Inc()
 }
 
 // ToolStart counts one more tool call running.

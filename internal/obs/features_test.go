@@ -31,6 +31,12 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 		m.StatsToken(r)
 	}
 
+	for _, mode := range clever.PromQLModes {
+		for _, r := range clever.PromQLResults {
+			m.PromQLQuery(mode, r)
+		}
+	}
+
 	m.ToolStart()
 	m.ToolEnd()
 	m.BatchItems("some_tool", 1, 1, 1)
@@ -186,6 +192,7 @@ func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 	m.WallRefused("x")
 	m.AddonLookup("x")
 	m.StatsToken("x")
+	m.PromQLQuery("x", "x")
 	m.ToolStart()
 	m.ToolEnd()
 	m.BatchItems("t", 1, 1, 1)
