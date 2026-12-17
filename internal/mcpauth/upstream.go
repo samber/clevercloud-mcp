@@ -46,10 +46,16 @@ type Pending struct {
 // every value is in the URL the client first sent the browser to.
 func (p *Pending) AuthorizeURL() string { return p.authorizeURL }
 
-// ClientID returns the client_id of the authorization request this MCP sign-in
-// serves, as stored when the server validated the request; empty for the app's
-// own kinds. The browser cannot change it: the stored form is only read back.
-func (p *Pending) ClientID() string { return p.form.Get(paramClientID) }
+// ClientID returns the id of the client whose authorization request this MCP
+// sign-in serves, so an app can bind what it learns at sign-in (a consent, a
+// scope choice) to that client. It is empty for the app's own kinds.
+func (p *Pending) ClientID() string {
+	if p.Kind != KindMCP {
+		return ""
+	}
+
+	return p.form.Get("client_id")
+}
 
 // SetAppData stores the app's own data in the pending sign-in: Start's state
 // for Finish, or an app step's state for its resumption. It is stored

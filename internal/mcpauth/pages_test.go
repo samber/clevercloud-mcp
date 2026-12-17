@@ -502,6 +502,47 @@ func TestPages_ErrorPageInLayout(t *testing.T) {
 	}
 }
 
+// TestPages_RenderPageWithScript: a page rendered with a script carries it
+// once, allowed by its hash alone; RenderPage never adds a script.
+func TestPages_RenderPageWithScript(t *testing.T) {
+	t.Parallel()
+
+	const script = "document.title = 'x';"
+
+	pages := fstest.MapFS{appPage: {Data: []byte(`{{define "title"}}T{{end}}{{define "main"}}<p>{{.Data}}</p>{{end}}`)}}
+	env := newFlowEnv(t, finishAs("user-1"), withBranding, func(c *mcpauth.Config) { c.PageTemplates = pages })
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/oauth/app/step", nil)
+
+	withScript := httptest.NewRecorder()
+	env.as.RenderPageWithScript(withScript, req, http.StatusOK, appPage, "d", script)
+
+	if !strings.Contains(withScript.Body.String(), "<script>"+script+"</script>") {
+		t.Errorf("page lacks its script: %s", withScript.Body)
+	}
+
+	sum := sha256.Sum256([]byte(script))
+	csp := withScript.Header().Get("Content-Security-Policy")
+
+	for _, want := range []string{"default-src 'none'", "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'", "connect-src 'self'", "frame-ancestors 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP %q lacks %q", csp, want)
+		}
+	}
+
+	if strings.Contains(csp, "unsafe-") {
+		t.Errorf("CSP %q allows unsafe script", csp)
+	}
+
+	plain := httptest.NewRecorder()
+	env.as.RenderPage(plain, req, http.StatusOK, appPage, "d")
+
+	if strings.Contains(plain.Body.String(), "<script") {
+		t.Errorf("RenderPage added a script: %s", plain.Body)
+	}
+
+	wantPageHeaders(t, "plain app page", plain.Header())
+}
+
 func TestPages_AppPageUsesLayout(t *testing.T) {
 	t.Parallel()
 
@@ -656,46 +697,5 @@ func TestPages_NameIsBidiIsolated(t *testing.T) {
 
 	if !regexp.MustCompile(`\.name\s*\{[^}]*unicode-bidi:\s*isolate`).Match(css) {
 		t.Errorf("pages.css .name rule lacks unicode-bidi: isolate")
-	}
-}
-
-// TestRenderPage_InlineScriptAllowedByHash checks that a page holding an inline
-// script gets a script-src with that script's hash only, and a page without
-// one still gets no script-src at all.
-func TestRenderPage_InlineScriptAllowedByHash(t *testing.T) {
-	t.Parallel()
-
-	const (
-		script   = "document.title = 'x';"
-		withJS   = "with-script.html"
-		withoutJ = "without-script.html"
-	)
-
-	sum := sha256.Sum256([]byte(script))
-	wantSrc := "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-
-	pages := fstest.MapFS{
-		withJS:   {Data: []byte(`{{define "title"}}A{{end}}{{define "main"}}<p>{{.Data}}</p><script>` + script + `</script>{{end}}`)},
-		withoutJ: {Data: []byte(`{{define "title"}}B{{end}}{{define "main"}}<p>{{.Data}}</p>{{end}}`)},
-	}
-	env := newFlowEnv(t, finishAs("user-1"), withBranding, func(c *mcpauth.Config) { c.PageTemplates = pages })
-
-	render := func(name, data string) http.Header {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/oauth/app/step", nil)
-		env.as.RenderPage(rec, req, http.StatusOK, name, data)
-
-		return rec.Header()
-	}
-
-	csp := render(withJS, "hi").Get("Content-Security-Policy")
-	if !strings.Contains(csp, wantSrc) || strings.Contains(csp, "unsafe-inline") {
-		t.Errorf("Content-Security-Policy %q lacks %q or holds unsafe-inline", csp, wantSrc)
-	}
-
-	// Data holding markup is escaped, so it cannot add a script to allow.
-	csp = render(withoutJ, "<script>alert(1)</script>").Get("Content-Security-Policy")
-	if strings.Contains(csp, "script-src") {
-		t.Errorf("Content-Security-Policy %q allows a script on a page that has none", csp)
 	}
 }

@@ -235,10 +235,10 @@ type app struct {
 // as every other detached revoke, so it fits the shutdown reserve.
 const revokeHookTimeout = jobs.RevokeTimeout
 
-// revokeConnection ends a connection whose token the client revoked: its grant
-// goes, and with the user's last grant the user and their Clever Cloud token.
-// It runs detached from the request, so a client hanging up mid-way does not
-// leave half of it done.
+// revokeConnection ends a connection that lost its last live token (revoked,
+// refresh token reused, or expired): its grant goes, and with the user's last
+// grant the user and their Clever Cloud token. It runs detached from the
+// request, so a client hanging up mid-way does not leave half of it done.
 func revokeConnection(ctx context.Context, acct *accounts.Service, ts *tools.Server, userID, clientID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeHookTimeout)
 	defer cancel()
@@ -324,9 +324,12 @@ func newApp(d appDeps) (*app, error) {
 	// takes; the hook runs only once both serve.
 	var toolServer *tools.Server
 
-	if acfg.OnClientRevoked == nil {
-		acfg.OnClientRevoked = func(ctx context.Context, userID, clientID string) error {
-			return revokeConnection(ctx, acct, toolServer, userID, clientID)
+	if acfg.OnGrantEnded == nil {
+		acfg.OnGrantEnded = func(ctx context.Context, userID, clientID string) {
+			if err := revokeConnection(ctx, acct, toolServer, userID, clientID); err != nil {
+				// Only the error's type: Clever Cloud error text can quote a response.
+				d.log.WarnContext(ctx, "connection end failed", slog.String("error_type", fmt.Sprintf("%T", errors.Unwrap(err))))
+			}
 		}
 	}
 

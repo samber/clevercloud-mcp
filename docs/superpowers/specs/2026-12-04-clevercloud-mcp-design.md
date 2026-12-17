@@ -110,7 +110,7 @@ Metrics         [x] Allow metrics (observability stack)
   - The primary key is (user, client). Connecting the same client again replaces that client's grant, so its existing tokens take the new scope. Two different clients keep two grants.
   - There is one stored OAuth1 token per user, shared by all that user's connections. A new sign-in replaces it and revokes the old one at Clever Cloud.
   - Revoking one connection deletes only its grant. When the user's last grant is gone, the stored OAuth1 token is revoked at Clever Cloud and the user is deleted.
-  - A client's own call to the revoke endpoint does this too: `mcpauth.Config.OnClientRevoked` runs after a successful revoke, and the server wires it to the same path (scrub cache dropped, grant deleted, last connection deletes the user). A hook failure is logged; the revoke answer stays 200.
+  - A client's own call to the revoke endpoint does this too: `mcpauth.Config.OnGrantEnded` runs once the client holds no live token of the user (after a revoke, a refresh token reuse or the expiry sweep), and the server wires it to the same path (scrub cache dropped, grant deleted, last connection deletes the user). A hook failure is logged; the revoke answer stays 200.
 
 ### Enforcement (option C)
 

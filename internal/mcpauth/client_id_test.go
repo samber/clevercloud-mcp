@@ -13,12 +13,13 @@ import (
 )
 
 const (
-	// headerClientID is where the test mux's /mcp echoes mcpauth.ClientID.
-	headerClientID = "X-Client-ID"
 	// clientC1 and clientC2 are extra registered clients, so a token's client
 	// differs from the flow client.
 	clientC1 = "c1"
 	clientC2 = "c2"
+
+	// signInUser is the user the scripted sign-ins of these tests end with.
+	signInUser = "user-1"
 )
 
 // clientIDLog collects the client ids the scripted Finish saw, by sign-in kind.
@@ -86,7 +87,7 @@ func TestPending_ClientID_FromAuthorizationRequest(t *testing.T) {
 	env := newFlowEnv(t, func(_ http.ResponseWriter, _ *http.Request, p *mcpauth.Pending) (mcpauth.FinishResult, error) {
 		seen.add(p.Kind, p.ClientID())
 
-		return mcpauth.FinishResult{UserID: "user-1"}, nil
+		return mcpauth.FinishResult{UserID: signInUser}, nil
 	})
 
 	wantCodeRedirect(t, env.approve(t, conformance.NewBrowser(t, env.srv.URL)), env.srv.URL)

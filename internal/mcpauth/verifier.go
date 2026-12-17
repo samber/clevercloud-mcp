@@ -17,8 +17,7 @@ import (
 const extraUserID = "mcpauth.user_id"
 
 // extraClientID is the auth.TokenInfo.Extra key the verifier stores the id of
-// the client the token was issued to under, read from the stored access
-// request, never from the HTTP request.
+// the client the token was issued to under.
 const extraClientID = "mcpauth.client_id"
 
 // Reasons a bearer token is refused, logged at debug.
@@ -77,7 +76,7 @@ func (s *Server) Verifier() auth.TokenVerifier {
 			Scopes:     ar.GetGrantedScopes(),
 			Expiration: sess.GetExpiresAt(fosite.AccessToken),
 			UserID:     uid,
-			Extra:      map[string]any{extraUserID: uid, extraClientID: ar.GetClient().GetID()},
+			Extra:      map[string]any{extraUserID: uid, extraClientID: requesterClientID(ar)},
 		}, nil
 	}
 }
@@ -143,7 +142,7 @@ func UserID(ctx context.Context) (string, bool) {
 }
 
 // ClientID returns the id of the client the request's bearer token was issued
-// to, as the verifier stored it in ctx; ok is false without one.
+// to, as the verifier stored it in ctx; ok is false without a token.
 func ClientID(ctx context.Context) (string, bool) {
 	ti := auth.TokenInfoFromContext(ctx)
 	if ti == nil {

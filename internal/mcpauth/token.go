@@ -3,7 +3,6 @@ package mcpauth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -41,7 +40,10 @@ var (
 // any grant check, so a refused client never learns whether its code or
 // refresh token is valid.
 func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// A refresh token reused past its window revokes its whole family: the
+	// pair that loses its last live token is reported by refuseToken, before
+	// the refusal is written.
+	ctx, _ := withEndedGrants(r.Context())
 	// fosite sets no-store on its own answers; this covers every path.
 	w.Header().Set("Cache-Control", cacheControlNoStore)
 
@@ -96,6 +98,7 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) refuseToken(ctx context.Context, w http.ResponseWriter, r *http.Request, ar fosite.AccessRequester, err error) {
 	err = unverifiableGrant(r.PostForm.Get(paramGrantType), err)
 
+	s.st.fireEnded(ctx, endedGrantsOf(ctx))
 	s.logTokenError(ctx, r, ar, err)
 	s.provider.WriteAccessError(ctx, w, ar, err)
 }
@@ -197,7 +200,9 @@ func isForm(r *http.Request) bool {
 // looked up. Revoking either token of a grant revokes the access and the
 // refresh tokens of the grant; a token of another client is left alone.
 func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	// The pair whose tokens the revocation deactivates is reported before the
+	// answer is written.
+	ctx, ended := withEndedGrants(r.Context())
 
 	w.Header().Set("Cache-Control", cacheControlNoStore)
 
@@ -208,72 +213,15 @@ func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBody)
 
-	// The connection is read before the revocation: afterwards the token is
-	// gone. A token that does not introspect (unknown, expired) names none.
-	owner := s.tokenOwner(ctx, r)
-
 	err := s.provider.NewRevocationRequest(ctx, r)
 	if err != nil {
 		s.logRevocationError(ctx, err)
 	} else {
 		s.log.InfoContext(ctx, "mcpauth: revocation request served")
-		s.clientRevoked(ctx, owner)
 	}
 
+	s.st.fireEnded(ctx, ended)
 	s.writeRevocation(ctx, w, err)
-}
-
-// connection is the user and client a token was issued to.
-type connection struct{ userID, clientID string }
-
-// tokenOwner returns the connection of the token a revocation request names,
-// or the zero connection. The form is parsed here; fosite reads it again.
-func (s *Server) tokenOwner(ctx context.Context, r *http.Request) connection {
-	if s.cfg.OnClientRevoked == nil {
-		return connection{}
-	}
-
-	if err := r.ParseForm(); err != nil {
-		return connection{}
-	}
-
-	token := r.PostForm.Get("token")
-	if token == "" {
-		return connection{}
-	}
-
-	// Introspection serves access tokens only (refresh validation is off), so
-	// the rows are read by signature: an access token first, then a refresh
-	// token. A token found under neither names no connection.
-	req, err := s.st.GetAccessTokenSession(ctx, s.signatures.AccessTokenSignature(ctx, token), nil)
-	if err != nil {
-		req, err = s.st.GetRefreshTokenSession(ctx, s.signatures.RefreshTokenSignature(ctx, token), nil)
-	}
-
-	if err != nil || req.GetSession() == nil || req.GetClient() == nil {
-		return connection{}
-	}
-
-	return connection{userID: req.GetSession().GetSubject(), clientID: req.GetClient().GetID()}
-}
-
-// tokenSignatures is the part of fosite's HMAC strategy tokenOwner needs.
-type tokenSignatures interface {
-	AccessTokenSignature(ctx context.Context, token string) string
-	RefreshTokenSignature(ctx context.Context, token string) string
-}
-
-// clientRevoked runs the app's hook for a connection whose token was revoked.
-// fosite revokes only the authenticated client's own tokens and answers an
-// error otherwise, so a served revocation is the token owner's own.
-func (s *Server) clientRevoked(ctx context.Context, c connection) {
-	if s.cfg.OnClientRevoked == nil || c.userID == "" || c.clientID == "" {
-		return
-	}
-
-	if err := s.cfg.OnClientRevoked(ctx, c.userID, c.clientID); err != nil {
-		s.log.WarnContext(ctx, "mcpauth: revoke hook failed", slog.String("client_id", c.clientID), slog.String("error_type", fmt.Sprintf("%T", err)))
-	}
 }
 
 // writeRevocation answers a revocation request. fosite's own writer answers

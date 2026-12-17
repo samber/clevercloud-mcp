@@ -66,8 +66,6 @@ type Server struct {
 	// authenticateClient delegates to.
 	provider fosite.OAuth2Provider
 	fosite   *fosite.Fosite
-	// signatures turns a token into the signature its row is stored under.
-	signatures tokenSignatures
 }
 
 // New validates cfg and builds the server.
@@ -93,6 +91,7 @@ func New(cfg Config, st *Store, up Upstream) (*Server, error) {
 	}
 
 	st.SetScope(cfg.Scope)
+	st.SetGrantEnded(cfg.OnGrantEnded)
 
 	pages, err := parsePages(cfg.PageTemplates)
 	if err != nil {
@@ -181,10 +180,7 @@ func (s *Server) buildProvider() error {
 	}
 
 	storage := &fositeStore{Store: s.st, clients: s.clients, log: s.log, resource: s.cfg.Resource}
-	hmac := compose.NewOAuth2HMACStrategy(fcfg)
-	s.signatures = hmac
-
-	provider := compose.Compose(fcfg, storage, hmac,
+	provider := compose.Compose(fcfg, storage, compose.NewOAuth2HMACStrategy(fcfg),
 		compose.OAuth2AuthorizeExplicitFactory,
 		compose.OAuth2RefreshTokenGrantFactory,
 		compose.OAuth2TokenRevocationFactory,
