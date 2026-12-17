@@ -59,12 +59,12 @@
 - `internal/grants`: `Grant` (access, org mode, resource mode, metrics switch, listed ids), `Class`, `Kind`, `Ref`. `Allows(class, ref)` returns typed errors (`ErrReadOnly`, `ErrMetricsDisabled`, `ErrOrgNotGranted`, `ErrResourceNotGranted`, `ErrInvalidRequest`).
   - Zero grant allows nothing. Listed ids matched without their org: wall takes org from the route, Clever Cloud 404s a mismatch.
   - Org-level ref under a resource selection allows `ClassRead` only.
-- `internal/jobs`: per-minute flush of batched `last_seen_at` and census (`store.Census`: users, connections, active 1 h and 24 h); hourly `mcpauth` expired-row cleanup; daily purge. `WithObserver` reports runs and purged rows.
+- `internal/jobs`: per-minute flush of batched `last_seen_at` and census (`store.Census`: users, MCP clients by source, connections, active 1 h and 24 h; aggregate counts only); hourly `mcpauth` expired-row cleanup; daily purge. `WithObserver` reports runs and purged rows.
   - Purge: users inactive 180 days (rows deleted first, then token revoked, guarded against reconnects); `mcpauth` clients unused 180 days or never used after 24 h; then `DeleteOrphanGrants`.
 - `internal/limits`: per-user read/write token buckets (burst = per-minute count), global bucket, per-user write lock. In memory.
 - `internal/mask`: `EnvValue`, `AddonValue`, `Scrubber`. Guarantees and limits in `doc.go`.
 - `internal/mcpauth`: OAuth authorization server: metadata, CIMD, DCR, consent, upstream callback, token, revoke, bearer verifier. `Pending.ClientID()` and `mcpauth.ClientID(ctx)` give the client for grants; `Config.OnClientRevoked` tells the app which connection a served revoke ended. Reference: `internal/mcpauth/README.md`.
-- `internal/obs`: Prometheus metrics (namespace `clevercloud_mcp`), `Transport` records every upstream call. `features.go`: feature metrics (wall, caches, batches, logs, sign-in, selection, grants, census, jobs). `*Metrics` implements `clever.Observer`, `cleverauth.Observer`, `jobs.Observer`. `TestMetricsDocTableMatchesRegistered` pins the table in `docs/self-hosting.md`.
+- `internal/obs`: Prometheus metrics (namespace `clevercloud_mcp`), `Transport` records every upstream call. `features.go`: feature metrics (wall, caches, batches, logs, sign-in, selection, grants, census, jobs). `stats.go`: `RegisterConfig`, one `config_<setting>` gauge per numeric or on/off setting, wired by `configSettings` in `cmd/clevercloud-mcp/configmetrics.go` (`TestConfigSettingsDocumented` pins the table rows; `TestMetricsDocTableMatchesRegistered` skips them). `*Metrics` implements `clever.Observer`, `cleverauth.Observer`, `jobs.Observer`. `TestMetricsDocTableMatchesRegistered` pins the table in `docs/self-hosting.md`.
 - `internal/store`: SQLite store, embedded migrations (`migrations/*.sql`). Tables `users` (id, `clever_id`), `clever_tokens` (sealed token + secret, AAD = user id), `grants`, `grant_items`.
   - `AuthStore` opens the `mcpauth` store on the same database. `mcpauth` migrations (recorded as `mcpauth/NNN_*.sql`) run before the app's.
   - `Open` refuses a database recording a migration this binary does not embed (`ErrUnknownMigration`). Never delete such a file.
@@ -169,6 +169,7 @@ Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-
 - Every tool needs a `title` and explicit `readOnlyHint`, `destructiveHint`, `openWorldHint` (`TestToolAnnotations`).
 - Flags stay in sync with the configuration table in `docs/self-hosting.md`.
 - Metrics and label values stay in sync with the metrics table in `docs/self-hosting.md` (`TestMetricsDocTableMatchesRegistered`).
+- Every new numeric or on/off flag gets a `config_*` gauge in `configSettings` (never a secret, URL or name). Database gauges are aggregate counts: never a per-user or per-client label.
 - Every new feature adds metrics. Label values come from a fixed list owned by code, never an id, name or error text; warn the owner above 5k series.
 - Conventional Commits.
 

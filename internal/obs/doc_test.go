@@ -100,7 +100,19 @@ func parseDocMetrics(t *testing.T) map[string]docMetric {
 		out["clevercloud_mcp_"+m[1]] = row
 	}
 
-	return out
+	return withoutConfigRows(out)
+}
+
+// withoutConfigRows drops the config_* rows: those gauges are registered by the
+// binary's wiring, not by NewMetrics, and cmd/clevercloud-mcp pins their rows.
+func withoutConfigRows(rows map[string]docMetric) map[string]docMetric {
+	for name := range rows {
+		if strings.HasPrefix(name, "clevercloud_mcp_"+configPrefix) {
+			delete(rows, name)
+		}
+	}
+
+	return rows
 }
 
 // TestMetricsDocTableMatchesRegistered keeps docs/self-hosting.md and the
@@ -231,6 +243,7 @@ func checkOwnedValues(t *testing.T, documented map[string]docMetric) {
 		"clevercloud_mcp_selections_total":           {labelResult: SelectionResults},
 		metricGrantSwitches:                          {labelSwitch: GrantSwitches},
 		"clevercloud_mcp_active_users":               {labelWindow: ActiveWindows},
+		"clevercloud_mcp_mcp_clients":                {labelSource: ClientSources},
 		"clevercloud_mcp_job_runs_total":             {labelJob: JobNames, labelResult: JobResults},
 		"clevercloud_mcp_purged_total":               {labelKind: PurgeKinds},
 		"clevercloud_mcp_oauth_grants_total":         {labelKind: {mcpauth.GrantAuthorizationCode, mcpauth.GrantRefreshToken}},

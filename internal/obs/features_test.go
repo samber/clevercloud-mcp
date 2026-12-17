@@ -8,6 +8,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/store"
 )
 
 const (
@@ -56,7 +57,7 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 		}
 	}
 
-	m.Census(1, 1, 1, 1)
+	m.Census(store.Census{Users: 1, Connections: 1, ClientsCIMD: 1, ClientsDCR: 1, ActiveHour: 1, ActiveDay: 1})
 
 	for _, job := range JobNames {
 		m.JobRun(job, nil)
@@ -113,7 +114,7 @@ func TestFeatureMetrics_Record(t *testing.T) {
 	m.WallRefused("read_only")
 	m.BatchItems("restart_applications", 3, 1, 2)
 	m.GrantSaved("write", "only", "all", true, false, true)
-	m.Census(7, 9, 2, 5)
+	m.Census(store.Census{Users: 7, Connections: 9, ClientsCIMD: 3, ClientsDCR: 4, ActiveHour: 2, ActiveDay: 5})
 	m.JobRun(JobPurge, errors.New("failed"))
 	m.Purged(PurgedUsers, 3)
 	m.Purged(PurgedClients, 0)
@@ -135,6 +136,8 @@ func TestFeatureMetrics_Record(t *testing.T) {
 		{metricGrantSwitches, map[string]string{labelSwitch: "delete"}, 1},
 		{"clevercloud_mcp_connected_users", map[string]string{}, 7},
 		{"clevercloud_mcp_connections", map[string]string{}, 9},
+		{"clevercloud_mcp_mcp_clients", map[string]string{"source": "cimd"}, 3},
+		{"clevercloud_mcp_mcp_clients", map[string]string{"source": "dcr"}, 4},
 		{"clevercloud_mcp_active_users", map[string]string{"window": "1h"}, 2},
 		{"clevercloud_mcp_active_users", map[string]string{"window": "24h"}, 5},
 		{"clevercloud_mcp_job_runs_total", map[string]string{"job": "purge", "result": "error"}, 1},
@@ -194,7 +197,7 @@ func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 	m.SignIn("x")
 	m.Selection("x")
 	m.GrantSaved("a", "b", "c", true, true, true)
-	m.Census(1, 1, 1, 1)
+	m.Census(store.Census{Users: 1, Connections: 1, ClientsCIMD: 1, ClientsDCR: 1, ActiveHour: 1, ActiveDay: 1})
 	m.JobRun("x", nil)
 	m.Purged("x", 1)
 }

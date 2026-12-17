@@ -9,13 +9,14 @@ import (
 
 	"github.com/samber/clevercloud-mcp/internal/grants"
 	"github.com/samber/clevercloud-mcp/internal/obs"
+	"github.com/samber/clevercloud-mcp/internal/store"
 )
 
 // recorder keeps what the jobs report.
 type recorder struct {
 	runs    []string
 	purged  map[string]int
-	census  [4]int
+	census  store.Census
 	censusN int
 }
 
@@ -32,8 +33,8 @@ func (r *recorder) JobRun(job string, err error) {
 
 func (r *recorder) Purged(kind string, n int) { r.purged[kind] += n }
 
-func (r *recorder) Census(users, connections, activeHour, activeDay int) {
-	r.census = [4]int{users, connections, activeHour, activeDay}
+func (r *recorder) Census(c store.Census) {
+	r.census = c
 	r.censusN++
 }
 
@@ -58,8 +59,8 @@ func TestRunner_ReportsCensus(t *testing.T) {
 		t.Fatalf("census reported %d times, want 1", rec.censusN)
 	}
 
-	// Two fixture users, one grant, both users seen just now.
-	if want := [4]int{2, 1, 2, 2}; rec.census != want {
+	// Two fixture users, one DCR client, one grant, both users seen just now.
+	if want := (store.Census{Users: 2, ClientsDCR: 1, Connections: 1, ActiveHour: 2, ActiveDay: 2}); rec.census != want {
 		t.Errorf("census = %v, want %v", rec.census, want)
 	}
 

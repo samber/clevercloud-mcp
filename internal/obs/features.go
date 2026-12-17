@@ -4,6 +4,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/store"
 )
 
 // Label names of the feature metrics. Like every label here, none carries a
@@ -136,6 +137,7 @@ type featureMetrics struct {
 
 	users       prometheus.Gauge
 	connections prometheus.Gauge
+	clients     *prometheus.GaugeVec
 	activeUsers *prometheus.GaugeVec
 	jobRuns     *prometheus.CounterVec
 	purged      *prometheus.CounterVec
@@ -179,6 +181,10 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 
 		users:       gauge("connected_users", "Users with a stored Clever Cloud token, read at each census."),
 		connections: gauge("connections", "Connections (one per user and MCP client), read at each census."),
+		clients: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: namespace, Name: "mcp_clients",
+			Help: "MCP clients known to the authorization server, by registration source (cimd, dcr), read at each census.",
+		}, []string{labelSource}),
 		activeUsers: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: namespace, Name: "active_users",
 			Help: "Users last seen within the window (1h, 24h), read at each census.",
@@ -190,7 +196,7 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.toolsInFlight, f.batchItems,
 		f.logReadsInFlight, f.logReadsRefused, f.logLinesSkipped, f.scrubEntries, f.retiredValues,
 		f.signIns, f.selections, f.grantsSaved, f.grantSwitches,
-		f.users, f.connections, f.activeUsers, f.jobRuns, f.purged)
+		f.users, f.connections, f.clients, f.activeUsers, f.jobRuns, f.purged)
 
 	return f
 }
@@ -335,16 +341,19 @@ func (m *Metrics) GrantSaved(access, orgs, resources string, metrics, billing, d
 	}
 }
 
-// Census records the user and connection counts read from the database.
-func (m *Metrics) Census(users, connections, activeHour, activeDay int) {
+// Census records the counts read from the database. Aggregates only: no label
+// carries a user or client identifier.
+func (m *Metrics) Census(c store.Census) {
 	if m == nil {
 		return
 	}
 
-	m.f.users.Set(float64(users))
-	m.f.connections.Set(float64(connections))
-	m.f.activeUsers.WithLabelValues(ActiveHour).Set(float64(activeHour))
-	m.f.activeUsers.WithLabelValues(ActiveDay).Set(float64(activeDay))
+	m.f.users.Set(float64(c.Users))
+	m.f.connections.Set(float64(c.Connections))
+	m.f.clients.WithLabelValues(ClientCIMD).Set(float64(c.ClientsCIMD))
+	m.f.clients.WithLabelValues(ClientDCR).Set(float64(c.ClientsDCR))
+	m.f.activeUsers.WithLabelValues(ActiveHour).Set(float64(c.ActiveHour))
+	m.f.activeUsers.WithLabelValues(ActiveDay).Set(float64(c.ActiveDay))
 }
 
 // JobRun records one run of a background job.
