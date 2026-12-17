@@ -59,7 +59,7 @@ What is not guaranteed:
 
 ## Clever Cloud sign-in and tokens
 
-- The server is an OAuth 1.0a consumer. It needs the rights `access_personal_information`, `access_organisations`, `manage_organisations_applications` and `manage_organisations_services`, and never bills, members, SSH keys, password or organisation management. The operator sets the rights when registering the consumer.
+- The server is an OAuth 1.0a consumer. It needs the rights `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services`, `access_organisations_credit_count`, `access_organisations_bills` and `access_organisations_consumption_statistics`: the last three only read credits, invoices and consumption. It never holds the rights to members, SSH keys, password or organisation management. The operator sets the rights when registering the consumer.
 - During sign-in, the request token secret is encrypted with the keyring before it is parked with the sign-in in progress. OAuth 1.0a has no `state`, so the server adds one to its callback URL to find the sign-in again.
 - After the exchange, the server reads who signed in and their account, then stores the access token and its secret, encrypted with AES-256-GCM under a rotatable keyring, bound to the user they belong to (the user id is the additional data). A copy of the database alone does not reveal them. Keys rotate with `genkey` and `rekey`.
 - One token per user serves all their connections. A new sign-in replaces it and revokes the previous one at Clever Cloud.

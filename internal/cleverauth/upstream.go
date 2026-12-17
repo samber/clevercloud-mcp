@@ -89,14 +89,19 @@ const (
 
 // RequiredRights are the OAuth 1.0a rights the consumer registered in the Clever
 // Cloud console must hold, no more and no less: the flow cannot choose them, the
-// console's registration does. They are the minimum of the tool set: no bills,
-// members, SSH keys, password or organisation management. The documentation
+// console's registration does. They are the minimum of the tool set: credits,
+// invoices and consumption are read-only; no members, SSH keys, password or
+// organisation management. The documentation
 // lists them for the operator and the live check at deployment verifies them.
 var RequiredRights = []string{
 	"access_personal_information",
 	"access_organisations",
 	"manage_organisations_applications",
 	"manage_organisations_services",
+	// Read-only billing rights: credits, invoices and consumption statistics.
+	"access_organisations_credit_count",
+	"access_organisations_bills",
+	"access_organisations_consumption_statistics",
 }
 
 //go:embed templates/*.html

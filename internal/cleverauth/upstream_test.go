@@ -150,6 +150,7 @@ func TestFinish_RequestedRightsMatchConstraint(t *testing.T) {
 	want := []string{
 		"access_personal_information", "access_organisations",
 		"manage_organisations_applications", "manage_organisations_services",
+		"access_organisations_credit_count", "access_organisations_bills", "access_organisations_consumption_statistics",
 	}
 	if !reflect.DeepEqual(cleverauth.RequiredRights, want) {
 		t.Fatalf("RequiredRights = %v, want %v", cleverauth.RequiredRights, want)

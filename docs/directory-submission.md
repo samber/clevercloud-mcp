@@ -33,7 +33,7 @@ The server exposes 35 tools: `list_organisations`, `list_applications`, `get_app
 
 ## What the owner provides
 
-1. **Clever Cloud OAuth consumer.** Register the consumer in the Clever Cloud console with exactly the four rights in `cleverauth.RequiredRights`: `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services`. See [self-hosting](self-hosting.md). The consumer must be usable by accounts other than its owner.
+1. **Clever Cloud OAuth consumer.** Register the consumer in the Clever Cloud console with exactly the seven rights in `cleverauth.RequiredRights`: `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services`, `access_organisations_credit_count`, `access_organisations_bills` and `access_organisations_consumption_statistics`. See [self-hosting](self-hosting.md). The consumer must be usable by accounts other than its owner.
 2. **Reviewer account.** A dedicated Clever Cloud account that owns a sample organisation with one small application and one add-on, with no MFA prompt, SMS code or private network. The sample data must be disposable: the review redeploys the application. Enter its sign-in only in the portals (Claude: review details; OpenAI: dashboard), never in this repository or the ZIPs.
 3. **Demo video.** OpenAI asks for a recording URL that shows the five positive cases below. The package carries no `demo_recording_url`: the owner supplies the URL in the dashboard.
 4. **Privacy and terms URLs.** `https://clevercloud-mcp.samber.dev/privacy` and `/terms`, served by the site.
