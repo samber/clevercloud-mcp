@@ -564,7 +564,9 @@ func (u *Upstream) signedIn(ctx context.Context, access clever.Credentials, p *m
 	}
 
 	if previous.Token != "" && previous.Token != access.Token {
-		u.revokeToken(ctx, access, previous.Token, "the replaced token")
+		// Signed by the replaced token itself: Clever Cloud lets a token that is
+		// not almighty revoke only itself, so the new token would get a 403.
+		u.revokeToken(ctx, clever.Credentials{Token: previous.Token, Secret: previous.Secret}, previous.Token, "the replaced token")
 	}
 
 	p.SetAppData(data)
@@ -592,7 +594,9 @@ func (u *Upstream) cleverFailurePage(ctx context.Context, err error, p *mcpauth.
 	return &pg
 }
 
-// revokeToken revokes target at Clever Cloud, signing as cred. It runs detached
+// revokeToken revokes target at Clever Cloud, signing as cred; cred must be
+// target's own credentials, since a token that is not almighty can revoke only
+// itself. It runs detached
 // from the request, so a browser that leaves does not cancel it, and within
 // RevokeTimeout. A failure is only logged: the user can still remove the
 // application in the console.

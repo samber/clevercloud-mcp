@@ -371,13 +371,22 @@ func (c *call) handleAccessToken() {
 	})
 }
 
-// handleRevokeToken is DELETE /v2/self/tokens/{token}.
+// handleRevokeToken is DELETE /v2/self/tokens/{token}. Like Clever Cloud for a
+// token that is not almighty (the fake mints none), a token can only revoke
+// itself: a request signed by another token of the same user answers 403.
 func (c *call) handleRevokeToken() {
 	target := c.params["token"]
 
 	c.s.mu.Lock()
 	state, known := c.s.tokens[target]
 	allowed := known && state.kind == kindAccess && state.user == c.userID
+
+	if allowed && target != c.auth.token {
+		c.s.mu.Unlock()
+		writeError(c.w, http.StatusForbidden, "only the token itself can be revoked")
+
+		return
+	}
 
 	if allowed {
 		delete(c.s.tokens, target)
