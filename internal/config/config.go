@@ -43,10 +43,10 @@ const (
 	defaultRateLimitWrites = 30
 	// defaultRateLimitGlobal is per minute across all users, so one instance stays under the upstream API's shared quota.
 	defaultRateLimitGlobal = 1200
-	// defaultMaxInFlight bounds the requests the main listener serves at once, long-lived
+	// defaultMaxInFlightRequests bounds the requests the main listener serves at once, long-lived
 	// subscriptions/listen streams included: each holds a goroutine and a connection, and the
 	// stop waits for all of them. One instance serves a thousand connected assistants.
-	defaultMaxInFlight = 1000
+	defaultMaxInFlightRequests = 1000
 	// minMetricsPasswordLen resists online brute force on the basic-auth metrics endpoint.
 	minMetricsPasswordLen = 16
 
@@ -76,7 +76,7 @@ const (
 	flagRateLimitReads      = "rate-limit-reads"
 	flagRateLimitWrites     = "rate-limit-writes"
 	flagRateLimitGlobal     = "rate-limit-global"
-	flagMaxInFlight         = "max-in-flight"
+	flagMaxInFlightRequests = "max-in-flight-requests"
 	flagSiteURL             = "site-url"
 	flagOpenAIAppsChallenge = "openai-apps-challenge"
 )
@@ -119,9 +119,9 @@ type Config struct {
 	RateLimitWrites int
 	// RateLimitGlobal caps requests per minute across all users.
 	RateLimitGlobal int
-	// MaxInFlight caps the requests the main listener serves at once; the next
+	// MaxInFlightRequests caps the requests the main listener serves at once; the next
 	// one is refused with a 503 until one ends.
-	MaxInFlight int
+	MaxInFlightRequests int
 	// SiteURL is where GET / redirects; required by serve, nil for the offline commands.
 	SiteURL *url.URL
 	// OpenAIAppsChallenge is the domain-verification token served at
@@ -182,7 +182,7 @@ func (c Config) logAttrs() []slog.Attr {
 		slog.Int("rate_limit_reads", c.RateLimitReads),
 		slog.Int("rate_limit_writes", c.RateLimitWrites),
 		slog.Int("rate_limit_global", c.RateLimitGlobal),
-		slog.Int("max_in_flight", c.MaxInFlight),
+		slog.Int("max_in_flight_requests", c.MaxInFlightRequests),
 		slog.String("site_url", printedURL(c.SiteURL)),
 		slog.String("openai_apps_challenge", c.OpenAIAppsChallenge),
 		// A count only: an argument names a user (disconnect).
@@ -213,7 +213,7 @@ type raw struct {
 	siteURL, openAIAppsChallenge                                       string
 	enableDCR, metrics                                                 bool
 	rateLimitReads, rateLimitWrites, rateLimitGlobal                   int
-	maxInFlight                                                        int
+	maxInFlightRequests                                                int
 }
 
 // newFlagSet registers every flag with its default taken from the env var when
@@ -278,7 +278,7 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	integer(&r.rateLimitReads, flagRateLimitReads, defaultRateLimitReads, "per-user reads per minute")
 	integer(&r.rateLimitWrites, flagRateLimitWrites, defaultRateLimitWrites, "per-user writes per minute")
 	integer(&r.rateLimitGlobal, flagRateLimitGlobal, defaultRateLimitGlobal, "requests per minute across all users")
-	integer(&r.maxInFlight, flagMaxInFlight, defaultMaxInFlight, "requests served at once by the main listener")
+	integer(&r.maxInFlightRequests, flagMaxInFlightRequests, defaultMaxInFlightRequests, "requests served at once by the main listener")
 	str(&r.siteURL, flagSiteURL, "", "website URL that GET / redirects to")
 	str(&r.openAIAppsChallenge, flagOpenAIAppsChallenge, "", "OpenAI domain-verification token served at /.well-known/openai-apps-challenge (empty: 404)")
 
@@ -400,7 +400,7 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 		RateLimitReads:       r.rateLimitReads,
 		RateLimitWrites:      r.rateLimitWrites,
 		RateLimitGlobal:      r.rateLimitGlobal,
-		MaxInFlight:          r.maxInFlight,
+		MaxInFlightRequests:  r.maxInFlightRequests,
 		// Surrounding whitespace, such as a newline from a secret file, is cut.
 		OpenAIAppsChallenge: strings.TrimSpace(r.openAIAppsChallenge),
 		Args:                fs.Args(),
@@ -431,8 +431,8 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 
 	errs = append(errs, validateRates(cfg)...)
 
-	if cfg.MaxInFlight <= 0 {
-		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlight, cfg.MaxInFlight))
+	if cfg.MaxInFlightRequests <= 0 {
+		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlightRequests, cfg.MaxInFlightRequests))
 	}
 
 	if !strings.HasPrefix(cfg.MetricsPath, "/") {

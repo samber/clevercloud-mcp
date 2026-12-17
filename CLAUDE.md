@@ -16,7 +16,7 @@
   - `TestConformanceWiring` runs the shared `mcpauth` suite against the real wiring with the suite's own fake upstream (no form for the selection page).
   - `TestEndToEnd_*` (`e2e_test.go`) cover sign-in, selection, tool call, per-client selections, binding cookie, no credential in logs or metrics.
   - `version.go` `main.version`, stamped by `make build` (`git describe`); empty falls back to build info (module version, 12-char VCS revision with `-dirty`, then `dev`). `userAgent()` sends `clevercloud-mcp/<version>` to Clever Cloud.
-  - `--max-in-flight` (default 1000): `inFlight.capped` refuses the request beyond it on the main listener with a 503 and `Retry-After`; streams count; the metrics listener is not capped.
+  - `--max-in-flight-requests` (default 1000): `inFlight.capped` refuses the request beyond it on the main listener with a 503 and `Retry-After`; streams count; the metrics listener is not capped.
   - Shutdown (`shutdown.go`) ends within `shutdownTimeout` (1 min). At the signal: jobs stop taking work, `subscriptions/listen` streams end (`Draining`), requests in flight keep running.
   - Drain deadline = 1 min minus `shutdownReserve` (7 s: longest revoke bound + `shutdownReserveMargin` 2 s): request base context canceled, connections closed, handlers awaited (`inFlight`). Jobs end, store closes last. Canceled requests make `serve` exit non-zero.
   - Every revoke a stop may run (`cleverauth.RevokeTimeout`, `jobs.RevokeTimeout`, `revokeHookTimeout`, 5 s) fits the reserve with the margin; `TestRevokeTimeoutsFitShutdownReserve` pins it.

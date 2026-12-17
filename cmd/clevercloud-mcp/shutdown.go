@@ -109,7 +109,7 @@ func (f *inFlight) track(h http.Handler) http.Handler {
 func (f *inFlight) capped(h http.Handler, limit int, m *obs.Metrics) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !f.begin(limit) {
-			m.RequestRejected(obs.RejectInFlightLimit)
+			m.RequestRefused()
 			w.Header().Set("Retry-After", busyRetryAfter)
 			http.Error(w, "server busy, retry shortly", http.StatusServiceUnavailable)
 
@@ -118,8 +118,8 @@ func (f *inFlight) capped(h http.Handler, limit int, m *obs.Metrics) http.Handle
 
 		defer f.end()
 
-		m.InFlightStart()
-		defer m.InFlightEnd()
+		m.RequestStarted()
+		defer m.RequestFinished()
 
 		h.ServeHTTP(w, r)
 	})

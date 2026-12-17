@@ -108,8 +108,8 @@ func TestLoad_Defaults(t *testing.T) {
 		t.Errorf("RateLimitGlobal = %d, want 1200", cfg.RateLimitGlobal)
 	}
 
-	if cfg.MaxInFlight != 1000 {
-		t.Errorf("MaxInFlight = %d, want 1000", cfg.MaxInFlight)
+	if cfg.MaxInFlightRequests != 1000 {
+		t.Errorf("MaxInFlightRequests = %d, want 1000", cfg.MaxInFlightRequests)
 	}
 }
 
@@ -553,8 +553,8 @@ func TestLoad_InvalidValues(t *testing.T) {
 		"zero reads":         withArgs("--rate-limit-reads=0"),
 		"negative writes":    withArgs("--rate-limit-writes=-1"),
 		"zero global":        withArgs("--rate-limit-global=0"),
-		"zero in flight":     withArgs("--max-in-flight=0"),
-		"negative in flight": withArgs("--max-in-flight=-1"),
+		"zero in flight":     withArgs("--max-in-flight-requests=0"),
+		"negative in flight": withArgs("--max-in-flight-requests=-1"),
 		"metrics path slash": withArgs("--metrics-path=metrics"),
 	}
 	for name, args := range cases {
@@ -1022,21 +1022,21 @@ func TestConfigPrintingRedactsSecrets(t *testing.T) {
 func TestLoad_MaxInFlight(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := Load(CmdServe, withArgs("--max-in-flight=5"), envFunc(nil))
+	cfg, err := Load(CmdServe, withArgs("--max-in-flight-requests=5"), envFunc(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if cfg.MaxInFlight != 5 {
-		t.Errorf("flag: MaxInFlight = %d, want 5", cfg.MaxInFlight)
+	if cfg.MaxInFlightRequests != 5 {
+		t.Errorf("flag: MaxInFlightRequests = %d, want 5", cfg.MaxInFlightRequests)
 	}
 
-	cfg, err = Load(CmdServe, withArgs(), envFunc(map[string]string{"MAX_IN_FLIGHT": "7"}))
+	cfg, err = Load(CmdServe, withArgs(), envFunc(map[string]string{"MAX_IN_FLIGHT_REQUESTS": "7"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if cfg.MaxInFlight != 7 {
-		t.Errorf("env: MaxInFlight = %d, want 7", cfg.MaxInFlight)
+	if cfg.MaxInFlightRequests != 7 {
+		t.Errorf("env: MaxInFlightRequests = %d, want 7", cfg.MaxInFlightRequests)
 	}
 }

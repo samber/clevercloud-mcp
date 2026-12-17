@@ -223,7 +223,6 @@ func checkOwnedValues(t *testing.T, documented map[string]docMetric) {
 		"clevercloud_mcp_tool_calls_total":           {labelStatus: ToolStatuses},
 		"clevercloud_mcp_upstream_calls_total":       {labelOperation: upstreamOperations(), labelStatus: upstreamStatusClasses()},
 		"clevercloud_mcp_rate_limited_total":         {labelKind: RateKinds},
-		"clevercloud_mcp_requests_rejected_total":    {labelReason: RejectReasons},
 		"clevercloud_mcp_wall_refusals_total":        {labelReason: clever.WallClasses},
 		"clevercloud_mcp_addon_lookups_total":        {labelResult: clever.AddonLookupResults},
 		"clevercloud_mcp_stats_token_requests_total": {labelResult: clever.StatsTokenResults},
@@ -278,9 +277,10 @@ func exerciseDocumented(m *Metrics, documented map[string]docMetric) {
 		m.RateLimited(kind)
 	}
 
-	for _, reason := range RejectReasons {
-		m.RequestRejected(reason)
-	}
+	m.RequestStarted()
+	m.RequestFinished()
+	m.RequestRefused()
+	m.SetMaxInFlight(1)
 
 	exerciseFeatures(m, documented)
 
