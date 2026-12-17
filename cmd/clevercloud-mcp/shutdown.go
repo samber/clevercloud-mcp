@@ -15,6 +15,7 @@ import (
 
 	"github.com/samber/clevercloud-mcp/internal/cleverauth"
 	"github.com/samber/clevercloud-mcp/internal/jobs"
+	"github.com/samber/clevercloud-mcp/internal/obs"
 )
 
 const (
@@ -83,25 +84,64 @@ func newInFlight() *inFlight {
 	return &inFlight{idle: idle}
 }
 
-// track counts h's requests while their handler runs.
+// noLimit makes begin accept every request.
+const noLimit = 0
+
+// busyRetryAfter tells a refused client to retry in one second: a slot frees
+// as soon as any request ends, and a stream that never ends is not the
+// client's to wait for.
+const busyRetryAfter = "1"
+
+// track counts h's requests while their handler runs, with no limit.
 func (f *inFlight) track(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.begin()
+		f.begin(noLimit)
 		defer f.end()
 
 		h.ServeHTTP(w, r)
 	})
 }
 
-func (f *inFlight) begin() {
+// capped counts h's requests like track and refuses, with a 503 and a
+// Retry-After, the request that would make more than limit run at once. The
+// check and the count are one step, so concurrent requests never pass the
+// limit together. m (nullable) records the gauge and the refusals.
+func (f *inFlight) capped(h http.Handler, limit int, m *obs.Metrics) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !f.begin(limit) {
+			m.RequestRejected(obs.RejectInFlightLimit)
+			w.Header().Set("Retry-After", busyRetryAfter)
+			http.Error(w, "server busy, retry shortly", http.StatusServiceUnavailable)
+
+			return
+		}
+
+		defer f.end()
+
+		m.InFlightStart()
+		defer m.InFlightEnd()
+
+		h.ServeHTTP(w, r)
+	})
+}
+
+// begin counts one more running handler. It returns false, counting nothing,
+// when limit is above noLimit and that many handlers already run.
+func (f *inFlight) begin(limit int) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if limit > noLimit && f.n >= limit {
+		return false
+	}
 
 	if f.n == 0 {
 		f.idle = make(chan struct{})
 	}
 
 	f.n++
+
+	return true
 }
 
 func (f *inFlight) end() {
