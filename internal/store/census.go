@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/samber/clevercloud-mcp/internal/mcpauth"
 )
 
 const (
@@ -14,10 +16,14 @@ const (
 	activeDayWindow  = 24 * time.Hour
 )
 
-// Census counts what the database holds, for metrics.
+// Census counts what the database holds, for metrics. Aggregates only: it
+// never returns a row, an id or a name.
 type Census struct {
 	// Users have a stored Clever Cloud token.
 	Users int
+	// ClientsCIMD and ClientsDCR are the MCP clients the authorization server
+	// knows, by how they were registered.
+	ClientsCIMD, ClientsDCR int
 	// Connections are grants: one per user and MCP client.
 	Connections int
 	// ActiveHour and ActiveDay count the users last seen within the window. The
@@ -32,11 +38,14 @@ func (s *Store) Census(ctx context.Context, now time.Time) (Census, error) {
 
 	err := s.db.QueryRowContext(ctx,
 		`SELECT (SELECT COUNT(*) FROM users),
+		        (SELECT COUNT(*) FROM auth_clients WHERE source = ?),
+		        (SELECT COUNT(*) FROM auth_clients WHERE source = ?),
 		        (SELECT COUNT(*) FROM grants),
 		        (SELECT COUNT(*) FROM users WHERE last_seen_at >= ?),
 		        (SELECT COUNT(*) FROM users WHERE last_seen_at >= ?)`,
+		mcpauth.ClientSourceCIMD, mcpauth.ClientSourceDCR,
 		now.Add(-activeHourWindow).Unix(), now.Add(-activeDayWindow).Unix(),
-	).Scan(&c.Users, &c.Connections, &c.ActiveHour, &c.ActiveDay)
+	).Scan(&c.Users, &c.ClientsCIMD, &c.ClientsDCR, &c.Connections, &c.ActiveHour, &c.ActiveDay)
 	if err != nil {
 		return Census{}, fmt.Errorf("store: census: %w", err)
 	}

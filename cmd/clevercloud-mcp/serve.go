@@ -128,6 +128,7 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 	// Only the main listener is capped: a saturated server must still answer
 	// the Prometheus scrape that shows it.
 	metrics.SetMaxInFlight(cfg.MaxInFlightRequests)
+	obs.RegisterConfig(reg, configSettings(cfg))
 
 	servers := []*http.Server{newHTTPServer(reqCtx, cfg.Listen, handlers.capped(a.handler, cfg.MaxInFlightRequests, metrics), log)}
 	if cfg.Metrics && cfg.MetricsListen != "" {

@@ -63,15 +63,15 @@ type Observer interface {
 	// Purged reports n rows of kind (an obs.Purged* value) the purge deleted.
 	Purged(kind string, n int)
 	// Census reports the counts read from the database.
-	Census(users, connections, activeHour, activeDay int)
+	Census(c store.Census)
 }
 
 // noObserver drops every event.
 type noObserver struct{}
 
-func (noObserver) JobRun(string, error)      {}
-func (noObserver) Purged(string, int)        {}
-func (noObserver) Census(int, int, int, int) {}
+func (noObserver) JobRun(string, error) {}
+func (noObserver) Purged(string, int)   {}
+func (noObserver) Census(store.Census)  {}
 
 // Option configures Run.
 type Option func(*runner)
@@ -165,7 +165,7 @@ func (r *runner) census(ctx context.Context, st *store.Store, now func() time.Ti
 		return
 	}
 
-	r.obs.Census(c.Users, c.Connections, c.ActiveHour, c.ActiveDay)
+	r.obs.Census(c)
 }
 
 // cleanup deletes the authorization server's expired tokens, sign-ins in
