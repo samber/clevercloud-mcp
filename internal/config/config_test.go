@@ -107,6 +107,10 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.RateLimitGlobal != 1200 {
 		t.Errorf("RateLimitGlobal = %d, want 1200", cfg.RateLimitGlobal)
 	}
+
+	if cfg.MaxInFlight != 1000 {
+		t.Errorf("MaxInFlight = %d, want 1000", cfg.MaxInFlight)
+	}
 }
 
 func TestLoad_CleverDefaults(t *testing.T) {
@@ -549,6 +553,8 @@ func TestLoad_InvalidValues(t *testing.T) {
 		"zero reads":         withArgs("--rate-limit-reads=0"),
 		"negative writes":    withArgs("--rate-limit-writes=-1"),
 		"zero global":        withArgs("--rate-limit-global=0"),
+		"zero in flight":     withArgs("--max-in-flight=0"),
+		"negative in flight": withArgs("--max-in-flight=-1"),
 		"metrics path slash": withArgs("--metrics-path=metrics"),
 	}
 	for name, args := range cases {
@@ -1010,5 +1016,27 @@ func TestConfigPrintingRedactsSecrets(t *testing.T) {
 	// A zero Config, nil URLs included, prints without a panic.
 	if out := fmt.Sprintf("%v", Config{}); strings.Contains(out, "PANIC") {
 		t.Errorf("zero Config prints %s", out)
+	}
+}
+
+func TestLoad_MaxInFlight(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(CmdServe, withArgs("--max-in-flight=5"), envFunc(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.MaxInFlight != 5 {
+		t.Errorf("flag: MaxInFlight = %d, want 5", cfg.MaxInFlight)
+	}
+
+	cfg, err = Load(CmdServe, withArgs(), envFunc(map[string]string{"MAX_IN_FLIGHT": "7"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.MaxInFlight != 7 {
+		t.Errorf("env: MaxInFlight = %d, want 7", cfg.MaxInFlight)
 	}
 }

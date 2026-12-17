@@ -1,0 +1,200 @@
+package obs
+
+import (
+	"errors"
+	"maps"
+	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/samber/clevercloud-mcp/internal/clever"
+)
+
+const (
+	metricBatchItems    = "clevercloud_mcp_batch_items_total"
+	metricGrantSwitches = "clevercloud_mcp_grant_switches_total"
+)
+
+// exerciseFeatures records every documented label value of the feature
+// metrics, so each appears in the registry with the labels the code gives it.
+func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
+	for _, class := range clever.WallClasses {
+		m.WallRefused(class)
+	}
+
+	for _, r := range clever.AddonLookupResults {
+		m.AddonLookup(r)
+	}
+
+	for _, r := range clever.StatsTokenResults {
+		m.StatsToken(r)
+	}
+
+	m.ToolStart()
+	m.ToolEnd()
+	m.BatchItems("some_tool", 1, 1, 1)
+	m.LogReadStart()
+	m.LogReadEnd()
+	m.LogReadRefused()
+	m.LogLinesSkipped(1)
+	m.SetMemoryStores(1, 1)
+
+	for _, r := range SignInResults {
+		m.SignIn(r)
+	}
+
+	for _, r := range SelectionResults {
+		m.Selection(r)
+	}
+
+	saved := documented["clevercloud_mcp_grants_saved_total"].values
+	for _, access := range saved["access"] {
+		for _, orgs := range saved["orgs"] {
+			for _, resources := range saved["resources"] {
+				m.GrantSaved(access, orgs, resources, true, true, true)
+			}
+		}
+	}
+
+	m.Census(1, 1, 1, 1)
+
+	for _, job := range JobNames {
+		m.JobRun(job, nil)
+		m.JobRun(job, errors.New("failed"))
+	}
+
+	for _, kind := range PurgeKinds {
+		m.Purged(kind, 1)
+	}
+}
+
+// sample returns the value of the series of name whose labels equal want.
+func sample(t *testing.T, reg *prometheus.Registry, name string, want map[string]string) float64 {
+	t.Helper()
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+
+		for _, metric := range f.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range metric.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+
+			if maps.Equal(labels, want) {
+				if g := metric.GetGauge(); g != nil {
+					return g.GetValue()
+				}
+
+				return metric.GetCounter().GetValue()
+			}
+		}
+	}
+
+	t.Fatalf("series %s%v not found", name, want)
+
+	return 0
+}
+
+func TestFeatureMetrics_Record(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	m := NewMetrics(reg)
+
+	m.WallRefused("read_only")
+	m.WallRefused("read_only")
+	m.BatchItems("restart_applications", 3, 1, 2)
+	m.GrantSaved("write", "only", "all", true, false, true)
+	m.Census(7, 9, 2, 5)
+	m.JobRun(JobPurge, errors.New("failed"))
+	m.Purged(PurgedUsers, 3)
+	m.Purged(PurgedClients, 0)
+	m.SetMemoryStores(4, 6)
+	m.LogLinesSkipped(0)
+	m.LogLinesSkipped(2)
+
+	checks := []struct {
+		name   string
+		labels map[string]string
+		want   float64
+	}{
+		{"clevercloud_mcp_wall_refusals_total", map[string]string{"reason": "read_only"}, 2},
+		{metricBatchItems, map[string]string{labelTool: "restart_applications", labelResult: "ok"}, 3},
+		{metricBatchItems, map[string]string{labelTool: "restart_applications", labelResult: "failed"}, 1},
+		{metricBatchItems, map[string]string{labelTool: "restart_applications", labelResult: "remaining"}, 2},
+		{"clevercloud_mcp_grants_saved_total", map[string]string{"access": "write", "orgs": "only", "resources": "all"}, 1},
+		{metricGrantSwitches, map[string]string{labelSwitch: "metrics"}, 1},
+		{metricGrantSwitches, map[string]string{labelSwitch: "delete"}, 1},
+		{"clevercloud_mcp_connected_users", map[string]string{}, 7},
+		{"clevercloud_mcp_connections", map[string]string{}, 9},
+		{"clevercloud_mcp_active_users", map[string]string{"window": "1h"}, 2},
+		{"clevercloud_mcp_active_users", map[string]string{"window": "24h"}, 5},
+		{"clevercloud_mcp_job_runs_total", map[string]string{"job": "purge", "result": "error"}, 1},
+		{"clevercloud_mcp_purged_total", map[string]string{"kind": "users"}, 3},
+		{"clevercloud_mcp_scrub_cache_entries", map[string]string{}, 4},
+		{"clevercloud_mcp_retired_secret_values", map[string]string{}, 6},
+		{"clevercloud_mcp_log_lines_skipped_total", map[string]string{}, 2},
+	}
+
+	for _, c := range checks {
+		if got := sample(t, reg, c.name, c.labels); got != c.want {
+			t.Errorf("%s%v = %v, want %v", c.name, c.labels, got, c.want)
+		}
+	}
+}
+
+// A switch that is off creates no series, and a zero purge records nothing.
+func TestFeatureMetrics_OffSwitchAndZeroPurgeRecordNothing(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	m := NewMetrics(reg)
+
+	m.GrantSaved("read", "all", "all", false, false, false)
+	m.Purged(PurgedGrants, 0)
+	m.Purged(PurgedGrants, -1)
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, f := range families {
+		if f.GetName() == "clevercloud_mcp_grant_switches_total" || f.GetName() == "clevercloud_mcp_purged_total" {
+			t.Errorf("%s has series: %v", f.GetName(), f.GetMetric())
+		}
+	}
+}
+
+// A nil *Metrics drops every event: metrics stay optional for callers.
+func TestFeatureMetrics_NilIsNoop(t *testing.T) {
+	t.Parallel()
+
+	var m *Metrics
+
+	m.WallRefused("x")
+	m.AddonLookup("x")
+	m.StatsToken("x")
+	m.ToolStart()
+	m.ToolEnd()
+	m.BatchItems("t", 1, 1, 1)
+	m.LogReadStart()
+	m.LogReadEnd()
+	m.LogReadRefused()
+	m.LogLinesSkipped(1)
+	m.SetMemoryStores(1, 1)
+	m.SignIn("x")
+	m.Selection("x")
+	m.GrantSaved("a", "b", "c", true, true, true)
+	m.Census(1, 1, 1, 1)
+	m.JobRun("x", nil)
+	m.Purged("x", 1)
+}

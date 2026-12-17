@@ -212,6 +212,14 @@ func (r *retiredStore) values(key retiredKey) (values []string, overflowed bool)
 	return values, now.Before(app.overflowUntil)
 }
 
+// len counts the values held, expired ones not yet swept included.
+func (r *retiredStore) len() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.count
+}
+
 // sweep drops every expired value.
 func (r *retiredStore) sweep() {
 	r.mu.Lock()

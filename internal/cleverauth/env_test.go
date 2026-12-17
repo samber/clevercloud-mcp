@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	_ "modernc.org/sqlite" // database/sql driver of the raw connection used to break the store
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
@@ -29,6 +30,7 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/grants"
 	"github.com/samber/clevercloud-mcp/internal/mcpauth"
 	"github.com/samber/clevercloud-mcp/internal/mcpauth/conformance"
+	"github.com/samber/clevercloud-mcp/internal/obs"
 	"github.com/samber/clevercloud-mcp/internal/store"
 )
 
@@ -132,6 +134,8 @@ type env struct {
 	cred clever.Credentials
 	// clock is the adapter's clock: tests move it past a session's deadline.
 	clock *testClock
+	// reg holds the metrics the adapter reports.
+	reg *prometheus.Registry
 }
 
 // testClock is the real time plus an offset a test can advance.
@@ -191,9 +195,11 @@ func newEnv(t *testing.T, orgs []clevertest.Org, opts ...clevertest.Option) *env
 
 	logs := conformance.NewLogRecorder()
 	clock := &testClock{}
+	reg := prometheus.NewRegistry()
 	up := cleverauth.New(cleverauth.Config{
-		Now:    clock.now,
-		Client: client, Store: st, Keyring: kr, CallbackURL: srv.URL + callbackPath, SelectURL: selectPath,
+		Observer: obs.NewMetrics(reg),
+		Now:      clock.now,
+		Client:   client, Store: st, Keyring: kr, CallbackURL: srv.URL + callbackPath, SelectURL: selectPath,
 		Log: logs.Logger(),
 	})
 
@@ -216,7 +222,7 @@ func newEnv(t *testing.T, orgs []clevertest.Org, opts ...clevertest.Option) *env
 	as.Mount(mux)
 	mux.HandleFunc("POST "+selectPath, up.HandleSelection)
 
-	e := &env{t: t, fake: fake, client: client, tap: tap, st: st, up: up, as: as, srv: srv, logs: logs, kr: kr, dbPath: dbPath, cred: cred, clock: clock}
+	e := &env{t: t, fake: fake, client: client, tap: tap, st: st, up: up, as: as, srv: srv, logs: logs, kr: kr, dbPath: dbPath, cred: cred, clock: clock, reg: reg}
 	e.registerClient(clientA)
 	e.registerClient(clientB)
 

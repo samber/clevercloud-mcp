@@ -186,6 +186,8 @@ func usable(g *grants.Grant) bool {
 // it against the grant, cached or not.
 func (c *Client) resolveAddon(ctx context.Context, a callArgs, org, id string) (string, error) {
 	if public, ok := a.addons.get(org, id); ok {
+		c.observer.AddonLookup(AddonCacheHit)
+
 		return public, nil
 	}
 
@@ -196,6 +198,8 @@ func (c *Client) resolveAddon(ctx context.Context, a callArgs, org, id string) (
 		params:    map[string]string{orgParamV2: org, paramAddon: id},
 	})
 	if err != nil {
+		c.observer.AddonLookup(AddonLookupFailed)
+
 		return "", lookupError(err)
 	}
 
@@ -205,15 +209,20 @@ func (c *Client) resolveAddon(ctx context.Context, a callArgs, org, id string) (
 	}
 
 	if err := c.decodeJSON(resp, &view); err != nil {
+		c.observer.AddonLookup(AddonLookupFailed)
+
 		return "", lookupError(err)
 	}
 
 	// The answer must be the add-on that was asked for, by either of its ids.
 	if view.ID == "" || (view.ID != id && view.RealID != id) {
+		c.observer.AddonLookup(AddonLookupFailed)
+
 		return "", lookupError(&Error{Kind: KindMalformed})
 	}
 
 	a.addons.put(org, id, view.ID)
+	c.observer.AddonLookup(AddonResolved)
 
 	return view.ID, nil
 }

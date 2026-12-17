@@ -125,7 +125,11 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 
 	handlers := newInFlight()
 
-	servers := []*http.Server{newHTTPServer(reqCtx, cfg.Listen, handlers.track(a.handler), log)}
+	// Only the main listener is capped: a saturated server must still answer
+	// the Prometheus scrape that shows it.
+	metrics.SetMaxInFlight(cfg.MaxInFlight)
+
+	servers := []*http.Server{newHTTPServer(reqCtx, cfg.Listen, handlers.capped(a.handler, cfg.MaxInFlight, metrics), log)}
 	if cfg.Metrics && cfg.MetricsListen != "" {
 		servers = append(servers, newHTTPServer(reqCtx, cfg.MetricsListen, handlers.track(web.NewMetricsHandler(cfg, metricsHandler)), log))
 	}
@@ -143,7 +147,7 @@ func runServe(ctx context.Context, cfg config.Config, stdout io.Writer) (err err
 	var bg sync.WaitGroup
 	bg.Go(func() { a.limiter.Run(bgCtx) })
 	bg.Go(func() { a.tools.Run(bgCtx) })
-	bg.Go(func() { jobs.Run(bgCtx, st, authStore, a.clever, time.Now) })
+	bg.Go(func() { jobs.Run(bgCtx, st, authStore, a.clever, time.Now, jobs.WithObserver(metrics)) })
 
 	deadline, runErr := serveUntilDone(ctx, log, servers, listeners, shutdownPlan{
 		timeout: shutdownTimeout, reserve: shutdownReserve,
@@ -293,13 +297,14 @@ func newApp(d appDeps) (*app, error) {
 		HTTP:      &http.Client{Transport: d.metrics.Transport(cleverTransport())},
 		UserAgent: userAgent(),
 		Log:       d.log,
+		Observer:  d.metrics,
 	})
 
 	lim := limits.New(d.cfg.RateLimitReads, d.cfg.RateLimitWrites, limits.WithGlobal(d.cfg.RateLimitGlobal))
 
 	signIn := cleverauth.New(cleverauth.Config{
 		Client: cc, Store: d.st, Keyring: d.keyring, CallbackURL: callbackURL, SelectURL: selectPath, Log: d.log,
-		Limiter: lim,
+		Limiter: lim, Observer: d.metrics,
 	})
 
 	var upstream mcpauth.Upstream = signIn

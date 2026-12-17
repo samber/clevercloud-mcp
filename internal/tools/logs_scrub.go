@@ -146,6 +146,14 @@ func (c *scrubCache) putAt(k scrubKey, values []string, gen uint64) *mask.Scrubb
 	return scrubber
 }
 
+// len counts the entries held, expired ones not yet swept included.
+func (c *scrubCache) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return len(c.entries)
+}
+
 // sweep drops every expired entry.
 func (c *scrubCache) sweep() {
 	c.mu.Lock()
@@ -209,6 +217,7 @@ func (s *Server) Run(ctx context.Context) {
 		case <-t.C:
 			s.scrub.sweep()
 			s.retired.sweep()
+			s.deps.Metrics.SetMemoryStores(s.scrub.len(), s.retired.len())
 		}
 	}
 }

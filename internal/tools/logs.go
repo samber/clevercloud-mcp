@@ -231,7 +231,7 @@ func (s *Server) getLogs(ctx context.Context, c *clever.UserClient, in getLogsIn
 	}
 
 	// Before any request: a refused call sends nothing upstream.
-	release, err := s.logs.acquire(ctx)
+	release, err := s.acquireLog(ctx)
 	if err != nil {
 		return logsOutput{}, err
 	}
@@ -259,6 +259,8 @@ func (s *Server) getLogs(ctx context.Context, c *clever.UserClient, in getLogsIn
 	if err != nil {
 		return logsOutput{}, err
 	}
+
+	s.deps.Metrics.LogLinesSkipped(page.Dropped)
 
 	return buildLogsOutput(in.OrganisationID, req, page, scrubber), nil
 }

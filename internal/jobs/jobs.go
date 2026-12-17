@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/obs"
 	"github.com/samber/clevercloud-mcp/internal/store"
 )
 
@@ -55,15 +56,68 @@ type AuthRows interface {
 	PurgeUnusedClients(ctx context.Context, usedBefore, neverUsedBefore time.Time) (int, error)
 }
 
+// Observer receives what the jobs count, for metrics; *obs.Metrics implements it.
+type Observer interface {
+	// JobRun reports one run of job (an obs.Job* name) and its error, nil on success.
+	JobRun(job string, err error)
+	// Purged reports n rows of kind (an obs.Purged* value) the purge deleted.
+	Purged(kind string, n int)
+	// Census reports the counts read from the database.
+	Census(users, connections, activeHour, activeDay int)
+}
+
+// noObserver drops every event.
+type noObserver struct{}
+
+func (noObserver) JobRun(string, error)      {}
+func (noObserver) Purged(string, int)        {}
+func (noObserver) Census(int, int, int, int) {}
+
+// Option configures Run.
+type Option func(*runner)
+
+// WithObserver reports the jobs' runs and counts to o.
+func WithObserver(o Observer) Option {
+	return func(r *runner) {
+		if o != nil {
+			r.obs = o
+		}
+	}
+}
+
+// runner holds what the jobs share.
+type runner struct {
+	obs Observer
+}
+
+// quiet is a runner that reports nothing: the jobs as the tests run them.
+func quiet() *runner { return &runner{obs: noObserver{}} }
+
+// cleanup and purge run one pass of their job without reporting it.
+func cleanup(ctx context.Context, auth AuthRows, now func() time.Time) {
+	quiet().cleanup(ctx, auth, now)
+}
+
+func purge(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now func() time.Time) {
+	quiet().purge(ctx, st, auth, rv, now)
+}
+
 // Run performs the cleanup and the purge once, then every job on its
 // interval, until ctx is done. The first pass runs at start so frequent
 // restarts never skip the daily purge. The last_seen_at flush has no first
 // pass: nothing is pending at start. It shares this goroutine with the purge,
 // so a flush and a purge never overlap. now is the clock; time.Now in
 // production.
-func Run(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now func() time.Time) {
-	cleanup(ctx, auth, now)
-	purge(ctx, st, auth, rv, now)
+func Run(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now func() time.Time, opts ...Option) {
+	r := &runner{obs: noObserver{}}
+
+	for _, opt := range opts {
+		opt(r)
+	}
+
+	r.cleanup(ctx, auth, now)
+	r.purge(ctx, st, auth, rv, now)
+	r.census(ctx, st, now)
 
 	flush := time.NewTicker(touchFlushInterval)
 	defer flush.Stop()
@@ -79,27 +133,47 @@ func Run(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now fu
 		case <-ctx.Done():
 			return
 		case <-flush.C:
-			flushTouches(ctx, st)
+			r.flushTouches(ctx, st)
+			r.census(ctx, st, now)
 		case <-hourly.C:
-			cleanup(ctx, auth, now)
+			r.cleanup(ctx, auth, now)
 		case <-daily.C:
-			purge(ctx, st, auth, rv, now)
+			r.purge(ctx, st, auth, rv, now)
 		}
 	}
 }
 
 // flushTouches writes the pending last_seen_at updates. A failure keeps them
 // pending for the next tick and for the flush in Store.Close.
-func flushTouches(ctx context.Context, st *store.Store) {
-	if err := st.FlushTouches(ctx); err != nil {
+func (r *runner) flushTouches(ctx context.Context, st *store.Store) {
+	err := st.FlushTouches(ctx)
+	r.obs.JobRun(obs.JobFlushLastSeen, err)
+
+	if err != nil {
 		logError(ctx, "jobs: flush last seen", err)
 	}
 }
 
+// census reads the user and connection counts for the gauges. It also runs
+// first, so they are set from the start.
+func (r *runner) census(ctx context.Context, st *store.Store, now func() time.Time) {
+	c, err := st.Census(ctx, now())
+	r.obs.JobRun(obs.JobCensus, err)
+
+	if err != nil {
+		logError(ctx, "jobs: census", err)
+		return
+	}
+
+	r.obs.Census(c.Users, c.Connections, c.ActiveHour, c.ActiveDay)
+}
+
 // cleanup deletes the authorization server's expired tokens, sign-ins in
 // progress and client assertion ids.
-func cleanup(ctx context.Context, auth AuthRows, now func() time.Time) {
+func (r *runner) cleanup(ctx context.Context, auth AuthRows, now func() time.Time) {
 	n, err := auth.DeleteExpired(ctx, now())
+	r.obs.JobRun(obs.JobCleanup, err)
+
 	if err != nil {
 		logError(ctx, "jobs: delete expired rows", err)
 		return
@@ -109,26 +183,38 @@ func cleanup(ctx context.Context, auth AuthRows, now func() time.Time) {
 }
 
 // purge deletes users and clients unused for inactivityWindow.
-func purge(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now func() time.Time) {
+func (r *runner) purge(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now func() time.Time) {
 	cutoff := now().Add(-inactivityWindow)
+
+	// purgeErr gathers the failures of the run: the job counts as failed.
+	var purgeErr error
 
 	users, err := st.InactiveUsers(ctx, cutoff)
 	if err != nil {
 		logError(ctx, "jobs: list inactive users", err)
+
+		purgeErr = errors.Join(purgeErr, err)
 	}
 
 	for _, u := range users {
 		if ctx.Err() != nil {
+			r.obs.JobRun(obs.JobPurge, ctx.Err())
 			return
 		}
 
-		purgeUser(ctx, st, rv, u.ID, cutoff)
+		if purgeUser(ctx, st, rv, u.ID, cutoff) {
+			r.obs.Purged(obs.PurgedUsers, 1)
+		}
 	}
 
 	n, err := auth.PurgeUnusedClients(ctx, cutoff, now().Add(-neverUsedClientWindow))
 	if err != nil {
 		logError(ctx, "jobs: purge unused clients", err)
+
+		purgeErr = errors.Join(purgeErr, err)
 	}
+
+	r.obs.Purged(obs.PurgedClients, n)
 
 	if n > 0 {
 		slog.InfoContext(ctx, "jobs: purged unused clients", slog.Int("count", n))
@@ -140,8 +226,13 @@ func purge(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now 
 	swept, err := st.DeleteOrphanGrants(ctx)
 	if err != nil {
 		logError(ctx, "jobs: delete grants of purged clients", err)
+		r.obs.JobRun(obs.JobPurge, errors.Join(purgeErr, err))
+
 		return
 	}
+
+	r.obs.JobRun(obs.JobPurge, purgeErr)
+	r.obs.Purged(obs.PurgedGrants, swept)
 
 	if swept > 0 {
 		slog.InfoContext(ctx, "jobs: deleted grants of purged clients", slog.Int("count", swept))
@@ -157,7 +248,9 @@ func purge(ctx context.Context, st *store.Store, auth AuthRows, rv Revoker, now 
 // retired key) is not revoked and does not block the purge: the local data
 // must go regardless. A failed revoke only warns, for the same reason; the
 // user can still revoke the application in the Clever Cloud console.
-func purgeUser(ctx context.Context, st *store.Store, rv Revoker, userID string, cutoff time.Time) {
+//
+// It returns whether the user was deleted.
+func purgeUser(ctx context.Context, st *store.Store, rv Revoker, userID string, cutoff time.Time) bool {
 	stored := ""
 	// expected is nullable: nil deletes without comparing the stored token.
 	expected := &stored
@@ -177,18 +270,18 @@ func purgeUser(ctx context.Context, st *store.Store, rv Revoker, userID string, 
 	deleted, err := st.DeleteUserIfInactive(ctx, userID, cutoff, expected)
 	if err != nil {
 		logError(ctx, "jobs: delete inactive user", err, slog.String("user_id", userID))
-		return
+		return false
 	}
 
 	if !deleted {
 		slog.InfoContext(ctx, "jobs: user active again, not purged", slog.String("user_id", userID))
-		return
+		return false
 	}
 
 	slog.InfoContext(ctx, "user disconnected", slog.String("user_id", userID), slog.String("reason", reasonInactive))
 
 	if stored == "" {
-		return
+		return true
 	}
 
 	revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RevokeTimeout)
@@ -198,6 +291,8 @@ func purgeUser(ctx context.Context, st *store.Store, rv Revoker, userID string, 
 		slog.WarnContext(ctx, "jobs: clever cloud revoke failed after deleting the user",
 			slog.String("user_id", userID), clever.ErrorAttr(err))
 	}
+
+	return true
 }
 
 // logError logs a job failure, except the expected one when shutdown

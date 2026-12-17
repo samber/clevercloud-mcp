@@ -28,6 +28,10 @@ const (
 	labelResult    = "result"
 	labelReason    = "reason"
 
+	// RejectInFlightLimit is the reason label of requests_rejected_total for a
+	// request refused because the main listener already serves its maximum.
+	RejectInFlightLimit = "in_flight_limit"
+
 	// operationOther groups every request outside clever.Operations (the
 	// metrics proxy, a path an upstream bug invents), so an unexpected path can
 	// never add a label value per id.
@@ -55,6 +59,9 @@ var ToolStatuses = []string{"ok", "error", "rate_limited", "canceled", "invalid_
 // read or write budget, the instance's global budget, or an upstream 429.
 var RateKinds = []string{"read", "write", "global", "upstream"}
 
+// RejectReasons are the values of the reason label of requests_rejected_total.
+var RejectReasons = []string{RejectInFlightLimit}
+
 // Metrics records tool calls, Clever Cloud API calls, rate-limit rejections and
 // OAuth grants. Every method is a no-op on a nil *Metrics, so metrics stay
 // optional for callers.
@@ -66,9 +73,16 @@ type Metrics struct {
 	rateLimited   *prometheus.CounterVec
 	grants        *prometheus.CounterVec
 
+	inFlight    prometheus.Gauge
+	maxInFlight prometheus.Gauge
+	rejected    *prometheus.CounterVec
+
 	clientAuth       *prometheus.CounterVec
 	keySetFetches    *prometheus.CounterVec
 	documentsRefused *prometheus.CounterVec
+
+	// f holds the metrics of the features behind the tools (features.go).
+	f featureMetrics
 }
 
 // NewMetrics creates the metrics and registers them on reg. It panics when a
@@ -126,8 +140,25 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 			Help:      "Client ID Metadata Documents refused, by reason.",
 		}, []string{labelReason}),
 	}
+	m.inFlight = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "in_flight_requests",
+		Help:      "Requests the main listener is serving now, long-lived streams included.",
+	})
+	m.maxInFlight = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "max_in_flight_requests",
+		Help:      "Most requests the main listener serves at once (--max-in-flight).",
+	})
+	m.rejected = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "requests_rejected_total",
+		Help:      "HTTP requests refused before any handler ran, by reason (in_flight_limit).",
+	}, []string{labelReason})
+
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.upstreamCalls, m.upstreamTime, m.rateLimited,
-		m.grants, m.clientAuth, m.keySetFetches, m.documentsRefused)
+		m.grants, m.inFlight, m.maxInFlight, m.rejected, m.clientAuth, m.keySetFetches, m.documentsRefused)
+	m.f = newFeatureMetrics(reg)
 
 	return m
 }
@@ -188,6 +219,43 @@ func (m *Metrics) Grant(kind string) {
 	}
 
 	m.grants.WithLabelValues(kind).Inc()
+}
+
+// InFlightStart counts one more request being served.
+func (m *Metrics) InFlightStart() {
+	if m == nil {
+		return
+	}
+
+	m.inFlight.Inc()
+}
+
+// InFlightEnd counts one request less being served.
+func (m *Metrics) InFlightEnd() {
+	if m == nil {
+		return
+	}
+
+	m.inFlight.Dec()
+}
+
+// SetMaxInFlight records the configured in-flight limit, so a dashboard can
+// show saturation as in_flight_requests / max_in_flight_requests.
+func (m *Metrics) SetMaxInFlight(limit int) {
+	if m == nil {
+		return
+	}
+
+	m.maxInFlight.Set(float64(limit))
+}
+
+// RequestRejected records one HTTP request refused for reason, one of RejectReasons.
+func (m *Metrics) RequestRejected(reason string) {
+	if m == nil {
+		return
+	}
+
+	m.rejected.WithLabelValues(reason).Inc()
 }
 
 // Auth returns the recorder the authorization server reports to,
