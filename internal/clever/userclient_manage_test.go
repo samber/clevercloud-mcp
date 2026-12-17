@@ -116,7 +116,7 @@ func TestManage_WallDeniesBeforeAnyRequest(t *testing.T) {
 		}{
 			{"org outside", writeGrant([]string{appOne}, nil), orgB, appForgn, grants.ErrOrgNotGranted},
 			{"app outside", writeGrant([]string{appOne}, nil), orgA, appTwo, grants.ErrResourceNotGranted},
-			{"zero grant", grants.Grant{}, orgA, appOne, grants.ErrOrgNotGranted},
+			{caseZeroGrant, grants.Grant{}, orgA, appOne, grants.ErrOrgNotGranted},
 		}
 
 		if mc.write {

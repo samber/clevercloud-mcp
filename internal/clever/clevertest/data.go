@@ -24,6 +24,25 @@ type Org struct {
 	Name   string
 	Apps   []App
 	Addons []Addon
+	// Credits is the credit balance served by the billing route; the zero value is a zero balance in EUR.
+	Credits Credits
+	// Invoices are served newest first by the invoice list.
+	Invoices []Invoice
+}
+
+// Credits is the balance of an Org, in Currency ("EUR" when empty).
+type Credits struct {
+	Prepaid, Free float64
+	Currency      string
+}
+
+// Invoice is one invoice of an Org.
+type Invoice struct {
+	Number       string
+	Status       string
+	Date         string
+	TotalExclTax float64
+	TotalTax     float64
 }
 
 // App is an application of an Org.
@@ -51,6 +70,8 @@ type App struct {
 	DeployURL string
 	// Stopped starts the application undeployed: no instance, state SHOULD_BE_DOWN.
 	Stopped bool
+	// UsageSeconds is how long the application ran, as the consumption query reports it.
+	UsageSeconds float64
 	// Settings are the application's other settings, served by the application
 	// views and replaced by every PUT application, whose body must carry them: like
 	// the strictest reading of the real route, a setting the body leaves out falls
@@ -86,6 +107,8 @@ type Addon struct {
 	Env map[string]string
 	// Logs are the lines of the add-on's log stream, oldest first.
 	Logs []string
+	// UsageSeconds is how long the add-on ran, as the consumption query reports it.
+	UsageSeconds float64
 }
 
 // Deployment is one entry of an application's deployment list.
@@ -108,6 +131,8 @@ type orgState struct {
 	personal bool
 	apps     []*appState
 	addons   []*addonState
+	credits  Credits
+	invoices []Invoice
 }
 
 type appState struct {
@@ -203,7 +228,7 @@ func (s *Server) addUserState(id string, orgs []Org) string {
 
 // newOrgState deep-copies o so the caller's later changes cannot race the server.
 func newOrgState(o Org) *orgState {
-	st := &orgState{id: o.ID, name: o.Name}
+	st := &orgState{id: o.ID, name: o.Name, credits: o.Credits, invoices: slices.Clone(o.Invoices)}
 
 	for _, a := range o.Apps {
 		a.Env = maps.Clone(a.Env)
@@ -282,7 +307,7 @@ func (s *Server) dispatch(c *call) {
 		c.handleListOrganisations()
 	case "stats_token":
 		c.handleStatsToken()
-	case "list_addon_providers", "list_flavors", "list_zones":
+	case "list_addon_providers", "list_flavors", "list_zones", "list_runtimes":
 		c.handleCatalog()
 	case "application_logs", "resource_logs":
 		c.handleLogs()
@@ -312,6 +337,8 @@ func (c *call) handleOrgScoped() {
 		}
 
 		switch c.op.Name {
+		case "get_credits", "list_invoices", "create_application", "create_addon", "delete_application", "delete_addon":
+			return c.handleLifecycle(o)
 		case "list_applications":
 			return http.StatusOK, mapApps(o)
 		case "get_application", "list_deployments", "application_env", "linked_addon_env", "redeploy_application":

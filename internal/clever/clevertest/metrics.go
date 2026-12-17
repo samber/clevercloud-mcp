@@ -144,8 +144,8 @@ func (s *Server) handlePromQL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "success",
-		"data":   map[string]any{"resultType": "vector", "result": result},
+		keyStatus: "success",
+		"data":    map[string]any{"resultType": "vector", "result": result},
 	})
 }
 
@@ -181,4 +181,67 @@ func series(name, app, owner string, at time.Time) map[string]any {
 		"metric": map[string]any{"__name__": name, labelApp: app, labelOwner: owner},
 		keyValue: []any{at.Unix(), "1"},
 	}
+}
+
+// warpScriptPattern matches the fixed script the client sends: a read token, an
+// organisation id, a start, an end and one macro call. Anything else is a bad
+// request, so a test notices a script that grew a statement.
+var warpScriptPattern = regexp.MustCompile(`^'([A-Za-z0-9._~+/=-]+)' '([A-Za-z0-9_-]+)' '([^' ]+)' '([^' ]+)' (@clevercloud/(?:app|addon)_consumption)$`)
+
+const (
+	macroApp   = "@clevercloud/app_consumption"
+	macroAddon = "@clevercloud/addon_consumption"
+)
+
+// handleWarpExec is POST /promql/api/v0/exec (GUESS, like the PromQL route). The
+// stats token travels in the script. It answers one entry per resource of the
+// token's organisation that has usage, keyed by resource id, and adds the
+// foreign series of WithForeignSeries so a test can check the client's filter.
+func (s *Server) handleWarpExec(w http.ResponseWriter, body []byte) {
+	m := warpScriptPattern.FindStringSubmatch(strings.TrimSpace(string(body)))
+	if m == nil {
+		writeError(w, http.StatusBadRequest, "unsupported script")
+
+		return
+	}
+
+	token, org, macro := m[1], m[2], m[5]
+
+	s.mu.Lock()
+	state, known := s.metricsTokens[token]
+	o := s.orgs[org]
+	s.mu.Unlock()
+
+	if !known || time.Now().After(state.expires) || state.org != org {
+		writeError(w, http.StatusUnauthorized, "invalid or expired metrics token")
+
+		return
+	}
+
+	entries := map[string]any{}
+
+	s.mu.Lock()
+	if o != nil {
+		switch macro {
+		case macroApp:
+			for _, a := range o.apps {
+				if a.UsageSeconds > 0 {
+					entries[a.ID] = a.UsageSeconds
+				}
+			}
+		case macroAddon:
+			for _, a := range o.addons {
+				if a.UsageSeconds > 0 {
+					entries[a.ID] = a.UsageSeconds
+				}
+			}
+		}
+	}
+	s.mu.Unlock()
+
+	if s.cfg.foreignSeries {
+		entries[ForeignAppID] = 1.0
+	}
+
+	writeJSON(w, http.StatusOK, []any{[]any{entries}})
 }

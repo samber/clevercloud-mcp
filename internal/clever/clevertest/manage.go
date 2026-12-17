@@ -239,7 +239,7 @@ func (c *call) handleCatalog() {
 			"id":           defaultProvider,
 			keyName:        "PostgreSQL",
 			"shortDesc":    "Managed PostgreSQL",
-			"status":       providerRelease,
+			keyStatus:      providerRelease,
 			"openInNewTab": false,
 			"canUpgrade":   true,
 			"regions":      []any{zoneID},
@@ -248,6 +248,11 @@ func (c *call) handleCatalog() {
 		}})
 	case "list_flavors":
 		writeJSON(c.w, http.StatusOK, []any{flavorView()})
+	case "list_runtimes":
+		writeJSON(c.w, http.StatusOK, []any{map[string]any{
+			keyType: instanceTypeNode, "version": "24", keyName: "Node.js", "enabled": true, "comingSoon": false,
+			"variant": map[string]any{"id": "variant_node", "slug": instanceTypeNode, keyName: "Node.js", "deployType": "git"},
+		}})
 	default:
 		writeJSON(c.w, http.StatusOK, []any{map[string]any{
 			"id": zoneID, keyName: "Paris", "ownerId": "", "provider": "test", "tags": []any{"region:eu"}, "updatedAt": "2026-01-01T00:00:00Z",

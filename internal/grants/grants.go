@@ -195,23 +195,7 @@ func (g Grant) Allows(c Class, ref Ref) error {
 
 	switch ref.Kind {
 	case KindOrg:
-		if ref.Org != "" && ref.Org != ref.ID {
-			return ErrOrgNotGranted
-		}
-
-		if !g.orgAllowed(ref.ID) {
-			return ErrOrgNotGranted
-		}
-
-		// Create and billing target the organisation itself, not a resource of it,
-		// so they are the only non-read classes an organisation-level ref allows
-		// under a resource selection. The billing switch is the user's explicit
-		// opt-in to organisation-wide figures.
-		if c != ClassRead && c != ClassCreate && c != ClassBilling && g.ResourceMode == ModeOnly {
-			return ErrResourceNotGranted
-		}
-
-		return nil
+		return g.allowsOrg(c, ref)
 	case KindApp, KindAddon:
 		if !g.orgAllowed(ref.Org) {
 			return ErrOrgNotGranted
@@ -225,6 +209,27 @@ func (g Grant) Allows(c Class, ref Ref) error {
 	default:
 		return ErrInvalidRequest
 	}
+}
+
+// allowsOrg checks an organisation-level reference once the class passed.
+func (g Grant) allowsOrg(c Class, ref Ref) error {
+	if ref.Org != "" && ref.Org != ref.ID {
+		return ErrOrgNotGranted
+	}
+
+	if !g.orgAllowed(ref.ID) {
+		return ErrOrgNotGranted
+	}
+
+	// Create and billing target the organisation itself, not a resource of it, so
+	// they are the only non-read classes an organisation-level ref allows under a
+	// resource selection. The billing switch is the user's explicit opt-in to
+	// organisation-wide figures.
+	if c != ClassRead && c != ClassCreate && c != ClassBilling && g.ResourceMode == ModeOnly {
+		return ErrResourceNotGranted
+	}
+
+	return nil
 }
 
 // FilterOrgs returns the ids inside the organisation selection, in input

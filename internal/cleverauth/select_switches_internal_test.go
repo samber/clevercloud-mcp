@@ -10,6 +10,9 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
+// accessWrite is the form value of the read-write choice.
+const accessWrite = string(grants.AccessWrite)
+
 func TestParseSelection_BillingAndDeleteSwitches(t *testing.T) {
 	t.Parallel()
 
@@ -22,11 +25,11 @@ func TestParseSelection_BillingAndDeleteSwitches(t *testing.T) {
 	}{
 		{"defaults are off", url.Values{}, false, false, false},
 		{"billing box", url.Values{fieldBilling: {"on"}}, true, false, false},
-		{"delete box on read-write", url.Values{fieldAccess: {"write"}, fieldDelete: {"on"}}, false, true, true},
+		{"delete box on read-write", url.Values{fieldAccess: {accessWrite}, fieldDelete: {"on"}}, false, true, true},
 		{"delete box on read-only is dropped", url.Values{fieldAccess: {"read"}, fieldDelete: {"on"}}, false, false, false},
 		{"delete box with no access field is dropped", url.Values{fieldDelete: {"on"}}, false, false, false},
-		{"empty box value is off", url.Values{fieldAccess: {"write"}, fieldDelete: {""}, fieldBilling: {""}}, false, false, true},
-		{"both boxes", url.Values{fieldAccess: {"write"}, fieldDelete: {"on"}, fieldBilling: {"on"}}, true, true, true},
+		{"empty box value is off", url.Values{fieldAccess: {accessWrite}, fieldDelete: {""}, fieldBilling: {""}}, false, false, true},
+		{"both boxes", url.Values{fieldAccess: {accessWrite}, fieldDelete: {"on"}, fieldBilling: {"on"}}, true, true, true},
 	}
 
 	for _, tc := range tests {
@@ -45,7 +48,7 @@ func TestParseSelection_BillingAndDeleteSwitches(t *testing.T) {
 func TestSelectionGrant_CarriesSwitches(t *testing.T) {
 	t.Parallel()
 
-	sel, err := parseSelection(url.Values{fieldAccess: {"write"}, fieldDelete: {"on"}, fieldBilling: {"on"}})
+	sel, err := parseSelection(url.Values{fieldAccess: {accessWrite}, fieldDelete: {"on"}, fieldBilling: {"on"}})
 	require.NoError(t, err)
 
 	g, err := sel.grant("user_1", "client_1", account{})

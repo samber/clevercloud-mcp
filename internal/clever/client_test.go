@@ -410,9 +410,11 @@ func TestDo_RefusesUnlistedPath(t *testing.T) {
 
 	for _, op := range []Op{
 		{Name: "x", Method: http.MethodGet, PathTemplate: selfKeysPath},
-		{Name: "x", Method: http.MethodDelete, PathTemplate: "/v2/organisations/{id}/applications/{appId}"},
+		// Deleting an organisation, and an application's own sub-resources, are not listed.
+		{Name: "x", Method: http.MethodDelete, PathTemplate: "/v2/organisations/{id}"},
+		{Name: "x", Method: http.MethodDelete, PathTemplate: "/v2/organisations/{id}/applications/{appId}/env"},
 		// A listed path with a method the table does not list for it.
-		{Name: "x", Method: http.MethodPost, PathTemplate: "/v2/organisations"},
+		{Name: "x", Method: http.MethodPost, PathTemplate: orgListPath},
 		{Name: "x", Method: http.MethodPut, PathTemplate: "/v2/organisations/{id}/applications/{appId}/env"},
 		{Name: "x", Method: http.MethodGet, PathTemplate: ""},
 	} {

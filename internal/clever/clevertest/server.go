@@ -46,10 +46,13 @@ const (
 	// clever.Operations: the console's authorize page and the metrics endpoint.
 	operationAuthorize = "oauth_authorize"
 	operationPromQL    = "promql_query"
+	// operationWarp names the WarpScript route of the metrics stack.
+	operationWarp = "warp_exec"
 
 	authorizePath = "/v2/oauth/authorize"
 	promQLPrefix  = "/promql"
 	promQLQuery   = promQLPrefix + "/api/v1/query"
+	warpExecRoute = promQLPrefix + "/api/v0/exec"
 
 	jsonType = "application/json"
 
@@ -60,6 +63,7 @@ const (
 	keyValue   = "value"
 	// keyState, keyPrice and keyCreationDate repeat across the views.
 	keyState        = "state"
+	keyStatus       = "status"
 	keyPrice        = "price"
 	keyCreationDate = "creationDate"
 	// statusClientGone is nginx's convention for a request the client abandoned;
@@ -110,6 +114,8 @@ type Server struct {
 	metricsTokens map[string]metricsTokenState
 	requests      []Recorded
 	deploySeq     int
+	// createSeq numbers the applications and add-ons created through the API.
+	createSeq int
 }
 
 // New starts a fake server, closed when the test ends.
@@ -222,23 +228,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // route authenticates the request, applies the fault options and dispatches it.
 func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
-	// The authorize page and the metrics endpoint are not OAuth-signed.
-	switch {
-	case r.URL.Path == authorizePath && r.Method == http.MethodGet:
-		s.update(idx, func(rec *Recorded) { rec.Operation = operationAuthorize })
-
-		if !s.fault(w, r, nil) {
-			s.handleAuthorize(w, r)
-		}
-
-		return
-	case r.URL.Path == promQLQuery && r.Method == http.MethodGet:
-		s.update(idx, func(rec *Recorded) { rec.Operation = operationPromQL })
-
-		if !s.fault(w, r, nil) {
-			s.handlePromQL(w, r)
-		}
-
+	// The authorize page and the metrics endpoints are not OAuth-signed.
+	if s.routeUnsigned(w, r, body, idx) {
 		return
 	}
 
@@ -416,6 +407,35 @@ func randomHex(n int) (string, error) {
 	}
 
 	return hex.EncodeToString(b), nil
+}
+
+// routeUnsigned serves the routes that are not in clever.Operations and carry no
+// OAuth signature: the console's authorize page and the two metrics endpoints. It
+// reports whether it handled the request.
+func (s *Server) routeUnsigned(w *statusWriter, r *http.Request, body []byte, idx int) bool {
+	var (
+		operation string
+		serve     func()
+	)
+
+	switch {
+	case r.URL.Path == authorizePath && r.Method == http.MethodGet:
+		operation, serve = operationAuthorize, func() { s.handleAuthorize(w, r) }
+	case r.URL.Path == warpExecRoute && r.Method == http.MethodPost:
+		operation, serve = operationWarp, func() { s.handleWarpExec(w, body) }
+	case r.URL.Path == promQLQuery && r.Method == http.MethodGet:
+		operation, serve = operationPromQL, func() { s.handlePromQL(w, r) }
+	default:
+		return false
+	}
+
+	s.update(idx, func(rec *Recorded) { rec.Operation = operation })
+
+	if !s.fault(w, r, nil) {
+		serve()
+	}
+
+	return true
 }
 
 // matchOperation finds the clever.Operations entry for a request, with the

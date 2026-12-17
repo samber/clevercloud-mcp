@@ -41,6 +41,9 @@ const (
 	opAddonEnv = "addon_env"
 
 	passwordValue = "p4ss-w0rd"
+
+	// caseZeroGrant names the table row that sends a grant allowing nothing.
+	caseZeroGrant = "zero grant"
 )
 
 // countingTransport counts and records every request that leaves the client, so a
@@ -286,7 +289,7 @@ func TestWall_DeniesBeforeAnyRequest(t *testing.T) {
 			_, err := u.AddonEnv(ctx, orgB, addonForgn)
 			return err
 		}, grants.ErrOrgNotGranted},
-		{"zero grant", grants.Grant{}, func(u *clever.UserClient) error {
+		{caseZeroGrant, grants.Grant{}, func(u *clever.UserClient) error {
 			_, err := u.Applications(ctx, orgA)
 			return err
 		}, grants.ErrOrgNotGranted},
@@ -332,7 +335,7 @@ func TestApplications_FilteredByGrant(t *testing.T) {
 		t.Fatalf("apps = %+v", apps)
 	}
 
-	if apps[0].VariantSlug != "node" || apps[0].State == "" {
+	if apps[0].VariantSlug != runtimeNode || apps[0].State == "" {
 		t.Fatalf("app fields not decoded: %+v", apps[0])
 	}
 }

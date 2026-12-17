@@ -33,6 +33,8 @@ const (
 	classNoGrant         = "no_grant"
 	classReadOnly        = "read_only"
 	classMetricsDisabled = "metrics_disabled"
+	classBillingDisabled = "billing_disabled"
+	classDeleteDisabled  = "delete_disabled"
 	classOrganisation    = "organisation"
 	classResource        = "resource"
 	classInvalid         = "invalid_request"
@@ -250,6 +252,10 @@ func wallClass(err error) string {
 		return classReadOnly
 	case errors.Is(err, grants.ErrMetricsDisabled):
 		return classMetricsDisabled
+	case errors.Is(err, grants.ErrBillingDisabled):
+		return classBillingDisabled
+	case errors.Is(err, grants.ErrDeleteDisabled):
+		return classDeleteDisabled
 	case errors.Is(err, grants.ErrOrgNotGranted):
 		return classOrganisation
 	case errors.Is(err, grants.ErrResourceNotGranted):
