@@ -131,7 +131,8 @@ func TestSelectionPage_DefaultsAreAllReadOnlyMetricsOn(t *testing.T) {
 }
 
 // The access choices must not promise secret values (masking is best effort) nor
-// vague "changes": redeploy is the only write.
+// vague "changes": the page names the writes, warns that creating can cost
+// money and that a deletion cannot be undone.
 func TestSelectionPage_AccessWordingIsAccurate(t *testing.T) {
 	t.Parallel()
 
@@ -141,7 +142,10 @@ func TestSelectionPage_AccessWordingIsAccurate(t *testing.T) {
 
 	for _, want := range []string{
 		"environment variable names; values that look secret are masked (best effort)",
-		"it can also redeploy applications",
+		"it can also redeploy, restart, stop, start and scale applications",
+		"Creating can cost money.",
+		"A deletion cannot be undone.",
+		"credits, consumption and invoices",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page does not say %q", want)
