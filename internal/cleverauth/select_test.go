@@ -642,7 +642,9 @@ func TestSelect_UpstreamTokenRevokedShowsError(t *testing.T) {
 	page := e.selectionPage(b, clientA)
 
 	// The user removes the application in the Clever Cloud console meanwhile.
-	if err := e.client.RevokeToken(t.Context(), e.cred, e.storedToken().Token); err != nil {
+	// A token that is not almighty can revoke only itself.
+	stored := e.storedToken()
+	if err := e.client.RevokeToken(t.Context(), stored, stored.Token); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
 
