@@ -39,6 +39,17 @@ const (
 	ClassWrite
 	ClassSecret
 	ClassMetrics
+	// ClassBilling reads credits, consumption and invoices; refused unless the
+	// billing switch is on.
+	ClassBilling
+	// ClassCreate creates an application or add-on in an organisation. It needs
+	// read-write access and an organisation-level ref, which is allowed even
+	// under a resource selection of ModeOnly: the new resource is added to the
+	// grant by the caller.
+	ClassCreate
+	// ClassDelete deletes an application or add-on; refused unless the delete
+	// switch is on, on top of read-write access.
+	ClassDelete
 )
 
 // Ref identifies what an operation touches.
@@ -48,10 +59,10 @@ const (
 // the owning organisation and must not be empty.
 //
 // An organisation-level ref reaches every resource of the organisation, so
-// under a resource selection of ModeOnly only ClassRead is allowed on it
-// (listing calls, whose results the caller filters with FilterResources);
-// ClassWrite, ClassSecret and ClassMetrics are refused with
-// ErrResourceNotGranted.
+// under a resource selection of ModeOnly only ClassRead (listing calls, whose
+// results the caller filters with FilterResources), ClassCreate and
+// ClassBilling are allowed on it; ClassWrite, ClassSecret, ClassMetrics and
+// ClassDelete are refused with ErrResourceNotGranted.
 type Ref struct {
 	Org  string
 	Kind Kind
@@ -69,9 +80,13 @@ type Grant struct {
 	OrgMode          Mode
 	ResourceMode     Mode
 	MetricsEnabled   bool
-	Orgs             []string
-	Apps             []string
-	Addons           []string
+	// BillingEnabled allows ClassBilling operations (credits, consumption, invoices).
+	BillingEnabled bool
+	// DeleteEnabled allows ClassDelete operations, on top of AccessWrite.
+	DeleteEnabled bool
+	Orgs          []string
+	Apps          []string
+	Addons        []string
 }
 
 func validAccess(a Access) bool { return a == AccessRead || a == AccessWrite }
@@ -136,6 +151,28 @@ func (g Grant) classAllowed(c Class) error {
 		}
 
 		return nil
+	case ClassBilling:
+		if !g.BillingEnabled {
+			return ErrBillingDisabled
+		}
+
+		return nil
+	case ClassCreate:
+		if g.Access != AccessWrite {
+			return ErrReadOnly
+		}
+
+		return nil
+	case ClassDelete:
+		if g.Access != AccessWrite {
+			return ErrReadOnly
+		}
+
+		if !g.DeleteEnabled {
+			return ErrDeleteDisabled
+		}
+
+		return nil
 	default:
 		return ErrInvalidRequest
 	}
@@ -166,7 +203,11 @@ func (g Grant) Allows(c Class, ref Ref) error {
 			return ErrOrgNotGranted
 		}
 
-		if c != ClassRead && g.ResourceMode == ModeOnly {
+		// Create and billing target the organisation itself, not a resource of it,
+		// so they are the only non-read classes an organisation-level ref allows
+		// under a resource selection. The billing switch is the user's explicit
+		// opt-in to organisation-wide figures.
+		if c != ClassRead && c != ClassCreate && c != ClassBilling && g.ResourceMode == ModeOnly {
 			return ErrResourceNotGranted
 		}
 
