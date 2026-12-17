@@ -39,7 +39,8 @@ func TestWall_NonAllowlistedPathIsRefused(t *testing.T) {
 	for _, op := range []Op{
 		{Method: http.MethodGet, PathTemplate: selfKeysPath, Class: grants.ClassRead},
 		{Method: http.MethodGet, PathTemplate: "/v2/organisations/{id}/applications/{appId}/secrets", Class: grants.ClassRead, OrgParam: "id"},
-		{Method: http.MethodDelete, PathTemplate: orgsPath + "/applications/{appId}", Class: grants.ClassWrite, OrgParam: "id"},
+		{Method: http.MethodDelete, PathTemplate: orgsPath, Class: grants.ClassWrite, OrgParam: "id"},
+		{Method: http.MethodDelete, PathTemplate: orgsPath + "/applications/{appId}/env", Class: grants.ClassWrite, OrgParam: "id"},
 		// The table, not the op the caller passes, decides: a lookalike with a read class is still unlisted.
 		{Method: http.MethodPost, PathTemplate: "/v2/organisations", Class: grants.ClassRead},
 	} {

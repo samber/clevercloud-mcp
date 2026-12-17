@@ -37,7 +37,8 @@ func TestOperations_AllPathsAreOrganisationScoped(t *testing.T) {
 
 		scoped := op.Catalog || strings.HasPrefix(op.PathTemplate, "/v2/organisations") ||
 			strings.HasPrefix(op.PathTemplate, "/v4/logs/organisations/{orgId}/") ||
-			strings.HasPrefix(op.PathTemplate, "/v4/stats/organisations/{orgId}/")
+			strings.HasPrefix(op.PathTemplate, "/v4/stats/organisations/{orgId}/") ||
+			strings.HasPrefix(op.PathTemplate, "/v4/billing/organisations/{orgId}/")
 		if !scoped {
 			t.Errorf("%s: %s is not organisation scoped", op.Name, op.PathTemplate)
 		}
@@ -91,9 +92,14 @@ func TestOperations_WriteOpsAreTheKnownSet(t *testing.T) {
 			}
 		}
 
-		// Any non-GET operation outside the sign-in must be a write or the stats token.
-		if op.Method != http.MethodGet && !op.PreGrant && op.Class != grants.ClassWrite && op.Class != grants.ClassMetrics {
-			t.Errorf("%s: non-GET with class %v", op.Name, op.Class)
+		// Any non-GET operation outside the sign-in must be a write, a create, a
+		// delete or the stats token.
+		switch op.Class {
+		case grants.ClassWrite, grants.ClassCreate, grants.ClassDelete, grants.ClassMetrics:
+		default:
+			if op.Method != http.MethodGet && !op.PreGrant {
+				t.Errorf("%s: non-GET with class %v", op.Name, op.Class)
+			}
 		}
 	}
 
@@ -113,6 +119,54 @@ func TestOperations_WriteOpsAreTheKnownSet(t *testing.T) {
 
 	if !slices.Equal(writes, want) {
 		t.Fatalf("write operations = %v, want %v", writes, want)
+	}
+}
+
+// Creates are organisation-level POSTs (the resource does not exist yet); deletes
+// are DELETEs of one application or add-on. Both sets are closed: a new one is a
+// decision, not a side effect.
+func TestOperations_CreateAndDeleteOpsAreTheKnownSet(t *testing.T) {
+	t.Parallel()
+
+	var creates, deletes []string
+
+	for _, op := range Operations {
+		switch op.Class {
+		case grants.ClassCreate:
+			creates = append(creates, op.Method+" "+op.PathTemplate)
+
+			if op.Method != http.MethodPost || op.OrgParam == "" || op.ResourceParam != "" || op.ResourceArg {
+				t.Errorf("%s: a create must be an organisation-level POST", op.Name)
+			}
+		case grants.ClassDelete:
+			deletes = append(deletes, op.Method+" "+op.PathTemplate)
+
+			if op.Method != http.MethodDelete || op.OrgParam == "" || op.ResourceParam == "" {
+				t.Errorf("%s: a delete must be a DELETE of one named resource", op.Name)
+			}
+		}
+	}
+
+	wantCreates := []string{
+		"POST /v2/organisations/{id}/applications",
+		"POST /v2/organisations/{id}/addons",
+	}
+	wantDeletes := []string{
+		"DELETE /v2/organisations/{id}/applications/{appId}",
+		"DELETE /v2/organisations/{id}/addons/{addonId}",
+	}
+
+	slices.Sort(creates)
+	slices.Sort(deletes)
+	slices.Sort(wantCreates)
+	slices.Sort(wantDeletes)
+
+	if !slices.Equal(creates, wantCreates) {
+		t.Fatalf("create operations = %v, want %v", creates, wantCreates)
+	}
+
+	if !slices.Equal(deletes, wantDeletes) {
+		t.Fatalf("delete operations = %v, want %v", deletes, wantDeletes)
 	}
 }
 
@@ -141,7 +195,7 @@ func TestOperations_CatalogOpsAreReadOnlyGets(t *testing.T) {
 
 	slices.Sort(names)
 
-	if want := []string{"list_addon_providers", "list_flavors", "list_zones"}; !slices.Equal(names, want) {
+	if want := []string{"list_addon_providers", "list_flavors", "list_runtimes", "list_zones"}; !slices.Equal(names, want) {
 		t.Fatalf("catalog ops = %v, want %v", names, want)
 	}
 }
@@ -272,8 +326,13 @@ func TestOperations_StatsTokenIsNotInSpec(t *testing.T) {
 			}
 		}
 
-		if op.NotInSpec && op.Class != grants.ClassMetrics {
-			t.Errorf("%s: only the stats token is NotInSpec", op.Name)
+		// The stats token and the billing reads are the only routes the OpenAPI file lacks.
+		if op.NotInSpec && op.Class != grants.ClassMetrics && op.Class != grants.ClassBilling {
+			t.Errorf("%s: only the stats token and the billing reads are NotInSpec", op.Name)
+		}
+
+		if op.Class == grants.ClassBilling && (!op.NotInSpec || op.Method != http.MethodGet) {
+			t.Errorf("%s: a billing operation must be a NotInSpec GET", op.Name)
 		}
 	}
 

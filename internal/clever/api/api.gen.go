@@ -761,6 +761,46 @@ type Author struct {
 	Name *string `json:"name,omitempty"`
 }
 
+// AvailableInstanceView An instance type of the catalogue: a runtime version with its variant, flavors, scaling limit and deployment methods.
+type AvailableInstanceView struct {
+	// BuildFlavor A flavor: the size of an instance (CPUs, memory, GPUs), its price and how it scales.
+	BuildFlavor Flavor `json:"buildFlavor"`
+
+	// ComingSoon Always `false`.
+	ComingSoon bool `json:"comingSoon"`
+
+	// DefaultFlavor A flavor: the size of an instance (CPUs, memory, GPUs), its price and how it scales.
+	DefaultFlavor Flavor `json:"defaultFlavor"`
+
+	// Deployments Deployment methods the instance type accepts (e.g. `git`).
+	Deployments []string `json:"deployments"`
+
+	// Description Description of the instance type; `null` when it has none.
+	Description *string `json:"description"`
+
+	// Enabled Whether the instance type is enabled in the catalogue.
+	Enabled bool `json:"enabled"`
+
+	// Flavors Flavors an application of this instance type can use.
+	Flavors []Flavor `json:"flavors"`
+
+	// MaxInstances A number of instances.
+	MaxInstances InstanceCount `json:"maxInstances"`
+
+	// Name Display name of the variant (e.g. `Static Apache` for `php`).
+	Name string        `json:"name"`
+	Tags []SemanticTag `json:"tags"`
+
+	// Type Instance type (e.g. `node`).
+	Type string `json:"type"`
+
+	// Variant A variant of an instance type, such as a runtime or framework: its identifier, slug, display name, deployment type and logo.
+	Variant InstanceVariantView `json:"variant"`
+
+	// Version Instance version (e.g. `20250909`).
+	Version string `json:"version"`
+}
+
 // DeploySuccessMessage Confirmation that a redeployment was started, with the identifier of the new deployment.
 type DeploySuccessMessage struct {
 	DeploymentId string `json:"deploymentId"`
@@ -1583,6 +1623,34 @@ type VhostView struct {
 	Fqdn string `json:"fqdn"`
 }
 
+// WannabeAddonProvision Add-on to create: its name, provider, plan, region and provider-specific options.
+type WannabeAddonProvision struct {
+	// LinkedApp Application the new add-on is linked to; it belongs to the owner the add-on is
+	// created for. No link when absent or `null`.
+	LinkedApp *string `json:"linkedApp,omitempty"`
+
+	// Name Add-on display name.
+	Name string `json:"name"`
+
+	// Options Provider-specific options, passed to the provider as strings; `null` is read as
+	// no options.
+	Options *map[string]string `json:"options,omitempty"`
+
+	// Plan Plan identifier.
+	Plan string `json:"plan"`
+
+	// ProviderId Provider ID (e.g., "postgresql-addon").
+	ProviderId string `json:"providerId"`
+
+	// Region Zone name, such as `par`; `par` when absent or `null`, and `eu` and `us` read as
+	// `par` and `mtl`.
+	Region string `json:"region"`
+
+	// Tags Tags of the add-on, written with it; absent or `null` means no tags. A tag holds
+	// at most 255 characters and no NUL character.
+	Tags *[]SemanticTag `json:"tags,omitempty"`
+}
+
 // WannabeApplication Settings of an application to create or update: name, runtime, region, scaling, build and deployment options, linked repository and environment variables.
 type WannabeApplication struct {
 	// ApplianceId Identifier of the appliance whose repository the application deploys from.
@@ -1656,6 +1724,12 @@ type WannabeValue struct {
 	Value string `json:"value"`
 }
 
+// CreateAddonParams defines parameters for CreateAddon.
+type CreateAddonParams struct {
+	// Tag For a member restricted by tags: the tag the new add-on carries. Required when the member has several tags; a member with a single tag gets it without asking.
+	Tag *string `form:"tag,omitempty" json:"tag,omitempty"`
+}
+
 // ListApplicationDeploymentsParams defines parameters for ListApplicationDeployments.
 type ListApplicationDeploymentsParams struct {
 	// Limit Maximum number of deployments (default 20, between 1 and 1000)
@@ -1699,6 +1773,12 @@ type ListProductAddonsParams struct {
 type ListProductFlavorsParams struct {
 	// Context Flavor context: absent or empty for 'default', 'all' for every context
 	Context *string `form:"context,omitempty" json:"context,omitempty"`
+}
+
+// ListProductRuntimesParams defines parameters for ListProductRuntimes.
+type ListProductRuntimesParams struct {
+	// For Organisation ID (`orga_…`) to read the catalogue as: its own flavors and private-beta instance types
+	For *string `form:"for,omitempty" json:"for,omitempty"`
 }
 
 // GetOrganisationSummaryParams defines parameters for GetOrganisationSummary.
@@ -1822,6 +1902,12 @@ type CreateOauthAccessTokenFormdataRequestBody = OAuthAccessTokenParams
 
 // CreateOauthRequestTokenFormdataRequestBody defines body for CreateOauthRequestToken for application/x-www-form-urlencoded ContentType.
 type CreateOauthRequestTokenFormdataRequestBody = OAuthRequestTokenParams
+
+// CreateAddonJSONRequestBody defines body for CreateAddon for application/json ContentType.
+type CreateAddonJSONRequestBody = WannabeAddonProvision
+
+// CreateApplicationJSONRequestBody defines body for CreateApplication for application/json ContentType.
+type CreateApplicationJSONRequestBody = WannabeApplication
 
 // UpdateApplicationJSONRequestBody defines body for UpdateApplication for application/json ContentType.
 type UpdateApplicationJSONRequestBody = WannabeApplication
@@ -2533,6 +2619,31 @@ type ClientInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/addons (the `ListAddons` operationId).
 	ListAddons(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CreateAddonWithBody Create an add-on for an organisation
+	//
+	// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+	CreateAddonWithBody(ctx context.Context, id string, params *CreateAddonParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAddon Create an add-on for an organisation
+	//
+	// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+	CreateAddon(ctx context.Context, id string, params *CreateAddonParams, body CreateAddonJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAddon Delete an add-on of an organisation
+	//
+	// Deprovisions the add-on at its provider and deletes it. The add-on is looked up by add-on ID or real ID; 400 for an application's FTP add-on, 412 for a system add-on, 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/addons/{addonId} (the `DeleteAddon` operationId).
+	DeleteAddon(ctx context.Context, id string, addonId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetAddon Get an add-on of an organisation
 	//
 	// Returns one add-on of the organisation, looked up by add-on ID or real ID; a deleted add-on is not found. 404 when the add-on does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services allowed to manage organisation services.
@@ -2553,6 +2664,31 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /v2/organisations/{id}/applications (the `ListApplications` operationId).
 	ListApplications(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateApplicationWithBody Create an application in an organisation
+	//
+	// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+	CreateApplicationWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateApplication Create an application in an organisation
+	//
+	// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+	CreateApplication(ctx context.Context, id string, body CreateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteApplication Delete an application of an organisation
+	//
+	// Stops and deletes an organisation's application. Requires the ADMIN or MANAGER role in the organisation. The organisation's Jenkins token deletes only the applications tagged `type:jenkins-runner` and `origin:jenkins-addon`.
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId} (the `DeleteApplication` operationId).
+	DeleteApplication(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetApplication Get an application of an organisation
 	//
@@ -2716,6 +2852,13 @@ type ClientInterface interface {
 	// Corresponds with GET /v2/products/flavors (the `ListProductFlavors` operationId).
 	ListProductFlavors(ctx context.Context, params *ListProductFlavorsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListProductRuntimes List the instance types you can deploy
+	//
+	// Returns the instance types (runtimes) with their versions, flavors and build options. Without a credential it is the public catalogue; for an authenticated user, it also includes the instance types and flavors reserved to their personal space or, with `for`, to that organisation, of which they must be a member (403, error id 6200). A credential refused as expired or invalid (401) reads the public catalogue too, and with `for` so does any refused credential, except an API token that is unknown, expired or malformed: that answers 401. An unknown `for` is ignored, and a token whose user no longer exists answers 403 (error id 7001).
+	//
+	// Corresponds with GET /v2/products/instances (the `ListProductRuntimes` operationId).
+	ListProductRuntimes(ctx context.Context, params *ListProductRuntimesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetProfile Get the current user
 	//
 	// Returns the profile of the user the token belongs to: identity, contact and postal details, email validation state, preferred MFA kind, linked OAuth providers and partner context. Requires the `access_personal_information` right.
@@ -2869,6 +3012,61 @@ func (c *Client) ListAddons(ctx context.Context, id string, reqEditors ...Reques
 	return c.Client.Do(req)
 }
 
+// CreateAddonWithBody Create an add-on for an organisation
+//
+// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+func (c *Client) CreateAddonWithBody(ctx context.Context, id string, params *CreateAddonParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAddonRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAddon Create an add-on for an organisation
+//
+// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+func (c *Client) CreateAddon(ctx context.Context, id string, params *CreateAddonParams, body CreateAddonJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAddonRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteAddon Delete an add-on of an organisation
+//
+// Deprovisions the add-on at its provider and deletes it. The add-on is looked up by add-on ID or real ID; 400 for an application's FTP add-on, 412 for a system add-on, 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+//
+// Corresponds with DELETE /v2/organisations/{id}/addons/{addonId} (the `DeleteAddon` operationId).
+func (c *Client) DeleteAddon(ctx context.Context, id string, addonId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAddonRequest(c.Server, id, addonId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetAddon Get an add-on of an organisation
 //
 // Returns one add-on of the organisation, looked up by add-on ID or real ID; a deleted add-on is not found. 404 when the add-on does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services allowed to manage organisation services.
@@ -2910,6 +3108,61 @@ func (c *Client) GetAddonEnvironment(ctx context.Context, id string, addonId str
 // Corresponds with GET /v2/organisations/{id}/applications (the `ListApplications` operationId).
 func (c *Client) ListApplications(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListApplicationsRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateApplicationWithBody Create an application in an organisation
+//
+// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+func (c *Client) CreateApplicationWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateApplicationRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateApplication Create an application in an organisation
+//
+// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+func (c *Client) CreateApplication(ctx context.Context, id string, body CreateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateApplicationRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteApplication Delete an application of an organisation
+//
+// Stops and deletes an organisation's application. Requires the ADMIN or MANAGER role in the organisation. The organisation's Jenkins token deletes only the applications tagged `type:jenkins-runner` and `origin:jenkins-addon`.
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId} (the `DeleteApplication` operationId).
+func (c *Client) DeleteApplication(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteApplicationRequest(c.Server, id, appId)
 	if err != nil {
 		return nil, err
 	}
@@ -3302,6 +3555,23 @@ func (c *Client) ListProductFlavors(ctx context.Context, params *ListProductFlav
 	return c.Client.Do(req)
 }
 
+// ListProductRuntimes List the instance types you can deploy
+//
+// Returns the instance types (runtimes) with their versions, flavors and build options. Without a credential it is the public catalogue; for an authenticated user, it also includes the instance types and flavors reserved to their personal space or, with `for`, to that organisation, of which they must be a member (403, error id 6200). A credential refused as expired or invalid (401) reads the public catalogue too, and with `for` so does any refused credential, except an API token that is unknown, expired or malformed: that answers 401. An unknown `for` is ignored, and a token whose user no longer exists answers 403 (error id 7001).
+//
+// Corresponds with GET /v2/products/instances (the `ListProductRuntimes` operationId).
+func (c *Client) ListProductRuntimes(ctx context.Context, params *ListProductRuntimesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProductRuntimesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetProfile Get the current user
 //
 // Returns the profile of the user the token belongs to: identity, contact and postal details, email validation state, preferred MFA kind, linked OAuth providers and partner context. Requires the `access_personal_information` right.
@@ -3545,6 +3815,121 @@ func NewListAddonsRequest(server string, id string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewCreateAddonRequest calls the generic CreateAddon builder with application/json body
+func NewCreateAddonRequest(server string, id string, params *CreateAddonParams, body CreateAddonJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAddonRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewCreateAddonRequestWithBody constructs an http.Request for the CreateAddon method, with any body, and a specified content type
+func NewCreateAddonRequestWithBody(server string, id string, params *CreateAddonParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/addons", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Tag != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "tag", *params.Tag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteAddonRequest constructs an http.Request for the DeleteAddon method
+func NewDeleteAddonRequest(server string, id string, addonId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "addonId", addonId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/addons/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetAddonRequest constructs an http.Request for the GetAddon method
 func NewGetAddonRequest(server string, id string, addonId string) (*http.Request, error) {
 	var err error
@@ -3654,6 +4039,94 @@ func NewListApplicationsRequest(server string, id string) (*http.Request, error)
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateApplicationRequest calls the generic CreateApplication builder with application/json body
+func NewCreateApplicationRequest(server string, id string, body CreateApplicationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateApplicationRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCreateApplicationRequestWithBody constructs an http.Request for the CreateApplication method, with any body, and a specified content type
+func NewCreateApplicationRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteApplicationRequest constructs an http.Request for the DeleteApplication method
+func NewDeleteApplicationRequest(server string, id string, appId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "appId", appId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/organisations/%s/applications/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -4719,6 +5192,60 @@ func NewListProductFlavorsRequest(server string, params *ListProductFlavorsParam
 	return req, nil
 }
 
+// NewListProductRuntimesRequest constructs an http.Request for the ListProductRuntimes method
+func NewListProductRuntimesRequest(server string, params *ListProductRuntimesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v2/products/instances")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.For != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "for", *params.For, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetProfileRequest constructs an http.Request for the GetProfile method
 func NewGetProfileRequest(server string) (*http.Request, error) {
 	var err error
@@ -5410,6 +5937,33 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /v2/organisations/{id}/addons (the `ListAddons` operationId).
 	ListAddonsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListAddonsResponse, error)
 
+	// CreateAddonWithBodyWithResponse Create an add-on for an organisation
+	//
+	// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+	CreateAddonWithBodyWithResponse(ctx context.Context, id string, params *CreateAddonParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAddonResponse, error)
+
+	// CreateAddonWithResponse Create an add-on for an organisation
+	//
+	// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+	CreateAddonWithResponse(ctx context.Context, id string, params *CreateAddonParams, body CreateAddonJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAddonResponse, error)
+
+	// DeleteAddonWithResponse Delete an add-on of an organisation
+	//
+	// Deprovisions the add-on at its provider and deletes it. The add-on is looked up by add-on ID or real ID; 400 for an application's FTP add-on, 412 for a system add-on, 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/addons/{addonId} (the `DeleteAddon` operationId).
+	DeleteAddonWithResponse(ctx context.Context, id string, addonId string, reqEditors ...RequestEditorFn) (*DeleteAddonResponse, error)
+
 	// GetAddonWithResponse Get an add-on of an organisation
 	//
 	// Returns one add-on of the organisation, looked up by add-on ID or real ID; a deleted add-on is not found. 404 when the add-on does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services allowed to manage organisation services.
@@ -5436,6 +5990,33 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /v2/organisations/{id}/applications (the `ListApplications` operationId).
 	ListApplicationsWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ListApplicationsResponse, error)
+
+	// CreateApplicationWithBodyWithResponse Create an application in an organisation
+	//
+	// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+	CreateApplicationWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateApplicationResponse, error)
+
+	// CreateApplicationWithResponse Create an application in an organisation
+	//
+	// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+	CreateApplicationWithResponse(ctx context.Context, id string, body CreateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateApplicationResponse, error)
+
+	// DeleteApplicationWithResponse Delete an application of an organisation
+	//
+	// Stops and deletes an organisation's application. Requires the ADMIN or MANAGER role in the organisation. The organisation's Jenkins token deletes only the applications tagged `type:jenkins-runner` and `origin:jenkins-addon`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v2/organisations/{id}/applications/{appId} (the `DeleteApplication` operationId).
+	DeleteApplicationWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*DeleteApplicationResponse, error)
 
 	// GetApplicationWithResponse Get an application of an organisation
 	//
@@ -5634,6 +6215,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /v2/products/flavors (the `ListProductFlavors` operationId).
 	ListProductFlavorsWithResponse(ctx context.Context, params *ListProductFlavorsParams, reqEditors ...RequestEditorFn) (*ListProductFlavorsResponse, error)
+
+	// ListProductRuntimesWithResponse List the instance types you can deploy
+	//
+	// Returns the instance types (runtimes) with their versions, flavors and build options. Without a credential it is the public catalogue; for an authenticated user, it also includes the instance types and flavors reserved to their personal space or, with `for`, to that organisation, of which they must be a member (403, error id 6200). A credential refused as expired or invalid (401) reads the public catalogue too, and with `for` so does any refused credential, except an API token that is unknown, expired or malformed: that answers 401. An unknown `for` is ignored, and a token whose user no longer exists answers 403 (error id 7001).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v2/products/instances (the `ListProductRuntimes` operationId).
+	ListProductRuntimesWithResponse(ctx context.Context, params *ListProductRuntimesParams, reqEditors ...RequestEditorFn) (*ListProductRuntimesResponse, error)
 
 	// GetProfileWithResponse Get the current user
 	//
@@ -5945,6 +6535,130 @@ func (r ListAddonsResponse) ContentType() string {
 	return ""
 }
 
+type CreateAddonResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AddonView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Message
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateAddonResponse) GetJSON200() *AddonView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateAddonResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r CreateAddonResponse) GetJSON413() *Message {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r CreateAddonResponse) GetJSON415() *Message {
+	return r.JSON415
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateAddonResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateAddonResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAddonResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAddonResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateAddonResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteAddonResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Message
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteAddonResponse) GetJSON200() *Message {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteAddonResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteAddonResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteAddonResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAddonResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAddonResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteAddonResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetAddonResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -6111,6 +6825,151 @@ func (r ListApplicationsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListApplicationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateApplicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ApplicationView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Message
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CreateApplicationResponse) GetJSON200() *ApplicationView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateApplicationResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateApplicationResponse) GetJSON403() *Message {
+	return r.JSON403
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r CreateApplicationResponse) GetJSON413() *Message {
+	return r.JSON413
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateApplicationResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateApplicationResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateApplicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateApplicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateApplicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateApplicationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteApplicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Message
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *Message
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteApplicationResponse) GetJSON200() *Message {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteApplicationResponse) GetJSON400() *Message {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteApplicationResponse) GetJSON403() *Message {
+	return r.JSON403
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteApplicationResponse) GetJSON500() *Message {
+	return r.JSON500
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteApplicationResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteApplicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteApplicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteApplicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteApplicationResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7385,6 +8244,61 @@ func (r ListProductFlavorsResponse) ContentType() string {
 	return ""
 }
 
+type ListProductRuntimesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]AvailableInstanceView
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Message
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Message
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListProductRuntimesResponse) GetJSON200() *[]AvailableInstanceView {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListProductRuntimesResponse) GetJSON401() *Message {
+	return r.JSON401
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListProductRuntimesResponse) GetJSONDefault() *Message {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListProductRuntimesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProductRuntimesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProductRuntimesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListProductRuntimesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetProfileResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -7854,6 +8768,51 @@ func (c *ClientWithResponses) ListAddonsWithResponse(ctx context.Context, id str
 	return ParseListAddonsResponse(rsp)
 }
 
+// CreateAddonWithBodyWithResponse Create an add-on for an organisation
+//
+// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+func (c *ClientWithResponses) CreateAddonWithBodyWithResponse(ctx context.Context, id string, params *CreateAddonParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAddonResponse, error) {
+	rsp, err := c.CreateAddonWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAddonResponse(rsp)
+}
+
+// CreateAddonWithResponse Create an add-on for an organisation
+//
+// Provisions an add-on at its provider for the organisation and returns it, with the tags given in the body. Creation is rate-limited (403, error id 403, when the limit is hit), and plans of 60 € a month or more are refused (403, error id 11006) to organisations less than a month old and personal accounts less than two months old. A provider still in private beta is open only to its own members and beta testers (403, error id 10002). Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, error id 8108 for the developer and accounting roles, or when the organisation is deleted); the caller's e-mail address must be validated and the account active (403). `linkedApp` links the new add-on to that application of the same owner (403, error id 4002, when the owner has no such application). Also callable by platform services holding all rights.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v2/organisations/{id}/addons (the `CreateAddon` operationId).
+func (c *ClientWithResponses) CreateAddonWithResponse(ctx context.Context, id string, params *CreateAddonParams, body CreateAddonJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAddonResponse, error) {
+	rsp, err := c.CreateAddon(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAddonResponse(rsp)
+}
+
+// DeleteAddonWithResponse Delete an add-on of an organisation
+//
+// Deprovisions the add-on at its provider and deletes it. The add-on is looked up by add-on ID or real ID; 400 for an application's FTP add-on, 412 for a system add-on, 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin or manager role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v2/organisations/{id}/addons/{addonId} (the `DeleteAddon` operationId).
+func (c *ClientWithResponses) DeleteAddonWithResponse(ctx context.Context, id string, addonId string, reqEditors ...RequestEditorFn) (*DeleteAddonResponse, error) {
+	rsp, err := c.DeleteAddon(ctx, id, addonId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAddonResponse(rsp)
+}
+
 // GetAddonWithResponse Get an add-on of an organisation
 //
 // Returns one add-on of the organisation, looked up by add-on ID or real ID; a deleted add-on is not found. 404 when the add-on does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services allowed to manage organisation services.
@@ -7897,6 +8856,51 @@ func (c *ClientWithResponses) ListApplicationsWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseListApplicationsResponse(rsp)
+}
+
+// CreateApplicationWithBodyWithResponse Create an application in an organisation
+//
+// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+func (c *ClientWithResponses) CreateApplicationWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateApplicationResponse, error) {
+	rsp, err := c.CreateApplicationWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateApplicationResponse(rsp)
+}
+
+// CreateApplicationWithResponse Create an application in an organisation
+//
+// Creates an application owned by the organisation and returns it. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation, which must be active. With the organisation's Jenkins token, the new application is tagged `type:jenkins-runner` and `origin:jenkins-addon`. A member restricted by tags must give one of its tags in `tags` when it has several (400 otherwise); a member with a single tag gets it added to the new resource. A member restricted by tags may only give tags it carries (403 otherwise).
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v2/organisations/{id}/applications (the `CreateApplication` operationId).
+func (c *ClientWithResponses) CreateApplicationWithResponse(ctx context.Context, id string, body CreateApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateApplicationResponse, error) {
+	rsp, err := c.CreateApplication(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateApplicationResponse(rsp)
+}
+
+// DeleteApplicationWithResponse Delete an application of an organisation
+//
+// Stops and deletes an organisation's application. Requires the ADMIN or MANAGER role in the organisation. The organisation's Jenkins token deletes only the applications tagged `type:jenkins-runner` and `origin:jenkins-addon`.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v2/organisations/{id}/applications/{appId} (the `DeleteApplication` operationId).
+func (c *ClientWithResponses) DeleteApplicationWithResponse(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*DeleteApplicationResponse, error) {
+	rsp, err := c.DeleteApplication(ctx, id, appId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteApplicationResponse(rsp)
 }
 
 // GetApplicationWithResponse Get an application of an organisation
@@ -8229,6 +9233,21 @@ func (c *ClientWithResponses) ListProductFlavorsWithResponse(ctx context.Context
 	return ParseListProductFlavorsResponse(rsp)
 }
 
+// ListProductRuntimesWithResponse List the instance types you can deploy
+//
+// Returns the instance types (runtimes) with their versions, flavors and build options. Without a credential it is the public catalogue; for an authenticated user, it also includes the instance types and flavors reserved to their personal space or, with `for`, to that organisation, of which they must be a member (403, error id 6200). A credential refused as expired or invalid (401) reads the public catalogue too, and with `for` so does any refused credential, except an API token that is unknown, expired or malformed: that answers 401. An unknown `for` is ignored, and a token whose user no longer exists answers 403 (error id 7001).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v2/products/instances (the `ListProductRuntimes` operationId).
+func (c *ClientWithResponses) ListProductRuntimesWithResponse(ctx context.Context, params *ListProductRuntimesParams, reqEditors ...RequestEditorFn) (*ListProductRuntimesResponse, error) {
+	rsp, err := c.ListProductRuntimes(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProductRuntimesResponse(rsp)
+}
+
 // GetProfileWithResponse Get the current user
 //
 // Returns the profile of the user the token belongs to: identity, contact and postal details, email validation state, preferred MFA kind, linked OAuth providers and partner context. Requires the `access_personal_information` right.
@@ -8535,6 +9554,112 @@ func ParseListAddonsResponse(rsp *http.Response) (*ListAddonsResponse, error) {
 	return response, nil
 }
 
+// ParseCreateAddonResponse parses an HTTP response from a CreateAddonWithResponse call
+func ParseCreateAddonResponse(rsp *http.Response) (*CreateAddonResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAddonResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AddonView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+	// Content-type (text/plain) unsupported
+
+	case rsp.StatusCode == 413:
+	// Content-type (text/plain) unsupported
+
+	case rsp.StatusCode == 415:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAddonResponse parses an HTTP response from a DeleteAddonWithResponse call
+func ParseDeleteAddonResponse(rsp *http.Response) (*DeleteAddonResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAddonResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
 // ParseGetAddonResponse parses an HTTP response from a GetAddonWithResponse call
 func ParseGetAddonResponse(rsp *http.Response) (*GetAddonResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -8648,6 +9773,133 @@ func ParseListApplicationsResponse(rsp *http.Response) (*ListApplicationsRespons
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateApplicationResponse parses an HTTP response from a CreateApplicationWithResponse call
+func ParseCreateApplicationResponse(rsp *http.Response) (*CreateApplicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateApplicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ApplicationView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case rsp.StatusCode == 415:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	case rsp.StatusCode == 400:
+	// Content-type (text/plain) unsupported
+
+	case rsp.StatusCode == 413:
+		// Content-type (text/plain) unsupported
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteApplicationResponse parses an HTTP response from a DeleteApplicationWithResponse call
+func ParseDeleteApplicationResponse(rsp *http.Response) (*DeleteApplicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteApplicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest Message
@@ -9692,6 +10944,46 @@ func ParseListProductFlavorsResponse(rsp *http.Response) (*ListProductFlavorsRes
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListProductRuntimesResponse parses an HTTP response from a ListProductRuntimesWithResponse call
+func ParseListProductRuntimesResponse(rsp *http.Response) (*ListProductRuntimesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProductRuntimesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []AvailableInstanceView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Message

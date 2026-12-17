@@ -73,20 +73,21 @@ const (
 	paramDomain     = "domain"
 	paramEnvName    = "envName"
 
-	orgsPath      = "/v2/organisations/{id}"
-	logsOrgPath   = "/v4/logs/organisations/{orgId}"
-	statsOrgPath  = "/v4/stats/organisations/{orgId}"
-	appPath       = orgsPath + "/applications/{appId}"
-	addonPath     = orgsPath + "/addons/{addonId}"
-	oauthBasePath = "/v2/oauth"
+	orgsPath       = "/v2/organisations/{id}"
+	logsOrgPath    = "/v4/logs/organisations/{orgId}"
+	statsOrgPath   = "/v4/stats/organisations/{orgId}"
+	billingOrgPath = "/v4/billing/organisations/{orgId}"
+	appPath        = orgsPath + "/applications/{appId}"
+	addonPath      = orgsPath + "/addons/{addonId}"
+	oauthBasePath  = "/v2/oauth"
 
 	productsV2Path = "/v2/products"
 	productsV4Path = "/v4/products"
 )
 
-// Operations lists every route the client can call. Application deletion,
-// dependencies, env history, tasks, consumption and every /v2/self route except
-// the sign-in ones are deliberately absent.
+// Operations lists every route the client can call. Dependencies, env history,
+// tasks, per-resource consumption (read through Warp 10, not a route here) and
+// every /v2/self route except the sign-in ones are deliberately absent.
 var Operations = []Op{
 	{Name: "list_organisations", Method: http.MethodGet, PathTemplate: "/v2/organisations", Class: grants.ClassRead},
 	{Name: "list_applications", Method: http.MethodGet, PathTemplate: orgsPath + "/applications", Class: grants.ClassRead, OrgParam: orgParamV2},
@@ -124,6 +125,23 @@ var Operations = []Op{
 	{Name: "delete_vhost", Method: http.MethodDelete, PathTemplate: appPath + "/vhosts/{domain}", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramDomain}},
 	{Name: "put_env_var", Method: http.MethodPut, PathTemplate: appPath + "/env/{envName}", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramEnvName}},
 	{Name: "delete_env_var", Method: http.MethodDelete, PathTemplate: appPath + "/env/{envName}", Class: grants.ClassWrite, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp, ExtraParams: []string{paramEnvName}},
+	// Creation and deletion. A create is checked as an organisation-level reference
+	// (the resource does not exist yet), which a resource selection allows; the tool
+	// adds the new resource to the grant. A delete is checked as a delete of the
+	// application or add-on, which also needs the grant's delete switch.
+	{Name: "create_application", Method: http.MethodPost, PathTemplate: orgsPath + "/applications", Class: grants.ClassCreate, OrgParam: orgParamV2},
+	{Name: "delete_application", Method: http.MethodDelete, PathTemplate: appPath, Class: grants.ClassDelete, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
+	{Name: "create_addon", Method: http.MethodPost, PathTemplate: orgsPath + "/addons", Class: grants.ClassCreate, OrgParam: orgParamV2},
+	{Name: "delete_addon", Method: http.MethodDelete, PathTemplate: addonPath, Class: grants.ClassDelete, OrgParam: orgParamV2, ResourceParam: paramAddon, ResourceKind: grants.KindAddon},
+	// Runtimes (instance types and variants) an application can be created with.
+	{Name: "list_runtimes", Method: http.MethodGet, PathTemplate: productsV2Path + "/instances", Class: grants.ClassRead, Catalog: true},
+
+	// Billing reads, behind the grant's billing switch. Clever Cloud's OpenAPI file
+	// does not describe them; the paths come from its v4 reference and a client SDK
+	// and are unverified against a live account.
+	{Name: "get_credits", Method: http.MethodGet, PathTemplate: billingOrgPath + "/credits/summary", Class: grants.ClassBilling, OrgParam: orgParamV4, NotInSpec: true},
+	{Name: "list_invoices", Method: http.MethodGet, PathTemplate: billingOrgPath + "/invoices", Class: grants.ClassBilling, OrgParam: orgParamV4, NotInSpec: true},
+
 	// The v4 stats API that mints Warp 10 read tokens is not in Clever Cloud's OpenAPI file.
 	{Name: "stats_token", Method: http.MethodPost, PathTemplate: statsOrgPath + "/tokens/read", Class: grants.ClassMetrics, OrgParam: orgParamV4, ResourceArg: true, NotInSpec: true},
 
