@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -116,3 +117,24 @@ func (g *logGate) acquire(ctx context.Context) (release func(), err error) {
 }
 
 func (g *logGate) release() { <-g.slots }
+
+// acquireLog takes a log gate slot and records the wait's outcome: the slot in
+// use while held, a refusal when no slot freed in time. A caller whose context
+// ended is not a refusal.
+func (s *Server) acquireLog(ctx context.Context) (release func(), err error) {
+	free, err := s.logs.acquire(ctx)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			s.deps.Metrics.LogReadRefused()
+		}
+
+		return nil, err
+	}
+
+	s.deps.Metrics.LogReadStart()
+
+	return func() {
+		free()
+		s.deps.Metrics.LogReadEnd()
+	}, nil
+}

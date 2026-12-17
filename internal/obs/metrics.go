@@ -80,6 +80,9 @@ type Metrics struct {
 	clientAuth       *prometheus.CounterVec
 	keySetFetches    *prometheus.CounterVec
 	documentsRefused *prometheus.CounterVec
+
+	// f holds the metrics of the features behind the tools (features.go).
+	f featureMetrics
 }
 
 // NewMetrics creates the metrics and registers them on reg. It panics when a
@@ -155,6 +158,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.upstreamCalls, m.upstreamTime, m.rateLimited,
 		m.grants, m.inFlight, m.maxInFlight, m.rejected, m.clientAuth, m.keySetFetches, m.documentsRefused)
+	m.f = newFeatureMetrics(reg)
 
 	return m
 }

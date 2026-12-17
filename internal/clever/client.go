@@ -81,6 +81,9 @@ type Config struct {
 	// Now is the clock for request timestamps and the add-on id cache; nil uses
 	// time.Now. Tests move it to expire cache entries.
 	Now func() time.Time
+	// Observer counts wall refusals, add-on lookups and stats token requests;
+	// nil drops them.
+	Observer Observer
 }
 
 // Client calls the allowlisted Clever Cloud operations. Every request goes
@@ -92,6 +95,7 @@ type Client struct {
 	userAgent  string
 	http       *http.Client
 	log        *slog.Logger
+	observer   Observer
 	// stats holds the metrics read tokens, in memory only.
 	stats *statsTokenCache
 
@@ -161,6 +165,11 @@ func New(cfg Config) *Client {
 		now = time.Now
 	}
 
+	observer := cfg.Observer
+	if observer == nil {
+		observer = noObserver{}
+	}
+
 	base := strings.TrimRight(cfg.BaseURL, "/")
 
 	metricsURL := strings.TrimRight(cfg.MetricsURL, "/")
@@ -181,6 +190,7 @@ func New(cfg Config) *Client {
 		consumer:         cfg.Consumer,
 		http:             hc,
 		log:              log,
+		observer:         observer,
 		timeout:          requestTimeout,
 		streamTimeout:    streamTimeout,
 		maxResponseBytes: maxResponseBytes,
@@ -225,7 +235,9 @@ func (c *Client) do(ctx context.Context, op Op, a callArgs) (*http.Response, err
 	if !op.PreGrant {
 		resolved, err := c.wall(ctx, op, a)
 		if err != nil {
-			c.log.DebugContext(ctx, "clever call refused", slog.String("operation", op.Name), slog.String("class", wallClass(err)))
+			class := wallClass(err)
+			c.observer.WallRefused(class)
+			c.log.DebugContext(ctx, "clever call refused", slog.String("operation", op.Name), slog.String("class", class))
 
 			return nil, err
 		}

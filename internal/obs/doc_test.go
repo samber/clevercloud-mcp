@@ -220,11 +220,21 @@ func checkOwnedValues(t *testing.T, documented map[string]docMetric) {
 	t.Helper()
 
 	wantValues := map[string]map[string][]string{
-		"clevercloud_mcp_tool_calls_total":        {labelStatus: ToolStatuses},
-		"clevercloud_mcp_upstream_calls_total":    {labelOperation: upstreamOperations(), labelStatus: upstreamStatusClasses()},
-		"clevercloud_mcp_rate_limited_total":      {labelKind: RateKinds},
-		"clevercloud_mcp_requests_rejected_total": {labelReason: RejectReasons},
-		"clevercloud_mcp_oauth_grants_total":      {labelKind: {mcpauth.GrantAuthorizationCode, mcpauth.GrantRefreshToken}},
+		"clevercloud_mcp_tool_calls_total":           {labelStatus: ToolStatuses},
+		"clevercloud_mcp_upstream_calls_total":       {labelOperation: upstreamOperations(), labelStatus: upstreamStatusClasses()},
+		"clevercloud_mcp_rate_limited_total":         {labelKind: RateKinds},
+		"clevercloud_mcp_requests_rejected_total":    {labelReason: RejectReasons},
+		"clevercloud_mcp_wall_refusals_total":        {labelReason: clever.WallClasses},
+		"clevercloud_mcp_addon_lookups_total":        {labelResult: clever.AddonLookupResults},
+		"clevercloud_mcp_stats_token_requests_total": {labelResult: clever.StatsTokenResults},
+		metricBatchItems:                             {labelResult: BatchResults},
+		"clevercloud_mcp_sign_ins_total":             {labelResult: SignInResults},
+		"clevercloud_mcp_selections_total":           {labelResult: SelectionResults},
+		metricGrantSwitches:                          {labelSwitch: GrantSwitches},
+		"clevercloud_mcp_active_users":               {labelWindow: ActiveWindows},
+		"clevercloud_mcp_job_runs_total":             {labelJob: JobNames, labelResult: JobResults},
+		"clevercloud_mcp_purged_total":               {labelKind: PurgeKinds},
+		"clevercloud_mcp_oauth_grants_total":         {labelKind: {mcpauth.GrantAuthorizationCode, mcpauth.GrantRefreshToken}},
 	}
 
 	for name, byLabel := range wantValues {
@@ -271,6 +281,8 @@ func exerciseDocumented(m *Metrics, documented map[string]docMetric) {
 	for _, reason := range RejectReasons {
 		m.RequestRejected(reason)
 	}
+
+	exerciseFeatures(m, documented)
 
 	m.Grant(mcpauth.GrantAuthorizationCode)
 

@@ -58,7 +58,7 @@ func (s *Server) getDeploymentLogs(ctx context.Context, c *clever.UserClient, in
 	}
 
 	// Before any request: a refused call sends nothing upstream.
-	release, err := s.logs.acquire(ctx)
+	release, err := s.acquireLog(ctx)
 	if err != nil {
 		return deploymentLogsOutput{}, err
 	}

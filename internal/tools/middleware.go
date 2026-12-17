@@ -310,6 +310,9 @@ func handle[In, Out any](deps Deps, spec Spec, h func(context.Context, *clever.U
 
 		markHandlerRan(ctx)
 
+		deps.Metrics.ToolStart()
+		defer deps.Metrics.ToolEnd()
+
 		ctx, cancel := callContext(ctx)
 		defer cancel()
 
@@ -596,6 +599,11 @@ func (d Deps) finishCall(ctx context.Context, rec callRecord) {
 
 	log.LogAttrs(ctx, level, msgToolCallLog, attrs...)
 	d.Metrics.ToolCall(rec.tool, status, rec.duration)
+
+	if bc, ok := rec.out.(batchCounter); ok && rec.err == nil {
+		succeeded, failed, remaining := bc.batchCounts()
+		d.Metrics.BatchItems(rec.tool, succeeded, failed, remaining)
+	}
 }
 
 // callStatus is the status label of a finished call.

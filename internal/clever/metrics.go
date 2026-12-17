@@ -449,11 +449,28 @@ func (u *UserClient) mintToken(ctx context.Context, op Op, class grants.Class, p
 
 	key := statsTokenKey{user: u.grant.UserID, org: org, resource: resource, purpose: purpose}
 	if key.user != "" {
-		if token, ok := u.c.stats.get(key, u.c.now()); ok {
-			return token, nil
+		if cached, ok := u.c.stats.get(key, u.c.now()); ok {
+			u.c.observer.StatsToken(StatsTokenCacheHit)
+
+			return cached, nil
 		}
 	}
 
+	// The cache missed: the request counts as a mint, failed or not.
+	token, err := u.mintRemote(ctx, op, key, org, kind, resource)
+	if err != nil {
+		u.c.observer.StatsToken(StatsTokenFailed)
+
+		return "", err
+	}
+
+	u.c.observer.StatsToken(StatsTokenMinted)
+
+	return token, nil
+}
+
+// mintRemote asks Clever Cloud for a stats token and caches it under key.
+func (u *UserClient) mintRemote(ctx context.Context, op Op, key statsTokenKey, org string, kind grants.Kind, resource string) (string, error) {
 	body, err := json.Marshal(mintRequest{Applications: []string{resource}, TTLSeconds: mintTTLSeconds})
 	if err != nil {
 		return "", &Error{Kind: KindNotAllowed, Cause: err}

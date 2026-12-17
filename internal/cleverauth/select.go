@@ -19,6 +19,7 @@ import (
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/grants"
+	"github.com/samber/clevercloud-mcp/internal/obs"
 	"github.com/samber/clevercloud-mcp/internal/store"
 )
 
@@ -598,7 +599,21 @@ func (u *Upstream) accountOf(ctx context.Context, userID, personalID string) (ac
 
 // showPage writes a refusal page that does not end the sign-in.
 func (u *Upstream) showPage(w http.ResponseWriter, r *http.Request, pg *page) {
+	u.observer.Selection(selectionResult(pg))
 	u.render(w, r, pg.status, pageError, pg)
+}
+
+// selectionResult is the selections_total result of a page that ends a
+// submission without a connection.
+func selectionResult(pg *page) string {
+	switch pg {
+	case pageTooLarge, pageInvalidSelection:
+		return obs.SelectionInvalid
+	case pageSessionRefused:
+		return obs.SelectionRefused
+	default:
+		return obs.SelectionFailed
+	}
 }
 
 // HandleSelection serves the selection form's POST: the only way to an
@@ -646,7 +661,12 @@ func (u *Upstream) HandleSelection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	u.resumer.Resume(w, r, pendingID, func(ctx context.Context, appData []byte) (string, error) {
-		return u.storeGrant(ctx, appData, sel, snap)
+		userID, err := u.storeGrant(ctx, appData, sel, snap)
+		if err != nil {
+			u.observer.Selection(obs.SelectionFailed)
+		}
+
+		return userID, err
 	})
 }
 
@@ -697,6 +717,8 @@ func (u *Upstream) precheck(w http.ResponseWriter, r *http.Request, pendingID, s
 	// The page comes back with the user's choice and a session that counts this page.
 	sess.Rerenders++
 
+	u.observer.Selection(obs.SelectionRerendered)
+
 	next, err := u.sealSession(pendingID, sess)
 	if err != nil {
 		u.log.ErrorContext(ctx, "cleverauth: seal session", slog.Any(logKeyError, err))
@@ -741,6 +763,10 @@ func (u *Upstream) storeGrant(ctx context.Context, appData []byte, sel selection
 		u.log.ErrorContext(ctx, "cleverauth: save grant", slog.String(logKeyUserID, st.UserID), slog.Any(logKeyError, err))
 		return "", fmt.Errorf("cleverauth: save grant: %w", err)
 	}
+
+	u.observer.Selection(obs.SelectionSaved)
+	u.observer.GrantSaved(string(g.Access), string(g.OrgMode), string(g.ResourceMode),
+		g.MetricsEnabled, g.BillingEnabled, g.DeleteEnabled)
 
 	u.log.InfoContext(ctx, "cleverauth: grant saved", slog.String(logKeyUserID, st.UserID),
 		slog.String("access", string(g.Access)), slog.String("org_mode", string(g.OrgMode)),

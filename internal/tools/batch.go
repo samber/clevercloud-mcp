@@ -80,6 +80,17 @@ type batchOutput[I any] struct {
 
 func (o batchOutput[I]) resultCount() int { return o.Count }
 
+// batchCounts is what the call's metrics record: items that succeeded, items
+// that failed, and items the call ran out of time before.
+func (o batchOutput[I]) batchCounts() (succeeded, failed, remaining int) {
+	return o.Succeeded, o.Failed, len(o.Remaining)
+}
+
+// batchCounter is implemented by the output of every batch write tool.
+type batchCounter interface {
+	batchCounts() (succeeded, failed, remaining int)
+}
+
 // batchTool describes one batch write tool to runBatch.
 type batchTool[I any] struct {
 	// verb is the past participle in the summary ("restarted").

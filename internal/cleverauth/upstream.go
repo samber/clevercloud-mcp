@@ -25,6 +25,7 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/crypto"
 	"github.com/samber/clevercloud-mcp/internal/mcpauth"
+	"github.com/samber/clevercloud-mcp/internal/obs"
 	"github.com/samber/clevercloud-mcp/internal/store"
 )
 
@@ -157,7 +158,29 @@ type Config struct {
 	Log *slog.Logger
 	// Now is the clock of the selection session's deadline; nil selects time.Now.
 	Now func() time.Time
+	// Observer counts sign-ins, selections and saved connections (nullable: nil
+	// counts nothing).
+	Observer Observer
 }
+
+// Observer receives the counted events of the sign-in, for metrics;
+// *obs.Metrics implements it. Every value is one of the obs.SignIn* and
+// obs.Selection* constants, or an access and mode of the grants package.
+type Observer interface {
+	// SignIn reports the outcome of one callback.
+	SignIn(result string)
+	// Selection reports the outcome of one selection page submission.
+	Selection(result string)
+	// GrantSaved reports one saved connection and the optional switches it turns on.
+	GrantSaved(access, orgs, resources string, metrics, billing, deletions bool)
+}
+
+// noObserver drops every event.
+type noObserver struct{}
+
+func (noObserver) SignIn(string)                                       {}
+func (noObserver) Selection(string)                                    {}
+func (noObserver) GrantSaved(string, string, string, bool, bool, bool) {}
 
 // Limiter is the part of *limits.Limiter the selection form needs.
 type Limiter interface {
@@ -181,7 +204,8 @@ type Upstream struct {
 	resumer Resumer
 	// limiter charges the selection form's account read (nullable: nil
 	// charges nothing).
-	limiter Limiter
+	limiter  Limiter
+	observer Observer
 }
 
 var _ mcpauth.Upstream = (*Upstream)(nil)
@@ -243,10 +267,15 @@ func New(cfg Config) *Upstream {
 		selectURL = defaultSelectURL
 	}
 
+	observer := cfg.Observer
+	if observer == nil {
+		observer = noObserver{}
+	}
+
 	return &Upstream{
 		client: cfg.Client, st: cfg.Store, kr: cfg.Keyring,
 		callbackURL: cfg.CallbackURL, selectURL: selectURL, log: log, now: now, resumer: cfg.Resumer,
-		limiter: cfg.Limiter,
+		limiter: cfg.Limiter, observer: observer,
 	}
 }
 
@@ -470,6 +499,7 @@ func (u *Upstream) Finish(w http.ResponseWriter, r *http.Request, p *mcpauth.Pen
 		return u.refuse(w, r, pg)
 	}
 
+	u.observer.SignIn(obs.SignInOK)
 	u.render(w, r, http.StatusOK, pageSelect, view)
 
 	return mcpauth.FinishResult{AppStep: true}, nil
@@ -580,9 +610,27 @@ func (u *Upstream) revokeToken(ctx context.Context, cred clever.Credentials, tar
 
 // refuse ends the sign-in with pg, when a renderer is set.
 func (u *Upstream) refuse(w http.ResponseWriter, r *http.Request, pg *page) (mcpauth.FinishResult, error) {
+	u.observer.SignIn(signInResult(pg))
 	u.render(w, r, pg.status, pageError, pg)
 
 	return mcpauth.FinishResult{}, fmt.Errorf("%w: %s", errRefused, pg.Title)
+}
+
+// signInResult is the sign_ins_total result of a refusal page. The missing
+// rights page is a copy of its template, told apart by the retry link it carries.
+func signInResult(pg *page) string {
+	switch {
+	case pg.RetryURL != "":
+		return obs.SignInMissingRights
+	case pg == pageNotCompleted:
+		return obs.SignInNotCompleted
+	case pg == pageDenied:
+		return obs.SignInDenied
+	case pg == pageCleverFailed:
+		return obs.SignInCleverFailed
+	default:
+		return obs.SignInFailed
+	}
 }
 
 // render writes a page when a renderer is set.
