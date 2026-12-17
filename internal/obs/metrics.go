@@ -28,10 +28,6 @@ const (
 	labelResult    = "result"
 	labelReason    = "reason"
 
-	// RejectInFlightLimit is the reason label of requests_rejected_total for a
-	// request refused because the main listener already serves its maximum.
-	RejectInFlightLimit = "in_flight_limit"
-
 	// operationOther groups every request outside clever.Operations (the
 	// metrics proxy, a path an upstream bug invents), so an unexpected path can
 	// never add a label value per id.
@@ -59,9 +55,6 @@ var ToolStatuses = []string{"ok", "error", "rate_limited", "canceled", "invalid_
 // read or write budget, the instance's global budget, or an upstream 429.
 var RateKinds = []string{"read", "write", "global", "upstream"}
 
-// RejectReasons are the values of the reason label of requests_rejected_total.
-var RejectReasons = []string{RejectInFlightLimit}
-
 // Metrics records tool calls, Clever Cloud API calls, rate-limit rejections and
 // OAuth grants. Every method is a no-op on a nil *Metrics, so metrics stay
 // optional for callers.
@@ -73,9 +66,9 @@ type Metrics struct {
 	rateLimited   *prometheus.CounterVec
 	grants        *prometheus.CounterVec
 
-	inFlight    prometheus.Gauge
-	maxInFlight prometheus.Gauge
-	rejected    *prometheus.CounterVec
+	inFlight            prometheus.Gauge
+	maxInFlightRequests prometheus.Gauge
+	refused             prometheus.Counter
 
 	clientAuth       *prometheus.CounterVec
 	keySetFetches    *prometheus.CounterVec
@@ -142,22 +135,22 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	}
 	m.inFlight = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: namespace,
-		Name:      "in_flight_requests",
+		Name:      "requests_in_flight",
 		Help:      "Requests the main listener is serving now, long-lived streams included.",
 	})
-	m.maxInFlight = prometheus.NewGauge(prometheus.GaugeOpts{
+	m.maxInFlightRequests = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: namespace,
-		Name:      "max_in_flight_requests",
-		Help:      "Most requests the main listener serves at once (--max-in-flight).",
+		Name:      "requests_in_flight_max",
+		Help:      "Most requests the main listener serves at once (--max-in-flight-requests).",
 	})
-	m.rejected = prometheus.NewCounterVec(prometheus.CounterOpts{
+	m.refused = prometheus.NewCounter(prometheus.CounterOpts{
 		Namespace: namespace,
-		Name:      "requests_rejected_total",
-		Help:      "HTTP requests refused before any handler ran, by reason (in_flight_limit).",
-	}, []string{labelReason})
+		Name:      "requests_refused_total",
+		Help:      "HTTP requests refused with 503 because --max-in-flight-requests were already running.",
+	})
 
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.upstreamCalls, m.upstreamTime, m.rateLimited,
-		m.grants, m.inFlight, m.maxInFlight, m.rejected, m.clientAuth, m.keySetFetches, m.documentsRefused)
+		m.grants, m.inFlight, m.maxInFlightRequests, m.refused, m.clientAuth, m.keySetFetches, m.documentsRefused)
 	m.f = newFeatureMetrics(reg)
 
 	return m
@@ -221,8 +214,8 @@ func (m *Metrics) Grant(kind string) {
 	m.grants.WithLabelValues(kind).Inc()
 }
 
-// InFlightStart counts one more request being served.
-func (m *Metrics) InFlightStart() {
+// RequestStarted counts one more request being served.
+func (m *Metrics) RequestStarted() {
 	if m == nil {
 		return
 	}
@@ -230,8 +223,8 @@ func (m *Metrics) InFlightStart() {
 	m.inFlight.Inc()
 }
 
-// InFlightEnd counts one request less being served.
-func (m *Metrics) InFlightEnd() {
+// RequestFinished counts one request less being served.
+func (m *Metrics) RequestFinished() {
 	if m == nil {
 		return
 	}
@@ -240,22 +233,22 @@ func (m *Metrics) InFlightEnd() {
 }
 
 // SetMaxInFlight records the configured in-flight limit, so a dashboard can
-// show saturation as in_flight_requests / max_in_flight_requests.
+// show saturation as requests_in_flight / requests_in_flight_max.
 func (m *Metrics) SetMaxInFlight(limit int) {
 	if m == nil {
 		return
 	}
 
-	m.maxInFlight.Set(float64(limit))
+	m.maxInFlightRequests.Set(float64(limit))
 }
 
-// RequestRejected records one HTTP request refused for reason, one of RejectReasons.
-func (m *Metrics) RequestRejected(reason string) {
+// RequestRefused records one HTTP request refused by the in-flight cap.
+func (m *Metrics) RequestRefused() {
 	if m == nil {
 		return
 	}
 
-	m.rejected.WithLabelValues(reason).Inc()
+	m.refused.Inc()
 }
 
 // Auth returns the recorder the authorization server reports to,

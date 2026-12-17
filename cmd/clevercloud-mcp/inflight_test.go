@@ -141,8 +141,8 @@ func TestInFlightCapped_RefusesAboveLimit(t *testing.T) {
 
 	<-inner.started
 
-	if got := metricValue(t, reg, "clevercloud_mcp_in_flight_requests", "", ""); got != 2 {
-		t.Errorf("in_flight_requests = %v, want 2", got)
+	if got := metricValue(t, reg, "clevercloud_mcp_requests_in_flight", "", ""); got != 2 {
+		t.Errorf("requests_in_flight = %v, want 2", got)
 	}
 
 	// Limit + 1: refused with a retry hint, handler never reached.
@@ -159,8 +159,8 @@ func TestInFlightCapped_RefusesAboveLimit(t *testing.T) {
 		t.Errorf("count = %d after a refusal, want 2 (a refusal must not leak a slot)", n)
 	}
 
-	if got := metricValue(t, reg, "clevercloud_mcp_requests_rejected_total", "reason", obs.RejectInFlightLimit); got != 1 {
-		t.Errorf("requests_rejected_total = %v, want 1", got)
+	if got := metricValue(t, reg, "clevercloud_mcp_requests_refused_total", "", ""); got != 1 {
+		t.Errorf("requests_refused_total = %v, want 1", got)
 	}
 
 	close(inner.release)
@@ -178,8 +178,8 @@ func TestInFlightCapped_RefusesAboveLimit(t *testing.T) {
 		t.Errorf("after release status = %d, want 200", status)
 	}
 
-	if got := metricValue(t, reg, "clevercloud_mcp_in_flight_requests", "", ""); got != 0 {
-		t.Errorf("in_flight_requests = %v after all ended, want 0", got)
+	if got := metricValue(t, reg, "clevercloud_mcp_requests_in_flight", "", ""); got != 0 {
+		t.Errorf("requests_in_flight = %v after all ended, want 0", got)
 	}
 }
 
