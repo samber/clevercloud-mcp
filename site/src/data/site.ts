@@ -131,14 +131,14 @@ export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; descriptio
 export const STORED: readonly string[] = [
   'Your Clever Cloud user id',
   'Your Clever Cloud access token, encrypted',
-  'The selection you made for each connection',
+  'The scopes and permissions you chose for each connection',
   'Which assistant apps connected, such as Claude or ChatGPT',
 ];
 
 /** What the server never keeps. Mirrors the privacy policy and docs/security.md "Data stored". */
 export const NEVER_STORED: readonly string[] = [
   'Your applications, add-ons and deployments',
-  'Environment values, logs and metrics',
+  'Environment variable values, logs and metrics',
   'The tool inputs and outputs exchanged with your assistant',
   'Environment values, log lines, tool arguments or results in logs at the default log level',
 ];

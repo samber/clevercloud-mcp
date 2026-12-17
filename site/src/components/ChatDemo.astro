@@ -1,25 +1,25 @@
 ---
 // A conversation rendered as plain HTML: what using the connector looks like.
-// The steps describe the real tools (get_application, list_deployments, get_logs, list_env,
+// The steps describe the real tools (get_application, list_deployments, get_logs, set_env_vars,
 // redeploy_applications) in plain words, so visitors who never heard of MCP can follow.
 // Names are generic (my-api, DATABASE_URL); the secret shows as [masked], as the server renders it.
 ---
 
 <figure class="chat" aria-label="Example conversation with an assistant using the connector">
   <div class="thread">
-    <p class="msg user">Why did my-api fail to deploy? If a clean build helps, redeploy it without the cache.</p>
+    <p class="msg user">Why did my-api fail to deploy? Check logs, make a fix and redeploy.</p>
     <ul class="calls" aria-label="What the assistant did">
       <li>Read my-api and its latest deployments<b class="done" aria-hidden="true">✓</b></li>
-      <li>Read the last hour of its logs<b class="done" aria-hidden="true">✓</b></li>
-      <li>Listed its environment variables<b class="done" aria-hidden="true">✓</b></li>
+      <li>Read the last hour of its <strong>logs</strong><b class="done" aria-hidden="true">✓</b></li>
+      <li>Update DATABASE_URL environment variable<b class="done" aria-hidden="true">✓</b></li>
       <li>Redeployed my-api without the build cache<b class="done" aria-hidden="true">✓</b></li>
     </ul>
     <div class="msg assistant">
       <p class="dots" aria-hidden="true"><i></i><i></i><i></i></p>
-      <p>The last build ran out of memory while restoring a stale cache. I started a clean one:</p>
+      <p>The last build crashed because the database URI was missing. I found it in your Clever Cloud account and added it:</p>
       <dl class="contact">
         <div><dt>Application</dt><dd>my-api</dd></div>
-        <div><dt>Last deploy</dt><dd>FAIL</dd></div>
+        <div><dt>Check logs</dt><dd>Could not reach database</dd></div>
         <div><dt>DATABASE_URL</dt><dd>[masked]</dd></div>
         <div class="changed"><dt>Redeploy</dt><dd>Started, no cache</dd></div>
       </dl>

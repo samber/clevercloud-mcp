@@ -4,10 +4,11 @@ import { TOOLS, TOOL_GROUPS } from '../data/site';
 // Generic example names, not anyone's account.
 const MESSAGE_LINES = ['my-api: last deployment', 'web-front: is it up?', 'pg-main: which plan?'];
 // `filled`: written by the assistant. Every row starts empty, so each one is highlighted.
+// `failed`: a failed deployment, highlighted in red instead of mint.
 const FIELDS = [
-  { label: 'my-api', value: 'Deployment FAIL', filled: true },
-  { label: 'web-front', value: 'Up, 2 instances', filled: true },
-  { label: 'pg-main', value: 'PostgreSQL add-on', filled: true },
+  { label: 'my-api', value: 'Deployment FAIL', filled: true, failed: true },
+  { label: 'web-front', value: 'Up, 2 instances', filled: true, failed: false },
+  { label: 'pg-main', value: 'PostgreSQL add-on', filled: true, failed: false },
 ];
 // What a connection can be limited to: the organisation first, then its resources.
 const LABELS = ['acme', 'my-api', 'pg-main', 'redis-cache'];
@@ -43,7 +44,7 @@ const LABELS = ['acme', 'my-api', 'pg-main', 'redis-cache'];
           <dl class="contact">
             {
               FIELDS.map((field) => (
-                <div class:list={{ filled: field.filled }}>
+                <div class:list={{ filled: field.filled, failed: field.failed }}>
                   <dt>{field.label}</dt>
                   <dd>{field.value}</dd>
                 </div>
@@ -62,7 +63,14 @@ const LABELS = ['acme', 'my-api', 'pg-main', 'redis-cache'];
       </div>
       <div class="ui" aria-hidden="true">
         <ul class="chips">
-          {LABELS.map((label, index) => <li style={`--i:${index}`}>{label}</li>)}
+          {
+            LABELS.map((label, index) => (
+              <>
+                {index === 1 && <li class="break" />}
+                <li style={`--i:${index}`}>{label}</li>
+              </>
+            ))
+          }
         </ul>
         <div class="added">
           <p><span class="avatar">A</span> Connection limited to <strong>acme</strong>, read-only</p>
@@ -273,6 +281,12 @@ const LABELS = ['acme', 'my-api', 'pg-main', 'redis-cache'];
     color: inherit;
   }
 
+  /* A failed deployment reads red: the --red token tinted into the card, no new colour token. */
+  .contact .filled.failed {
+    background: color-mix(in srgb, var(--red) 16%, var(--card));
+    color: var(--ink);
+  }
+
   @media (max-width: 26rem) {
     .contact div {
       grid-template-columns: 1fr;
@@ -307,12 +321,25 @@ const LABELS = ['acme', 'my-api', 'pg-main', 'redis-cache'];
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    /* Row spacing sits on the items, so the empty line break below adds none. */
+    column-gap: var(--space-2);
     padding: 0;
     list-style: none;
   }
 
+  /* Line 1: the organisation. Line 2: its applications and add-ons. */
+  .chips li.break {
+    flex-basis: 100%;
+    height: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    animation: none;
+  }
+
   .chips li {
+    margin-bottom: var(--space-2);
     padding: 0.45rem 0.9rem;
     border-radius: var(--radius-sm);
     background: var(--card);
