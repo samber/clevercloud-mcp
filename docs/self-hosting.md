@@ -120,10 +120,10 @@ The console's labels may differ from the ones below.
 1. In the [Clever Cloud console](https://console.clever-cloud.com), open the organisation and create an **OAuth consumer**.
 2. Give it a name and a description that users will recognize on Clever Cloud's authorization page, and the URL of your website.
 3. Set the callback URL to `https://<host>/oauth/clever/callback`, where `<host>` is the host of `--base-url`. The server appends a `state` parameter to it at each sign-in.
-4. Grant exactly these four rights, no more: `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services`. Together they cover reading the account, its applications and add-ons with their environment, logs and metrics, and the application changes the tools make (redeploy, restart, stop, start, scale, domains, environment variables). That the four rights suffice for every write is checked at the smoke test.
+4. Grant exactly these seven rights, no more: `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services`, `access_organisations_credit_count`, `access_organisations_bills`, `access_organisations_consumption_statistics`. Together they cover reading the account, its applications and add-ons with their environment, logs and metrics, the changes the tools make (redeploy, restart, stop, start, scale, domains, environment variables, create, delete) and read-only credits, invoices and consumption. The last three exist because of the billing tools: users who connected before them must reconnect. That the rights suffice for every tool is checked at the smoke test.
 5. Save, then put the consumer key in `--clever-consumer-key` and the secret in `CLEVER_CONSUMER_SECRET`.
 
-Never grant the bills, members, SSH keys, password or organisation management rights: no tool needs them. The rights are what Clever Cloud lets the token do; the per-connection selection narrows it further, inside the server (see [Security notes](security.md#the-selection-and-how-it-is-enforced)).
+Never grant the members, SSH keys, password or organisation management rights: no tool needs them. The rights are what Clever Cloud lets the token do; the per-connection selection narrows it further, inside the server (see [Security notes](security.md#the-selection-and-how-it-is-enforced)).
 
 A connected user's token works for every organisation their account belongs to. The consumer must be usable by accounts other than the one that owns it.
 

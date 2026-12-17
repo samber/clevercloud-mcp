@@ -45,11 +45,14 @@ type batchResult struct {
 	Index          int    `json:"index" jsonschema:"position of the item in the request, starting at 0"`
 	Status         string `json:"status" jsonschema:"ok or error"`
 	OrganisationID string `json:"organisation_id"`
-	ApplicationID  string `json:"application_id"`
-	DeploymentID   string `json:"deployment_id,omitempty" jsonschema:"the deployment started or cancelled, when the tool has one"`
-	Domain         string `json:"domain,omitempty" jsonschema:"the domain added or removed"`
-	Name           string `json:"name,omitempty" jsonschema:"the environment variable written or removed; its value is never returned"`
-	Commit         string `json:"commit,omitempty" jsonschema:"the commit the application was deployed at"`
+	ApplicationID  string `json:"application_id,omitempty" jsonschema:"the application the item names; empty for an add-on or an organisation-level item"`
+	// ID and Warning serve the create and delete tools.
+	ID           string `json:"id,omitempty" jsonschema:"the id of the application or add-on created or deleted"`
+	Warning      string `json:"warning,omitempty" jsonschema:"something to tell the user although the item succeeded"`
+	DeploymentID string `json:"deployment_id,omitempty" jsonschema:"the deployment started or cancelled, when the tool has one"`
+	Domain       string `json:"domain,omitempty" jsonschema:"the domain added or removed"`
+	Name         string `json:"name,omitempty" jsonschema:"the environment variable written or removed; its value is never returned"`
+	Commit       string `json:"commit,omitempty" jsonschema:"the commit the application was deployed at"`
 	// Scaling is nullable: set only by scale_applications, for an item that succeeded.
 	Scaling *scalingLimits `json:"scaling,omitempty" jsonschema:"the limits configured after the change"`
 	Error   string         `json:"error,omitempty" jsonschema:"what to do, when status is error"`
@@ -99,6 +102,12 @@ type batchTool[I any] struct {
 	shared func([]I) int
 	// hints turns an upstream refusal into text that tells what to do.
 	hints errorHints
+	// class is what the call is checked as before anything is charged; zero means
+	// ClassWrite. refs names what each item touches for that check; nil means the
+	// application each item's target names. A create names its organisation, a
+	// delete names an application or an add-on.
+	class grants.Class
+	refs  func([]I) []grantRef
 }
 
 // errorHints holds the item errors a tool words itself for the two answers a
@@ -150,7 +159,7 @@ func runBatch[I any](ctx context.Context, now func() time.Time, bt batchTool[I],
 	}
 
 	// An item outside the grant refuses the whole call, before any charge.
-	if err := checkGrant(ctx, grants.ClassWrite, indexedTargets("item", len(items), func(i int) (string, string) { return bt.target(items[i]) })); err != nil {
+	if err := bt.checkItems(ctx, items); err != nil {
 		return zero, err
 	}
 
@@ -210,6 +219,20 @@ func runBatch[I any](ctx context.Context, now func() time.Time, bt batchTool[I],
 	out.Summary = batchSummary(bt.verb, out.Succeeded, failed, len(out.Remaining))
 
 	return out, nil
+}
+
+// checkItems checks every item against the grant of the call.
+func (bt batchTool[I]) checkItems(ctx context.Context, items []I) error {
+	class := bt.class
+	if class == 0 {
+		class = grants.ClassWrite
+	}
+
+	if bt.refs != nil {
+		return checkRefs(ctx, class, bt.refs(items))
+	}
+
+	return checkGrant(ctx, class, indexedTargets("item", len(items), func(i int) (string, string) { return bt.target(items[i]) }))
 }
 
 // runBatchItem runs one item, or reports why it did not run.

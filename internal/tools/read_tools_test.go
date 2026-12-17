@@ -267,7 +267,7 @@ func TestListAddons(t *testing.T) {
 	}
 
 	first := list(t, concise, "addons")[0]
-	if first["name"] != "db" || first["provider"] != "postgresql-addon" {
+	if first["name"] != "db" || first["provider"] != testProvider {
 		t.Errorf("concise item = %v", first)
 	}
 
@@ -320,7 +320,7 @@ func TestGetAddon(t *testing.T) {
 	args[argFormat] = formatDetailed
 	h.ok(toolGetAddon, args, &detailed)
 
-	if concise["id"] != addonOne || concise["name"] != "db" || concise["provider"] != "postgresql-addon" || concise["plan"] == "" {
+	if concise["id"] != addonOne || concise["name"] != "db" || concise["provider"] != testProvider || concise["plan"] == "" {
 		t.Fatalf("concise = %v", concise)
 	}
 

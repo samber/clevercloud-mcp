@@ -37,9 +37,11 @@ type ApplicationDetail struct {
 	CommitID     string // commit of the last deployment; empty when none.
 	MinInstances int
 	MaxInstances int
-	Domains      []string
-	LastDeploy   time.Time // zero when never deployed.
-	Archived     bool
+	// MaxFlavor is the largest instance size the application may scale to; empty when unknown.
+	MaxFlavor  string
+	Domains    []string
+	LastDeploy time.Time // zero when never deployed.
+	Archived   bool
 }
 
 // Addon is an add-on as listed in an organisation.

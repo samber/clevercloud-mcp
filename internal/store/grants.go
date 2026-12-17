@@ -306,3 +306,54 @@ func (s *Store) DeleteOrphanGrants(ctx context.Context) (n int, err error) {
 
 	return int(removed), nil
 }
+
+// AddGrantItem adds one application or add-on id to the grant of (userID,
+// clientID), after the ids already listed, and leaves everything else of the
+// grant as it is. It is how a resource the connection created joins a selection
+// of "Only these": the grant is not replaced, so a selection saved at the same
+// moment by a reconnection is not overwritten. An id already listed is kept as it
+// is. It answers ErrNoGrant when the connection has no grant, and refuses an
+// empty id or a kind other than application or add-on without writing.
+func (s *Store) AddGrantItem(ctx context.Context, userID, clientID string, kind grants.Kind, id string) (err error) {
+	if id == "" || (kind != grants.KindApp && kind != grants.KindAddon) {
+		return errors.New("store: add grant item: invalid item")
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: add grant item: begin: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+
+	var exists int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM grants WHERE user_id = ? AND client_id = ?`, userID, clientID).Scan(&exists); err != nil {
+		return fmt.Errorf("store: add grant item: read grant: %w", err)
+	}
+
+	if exists == 0 {
+		return ErrNoGrant
+	}
+
+	// The next position is one past the highest of this kind, so reads keep the
+	// order the ids were listed in.
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO grant_items (user_id, client_id, kind, item_id, position, created_at)
+		VALUES (?, ?, ?, ?,
+			(SELECT COALESCE(MAX(position) + 1, 0) FROM grant_items WHERE user_id = ? AND client_id = ? AND kind = ?),
+			?)
+		ON CONFLICT (user_id, client_id, kind, item_id) DO NOTHING`,
+		userID, clientID, string(kind), id, userID, clientID, string(kind), s.now().Unix()); err != nil {
+		return fmt.Errorf("store: add grant item: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: add grant item: commit: %w", err)
+	}
+
+	return nil
+}

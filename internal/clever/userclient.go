@@ -153,6 +153,7 @@ func (w applicationWire) detail() ApplicationDetail {
 		CommitID:     w.CommitID,
 		MinInstances: w.Instance.MinInstances,
 		MaxInstances: w.Instance.MaxInstances,
+		MaxFlavor:    w.Instance.MaxFlavor.value(),
 		LastDeploy:   millis(w.Last),
 		Archived:     w.Archived,
 	}

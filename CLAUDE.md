@@ -2,10 +2,10 @@
 
 ## Purpose
 
-- Remote, multi-tenant MCP server giving Claude, ChatGPT or any MCP client access to a user's Clever Cloud account: organisations, applications, add-ons, deployments, env names, logs, metrics; 35 tools, read and batch write (redeploy, restart, stop, start, cancel, scale, domains, env variables, rollback to a commit).
+- Remote, multi-tenant MCP server giving Claude, ChatGPT or any MCP client access to a user's Clever Cloud account: organisations, applications, add-ons, deployments, env names, logs, metrics, credits, invoices, consumption; 43 tools, read and batch write (redeploy, restart, stop, start, cancel, scale, domains, env variables, rollback to a commit, create and delete applications and add-ons).
 - Unofficial, not affiliated with Clever Cloud. Never use Clever Cloud logos.
 - OAuth 2.1 authorization server toward MCP clients (`internal/mcpauth`, ory/fosite); OAuth 1.0a consumer toward Clever Cloud (`internal/cleverauth`).
-- Per connection, the user picks organisations, applications and add-ons, read-only or read-write, metrics on or off (selection page). Server enforces it on every call.
+- Per connection, the user picks organisations, applications and add-ons, read-only or read-write, metrics on or off, billing on or off, deletions on or off (selection page). Server enforces it on every call.
 - One Go binary, one SQLite file, exactly one instance. Clever Cloud data (env values, logs, metrics) never touches disk.
 - Module `github.com/samber/clevercloud-mcp`, binary `clevercloud-mcp`, `go 1.26` in `go.mod`, `CGO_ENABLED=0`.
 
@@ -50,7 +50,7 @@
   - `HandleSelection` re-reads ids from Clever Cloud (never trusts the form); "Only these" with nothing ticked, or a ticked resource of an unselected organisation, re-renders with an error (`errEmptySelection`, `errForeignResource`). Saves the grant, then `Server.Resume` issues the code.
   - Sealed `session` field: bound to the `mcpauth_csrf` cookie digest, 10 min deadline, 5 re-renders max. Route must sit under `/oauth/` (cookie path; `web.New` panics otherwise).
   - A 403 from `/v2/self` or the first account read (token lacks a right) shows `pageMissingRights` with a button to `Pending.AuthorizeURL()` (replays the client's authorize request, so the user reaches Clever Cloud's page again). Other failures keep `pageCleverFailed`, no button.
-  - `RequiredRights`: the 4 OAuth1 rights the consumer must hold. Documentation only; nothing checks them at start.
+  - `RequiredRights`: the 7 OAuth1 rights the consumer must hold (4 plus the read-only `access_organisations_credit_count`, `access_organisations_bills`, `access_organisations_consumption_statistics`). Documentation only; nothing checks them at start.
   - Wiring: `ValidateCallbackURL` before `New` (`New` panics), then `UsePages(srv)`, `UseResumer(srv)`.
 - `internal/config`: flags plus unprefixed env (flag name uppercased, dashes to underscores), per-command required values, `Usage` text.
 - `internal/crypto`: rotatable AES-256-GCM keyring (`keyid:base64`), `HMACSecrets` for derived keys.
@@ -67,7 +67,7 @@
   - `AuthStore` opens the `mcpauth` store on the same database. `mcpauth` migrations (recorded as `mcpauth/NNN_*.sql`) run before the app's.
   - `Open` refuses a database recording a migration this binary does not embed (`ErrUnknownMigration`). Never delete such a file.
   - `GrantFor`, `SaveGrant` (replaces the (user, client) grant), `DeleteOrphanGrants`. No `ON DELETE CASCADE`: items deleted explicitly first.
-- `internal/tools`: MCP server and the 35 tools. `preflight.go` (`checkGrant`): before any charge or request, `runBatch`, `redeploy_applications`, `compare_environments` and `health_report` with explicit ids check every named application against the call's grant and refuse the whole call, naming the items; a call body run without call state skips it. The wall stays the source of truth. Spec table in `registry.go`, groups in `catalog.go`, one file per area.
+- `internal/tools`: MCP server and the 43 tools. `preflight.go` (`checkGrant`): before any charge or request, `runBatch`, `redeploy_applications`, `compare_environments` and `health_report` with explicit ids check every named application against the call's grant and refuse the whole call, naming the items; a call body run without call state skips it. The wall stays the source of truth. Spec table in `registry.go`, groups in `catalog.go`, one file per area.
   - Files, reads: `applications.go`, `addons.go`, `deployments.go` (`get_deployment` too), `env.go`, `logs.go`, `metrics.go`, `organisations.go`; `status.go` (`get_application_status`), `domains.go` (`list_domains`), `instances.go` (`list_instances`), `catalogs.go` (add-on providers, zones), `settings.go` (`list_scalers`, `list_ssh_access`), `exposure.go` (`get_app_exposure`, class secret), `metrics_list.go` (`list_metrics`, class metrics).
   - Files, composite reads: `deployments_diff.go`, `deployments_logs.go`, `logs_search.go` (one application, reads through `getLogs`), `logs_bounds.go` (line budget of an answer, `logGate`: at most 8 log calls in flight in the process, a call that finds no slot in 3 s is refused with a retry and sends nothing), `env_compare.go` (names only, class secret), `health.go` (up to 10 applications).
   - Files, writes: `batch.go` (`runBatch`: validate all items first, dedupe, `chargeAll` before the first request, write lock, `remaining`, `errorHints`), `lifecycle.go` (restart, stop, start, cancel), `scale.go`, `domains_write.go`, `env_write.go` (`set_env_vars`, `delete_env_vars`), `env_retire.go` (`retiredStore`, `envPreRead`: old values of replaced or removed secrets), `rollback.go`.
@@ -80,6 +80,10 @@
   - Write budget: `maxBatchTokens` 10 per call (a third of the default 30 writes per minute); each write tool divides it by its requests per item (restart, stop, cancel, domains, rollback 10; start 5; env writes 5, since each call also reads the environment of every distinct application; scale 4, two requests per item, with `maxScaleInstances` 40).
   - `Spec.SensitiveInput` (only `set_env_vars`, marked destructive: overwriting loses the old value): arguments never logged (`args_redacted=true` at debug), never in metric labels or error text. `settleCall` replaces go-sdk's schema refusal, which can quote arguments, with `msgInvalidSensitiveInput`.
   - `endListenWhenDraining` ends `subscriptions/listen` at shutdown; `callContext` cancels a tool call when its HTTP request ends (go-sdk does not).
+- `internal/tools` billing, create and delete (files `billing.go`, `consumption.go`, `cost.go`, `create.go`, `delete.go`): `get_credits`, `list_invoices`, `get_consumption` (class billing; consumption also needs metrics), `list_runtimes`, `create_applications`, `create_addons` (class create), `delete_applications`, `delete_addons` (class delete, `Destroy`).
+  - Cost guard (`cost.go`, `guardCost`): estimate = max flavor price x 730 h x max instances, or the add-on plan's monthly price. Above `confirmCostThresholdEUR` (100) the item is refused unless `accept_monthly_cost_eur` is at least the estimate; an unknown price refuses. Descriptions tell the assistant to ask the user first.
+  - `joinSelection` (`create.go`): under "Only these" a created resource is added to that connection's grant through `Deps.GrantItems` (`store.AddGrantItem`), warning on failure.
+  - Switches `BillingEnabled` and `DeleteEnabled` (migration 004) are hidden tools via `classVisible` and refused by the wall. Delete needs read-write; Create and Billing are allowed at organisation level under a resource selection.
 - `internal/web`: HTTP mux: MCP on every method (bearer challenge answers any), OAuth via the auth server, extra `Route`s only under `/oauth/`, `GET /` redirect to `--site-url`, `GET /.well-known/openai-apps-challenge` (only with `--openai-apps-challenge`), metrics basic auth. Renders no page.
 - `plugin/assets/icon.png`: shared icon, byte copy of `site/public/web-app-manifest-512x512.png`.
 - `plugin/openai/`: ChatGPT/Codex package (`.agent-plugin/plugin.json` with 5 positive and 3 negative review test cases, `.mcp.json`). `make plugin-openai` stages it with the icon, zips `dist/clevercloud-openai-plugin.zip`.
@@ -103,7 +107,7 @@ go generate ./internal/clever/api && git diff --exit-code internal/clever   # ge
 - `make generate` reuses the spec cached in `$TMPDIR` (`clever-openapi.json`); `make spec-fetch` refreshes it from `https://api.clever-cloud.com/openapi.json`.
 - Run `make plugin-openai` and `make plugin-claude` whenever anything in `plugin/` changes, or a tool name, title or description changes.
   - Bump `version` in `plugin/openai/.agent-plugin/plugin.json` and `plugin/claude/.claude-plugin/plugin.json` first: directories reject a changed package with an old version.
-- Change the tool count in one test only (`TestRegistryHas35Tools`, renamed with the count); keep README, plugin and site lists in sync.
+- Change the tool count in one test only (`TestRegistryHas43Tools`, renamed with the count); keep README, plugin and site lists in sync.
 - Docs changes: `npx prettier --write <file>`; keep `go test ./internal/obs/...` green (metrics table parser).
 
 Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-mcp` stamped with `git describe`; `VERSION=` overrides), `coverage` (`cover.out`, `cover.html`), `watch-test`, `tools` (golangci-lint v2 among them), `lint-fix`, `audit`, `outdated`, `weight`.
@@ -126,7 +130,7 @@ Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-
 - **Application**: code Clever Cloud builds and runs (`app_...`). **Add-on**: managed service such as PostgreSQL; public id `addon_...`, provider real id also accepted by the API.
 - **Deployment**: one build and start of an application, state `OK`, `WIP` or `FAIL`, with a commit.
 - **OAuth1 consumer**: the app registered in the Clever Cloud console; key `--clever-consumer-key`, secret `CLEVER_CONSUMER_SECRET`. Signs every API request (HMAC-SHA1).
-- **Required rights**: `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services` (`cleverauth.RequiredRights`). Never bills, members, SSH keys, password, `manage_organisations`.
+- **Required rights**: `access_personal_information`, `access_organisations`, `manage_organisations_applications`, `manage_organisations_services`, `access_organisations_credit_count`, `access_organisations_bills`, `access_organisations_consumption_statistics` (`cleverauth.RequiredRights`). Never members, SSH keys, password, `manage_organisations`.
 - **Stored token**: one OAuth1 access token + secret per user, shared by all that user's connections. New sign-in replaces it and revokes the old one.
 - **Grant**: one connection's selection, keyed (user, MCP client): access `read`/`write`, org mode `all`/`only`, resource mode `all`/`only`, `metrics_enabled`, listed ids. "All" covers resources created later.
 - **Selection page**: `cleverauth` page between Clever Cloud sign-in and the redirect to the client. Changing a selection = reconnecting.
@@ -191,7 +195,7 @@ Built against the fake only. Check each on a real account (Task 16) and fix code
 - Log event fields (`date`, `message`, `instanceId`...), `END_OF_STREAM` vs `LIMIT_REACHED`, `since`/`until` bounds, `more` when exactly `limit` lines.
 - `resource_logs` `resourceId`: public add-on id or provider real id.
 - Personal space routes: does `/v2/organisations/{user_id}/applications` answer?
-- Consumer rights: the 4 rights suffice for every tool; console offers them as named.
+- Consumer rights: the 7 rights suffice for every tool; console offers them as named (the three billing names are guesses).
 - Callback: Clever Cloud keeps the `state` query of `oauth_callback`, and the request-token answer carries `oauth_callback_confirmed=true`.
 - Mismatched organisation and application: each route answers 404 (v2 application, env, v4 logs, stats mint). If any route answers for a foreign pair, bind applications to their organisation by lookup in the wall.
 - Log stream: the real event name, and whether heartbeats arrive between events (the stream deadline must not count them as lines).
@@ -210,6 +214,7 @@ Built against the fake only. Check each on a real account (Task 16) and fix code
 - `restart_applications` on a stopped application starts it (POST instances), without `start_applications`' state check or cost warning; the description says so. `start_applications` reads the state then POSTs: an application started in between is redeployed (check-then-act gap).
 - The 30 s per-item reserve (`writeItemReserve`) ignores items of several requests (scale 2, start 2, env write 1 to 2): a slow Clever Cloud can push a call past a 60 s client timeout.
 - Old values of replaced or removed secrets (`retiredStore`, 24 h, memory only) do not cover: values changed outside this server (console or CLI, including a change between the pre-read and the write of one call), plain-name variables, a server restart, the deletion of the user who made the change, lines older than 24 h.
+- Billing and create/delete (client layer built against the fake only): credit and invoice routes and wire shapes (`userclient_billing.go`), the Warp 10 exec route and macros (`@clevercloud/app_consumption`, `@clevercloud/addon_consumption`) and answer shape (`consumption.go`), flavor price unit (EUR per hour) and add-on plan price unit (EUR per month) behind the cost guard, the plan identifier accepted by add-on creation, create-application body fields, `GET /v2/products/instances` runtimes answer, org/app mismatch on `DELETE` routes, and the three billing right names in the console.
 - The 50 s fan-out budget fits the real MCP clients' request timeout (Claude, ChatGPT).
 
 ## References

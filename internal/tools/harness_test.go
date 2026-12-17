@@ -108,6 +108,27 @@ func (f *fakeGrants) setErr(err error) {
 	f.err = err
 }
 
+// AddGrantItem adds one resource to the stored grant, as the store does.
+func (f *fakeGrants) AddGrantItem(_ context.Context, userID, clientID string, kind grants.Kind, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	g := f.m[grantKey(userID, clientID)]
+
+	switch kind {
+	case grants.KindApp:
+		g.Apps = append(slices.Clone(g.Apps), id)
+	case grants.KindAddon:
+		g.Addons = append(slices.Clone(g.Addons), id)
+	case grants.KindOrg:
+		return grants.ErrInvalidRequest
+	}
+
+	f.m[grantKey(userID, clientID)] = g
+
+	return nil
+}
+
 func (f *fakeGrants) GrantFor(_ context.Context, userID, clientID string) (grants.Grant, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -306,6 +327,14 @@ func writeAll() grants.Grant {
 	return g
 }
 
+// everythingOn is writeAll with billing and deletions switched on.
+func everythingOn() grants.Grant {
+	g := writeAll()
+	g.BillingEnabled, g.DeleteEnabled = true, true
+
+	return g
+}
+
 // onlyApp selects orgA and the listed resources, read-only.
 func onlyGrant(apps, addons []string) grants.Grant {
 	return grants.Grant{
@@ -431,6 +460,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	cfg.deps.Store = h.toucher
 	cfg.deps.Clever = h.clients
 	cfg.deps.Grants = h.grants
+	cfg.deps.GrantItems = h.grants
 	cfg.deps.Metrics = obs.NewMetrics(h.reg)
 	cfg.deps.Logger = slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: cfg.logLevel}))
 

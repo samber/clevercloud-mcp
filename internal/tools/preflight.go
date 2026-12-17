@@ -43,11 +43,28 @@ func indexedTargets(label string, n int, at func(i int) (org, app string)) []gra
 	return out
 }
 
+// grantRef is one reference a call names, with the label the refusal uses for it.
+type grantRef struct {
+	label string
+	ref   grants.Ref
+}
+
 // checkGrant refuses the call as a whole when the grant of the call in ctx does
-// not allow class on every target. It sends nothing and charges nothing. A
-// context without call state (a body called directly by a test) is not checked:
-// the client's wall still is.
+// not allow class on every application it names. It sends nothing and charges
+// nothing. A context without call state (a body called directly by a test) is
+// not checked: the client's wall still is.
 func checkGrant(ctx context.Context, class grants.Class, targets []grantTarget) error {
+	refs := make([]grantRef, 0, len(targets))
+	for _, t := range targets {
+		refs = append(refs, grantRef{label: t.label, ref: grants.Ref{Kind: grants.KindApp, Org: t.org, ID: t.app}})
+	}
+
+	return checkRefs(ctx, class, refs)
+}
+
+// checkRefs is checkGrant for any reference: an application, an add-on or an
+// organisation (a create names the organisation it creates in).
+func checkRefs(ctx context.Context, class grants.Class, refs []grantRef) error {
 	st, ok := stateFrom(ctx)
 	if !ok || st.userID == "" {
 		return nil
@@ -59,8 +76,8 @@ func checkGrant(ctx context.Context, class grants.Class, targets []grantTarget) 
 		byWhy   = map[string][]string{}
 	)
 
-	for _, t := range targets {
-		err := st.grant.Allows(class, grants.Ref{Kind: grants.KindApp, Org: t.org, ID: t.app})
+	for _, r := range refs {
+		err := st.grant.Allows(class, r.ref)
 		if err == nil {
 			continue
 		}
@@ -70,7 +87,7 @@ func checkGrant(ctx context.Context, class grants.Class, targets []grantTarget) 
 			reasons = append(reasons, why)
 		}
 
-		byWhy[why] = append(byWhy[why], t.label)
+		byWhy[why] = append(byWhy[why], r.label)
 	}
 
 	if len(reasons) == 0 {

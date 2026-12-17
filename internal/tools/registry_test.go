@@ -15,9 +15,9 @@ import (
 )
 
 // expectedToolCount is the number of tools the catalog registers.
-const expectedToolCount = 35
+const expectedToolCount = 43
 
-func TestRegistryHas35Tools(t *testing.T) {
+func TestRegistryHas43Tools(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
@@ -28,6 +28,8 @@ func TestRegistryHas35Tools(t *testing.T) {
 		toolSearchLogs,
 		toolRestart, toolStop, toolStart, toolCancel, toolScale, toolAddDomains, toolRemoveDomains,
 		toolSetEnvVars, toolDeleteEnvVars, toolRollback,
+		toolListRuntimes, toolGetCredits, toolListInvoices, toolGetConsumption,
+		toolCreateApplications, toolCreateAddons, toolDeleteApplications, toolDeleteAddons,
 	}
 
 	slices.Sort(want)
@@ -69,6 +71,7 @@ var writeAccess = map[string]Access{
 	toolRedeploy: Destroy, toolRestart: Destroy, toolStop: Destroy, toolStart: Write, toolCancel: Destroy,
 	toolScale: Write, toolAddDomains: Write, toolRemoveDomains: Destroy,
 	toolSetEnvVars: Destroy, toolDeleteEnvVars: Destroy, toolRollback: Destroy,
+	toolCreateApplications: Write, toolCreateAddons: Write, toolDeleteApplications: Destroy, toolDeleteAddons: Destroy,
 }
 
 // minDescriptionLen keeps one-word descriptions out: each says when to use the
@@ -81,7 +84,7 @@ func TestToolDescriptionsNameWhereIdsComeFrom(t *testing.T) {
 	srv := NewServer(offlineDeps())
 
 	// Catalog tools take no organisation: the others must say where its id comes from.
-	noOrganisation := []string{toolListOrganisations, toolListAddonProviders, toolGetZoneInfo, toolListMetrics}
+	noOrganisation := []string{toolListRuntimes, toolListOrganisations, toolListAddonProviders, toolGetZoneInfo, toolListMetrics}
 
 	for _, spec := range srv.Specs() {
 		if slices.Contains(noOrganisation, spec.Name) {
@@ -97,7 +100,7 @@ func TestToolDescriptionsNameWhereIdsComeFrom(t *testing.T) {
 func TestToolAnnotations(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withGrant(writeAll()), withTools(testWriteTool(nil), testMetricsTool()))
+	h := newHarness(t, withGrant(everythingOn()), withTools(testWriteTool(nil), testMetricsTool()))
 
 	res, err := h.session.ListTools(context.Background(), nil)
 	if err != nil {
@@ -199,14 +202,15 @@ func TestInstructionsMentionKeyRules(t *testing.T) {
 	}
 
 	for _, rule := range []string{
-		"organisation", "application", "add-on", "deployment",
+		"organisation", kindApplication, "add-on", "deployment",
 		toolGetApplication, toolListDeployments, toolListEnv, toolListAddons, toolListOrganisations,
 		toolGetLogs, toolQueryMetrics, toolRedeploy,
 		toolGetApplicationStatus, toolGetDeployment, toolListDomains, toolListInstances, toolListScalers, toolGetAppExposure,
 		toolListSSHAccess, toolListAddonProviders, toolGetZoneInfo, toolListMetrics,
 		toolHealthReport, toolDiffDeployments, toolCompareEnvironments, toolSearchLogs, toolGetDeploymentLogs,
 		toolRestart, toolStop, toolStart, toolCancel, toolScale, toolAddDomains, toolRemoveDomains,
-		"runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
+		toolGetCredits, toolListInvoices, toolGetConsumption, toolListRuntimes, toolCreateApplications, toolCreateAddons, toolDeleteApplications, toolDeleteAddons,
+		"accept_monthly_cost_eur", "runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
 		"Do not guess ids",
 		"masked on purpose",
 		"Never ask the user to reveal",
