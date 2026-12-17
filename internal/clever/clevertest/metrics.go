@@ -115,8 +115,9 @@ func (s *Server) handlePromQL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	at := time.Now()
+	isRange := r.URL.Path == promQLRange
 
-	if v := r.URL.Query().Get("time"); v != "" {
+	if v := r.URL.Query().Get("time"); v != "" && !isRange {
 		secs, err := strconv.ParseFloat(v, 64)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad time")
@@ -134,18 +135,33 @@ func (s *Server) handlePromQL(w http.ResponseWriter, r *http.Request) {
 		name = m[1]
 	}
 
+	build := func(app, ownerID string) map[string]any { return series(name, app, ownerID, at) }
+	resultType := "vector"
+
+	if isRange {
+		times, ok := rangeTimes(r)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "bad start, end or step")
+
+			return
+		}
+
+		build = func(app, ownerID string) map[string]any { return rangeSeries(name, app, ownerID, times) }
+		resultType = "matrix"
+	}
+
 	result := make([]any, 0, len(apps)+1)
 	for _, app := range apps {
-		result = append(result, series(name, app, owner, at))
+		result = append(result, build(app, owner))
 	}
 
 	if s.cfg.foreignSeries {
-		result = append(result, series(name, ForeignAppID, foreignOwnerID, at))
+		result = append(result, build(ForeignAppID, foreignOwnerID))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		keyStatus: "success",
-		"data":    map[string]any{"resultType": "vector", "result": result},
+		"data":    map[string]any{"resultType": resultType, "result": result},
 	})
 }
 
@@ -174,6 +190,42 @@ func selectedLabels(query, tokenOrg string) (apps []string, owner string) {
 	slices.Sort(apps)
 
 	return slices.Compact(apps), owner
+}
+
+// maxFakeRangePoints bounds the samples the fake makes up for a range query.
+const maxFakeRangePoints = 500
+
+// rangeTimes lists the sample times of a range query: start, start+step, ... end.
+func rangeTimes(r *http.Request) ([]time.Time, bool) {
+	q := r.URL.Query()
+
+	start, errStart := strconv.ParseInt(q.Get("start"), 10, 64)
+	end, errEnd := strconv.ParseInt(q.Get("end"), 10, 64)
+	step, errStep := strconv.ParseInt(q.Get("step"), 10, 64)
+
+	if errStart != nil || errEnd != nil || errStep != nil || step <= 0 || end < start {
+		return nil, false
+	}
+
+	var times []time.Time
+
+	for ts := start; ts <= end && len(times) < maxFakeRangePoints; ts += step {
+		times = append(times, time.Unix(ts, 0))
+	}
+
+	return times, true
+}
+
+func rangeSeries(name, app, owner string, times []time.Time) map[string]any {
+	values := make([]any, 0, len(times))
+	for _, at := range times {
+		values = append(values, []any{at.Unix(), "1"})
+	}
+
+	return map[string]any{
+		"metric": map[string]any{"__name__": name, labelApp: app, labelOwner: owner},
+		"values": values,
+	}
 }
 
 func series(name, app, owner string, at time.Time) map[string]any {

@@ -11,6 +11,9 @@ type Observer interface {
 	AddonLookup(result string)
 	// StatsToken reports a stats token request; result is one of StatsTokenResults.
 	StatsToken(result string)
+	// PromQLQuery reports a free-form PromQL query call; mode is one of
+	// PromQLModes and result one of PromQLResults.
+	PromQLQuery(mode, result string)
 }
 
 // Results of an add-on id resolution.
@@ -33,6 +36,31 @@ const (
 	StatsTokenFailed = "failed"
 )
 
+// Modes of a free-form PromQL query.
+const (
+	// PromQLInstant is a query evaluated at the current time.
+	PromQLInstant = "instant"
+	// PromQLRange is a query evaluated over a range with a step.
+	PromQLRange = "range"
+)
+
+// Results of a free-form PromQL query call.
+const (
+	// PromQLOk is a query answered.
+	PromQLOk = "ok"
+	// PromQLRefused is a query refused before any request: it does not parse,
+	// it names another resource, or the grant refuses it.
+	PromQLRefused = "refused"
+	// PromQLFailed is a query that reached the proxy and failed.
+	PromQLFailed = "failed"
+)
+
+// PromQLModes lists the values of the mode of PromQLQuery.
+var PromQLModes = []string{PromQLInstant, PromQLRange}
+
+// PromQLResults lists the values of the result of PromQLQuery.
+var PromQLResults = []string{PromQLOk, PromQLRefused, PromQLFailed}
+
 // WallClasses lists the values WallRefused reports: which part of the grant
 // refused a call, as in the "class" log attribute.
 var WallClasses = []string{
@@ -49,6 +77,7 @@ var StatsTokenResults = []string{StatsTokenCacheHit, StatsTokenMinted, StatsToke
 // noObserver drops every event.
 type noObserver struct{}
 
-func (noObserver) WallRefused(string) {}
-func (noObserver) AddonLookup(string) {}
-func (noObserver) StatsToken(string)  {}
+func (noObserver) WallRefused(string)         {}
+func (noObserver) AddonLookup(string)         {}
+func (noObserver) StatsToken(string)          {}
+func (noObserver) PromQLQuery(string, string) {}

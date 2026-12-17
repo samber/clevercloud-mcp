@@ -50,6 +50,8 @@ const (
 	defaultMetricsPath = "/promql"
 	// promQLQueryPath is the instant-query route of the Prometheus-compatible proxy.
 	promQLQueryPath = "/api/v1/query"
+	// promQLRangePath is the range-query route of the same proxy.
+	promQLRangePath = "/api/v1/query_range"
 	// metricsBasicUser is the basic-auth user; the proxy reads the token from the password.
 	metricsBasicUser = "clevercloud-mcp"
 	// mintTTLSeconds is the lifetime requested for a stats token: a few times
@@ -111,6 +113,14 @@ func MetricNames() []Metric {
 	slices.Sort(names)
 
 	return names
+}
+
+// MetricSeriesName is the PromQL metric name behind m, with no matcher: the name
+// a free-form query uses to read it.
+func MetricSeriesName(m Metric) string {
+	name, _, _ := strings.Cut(metricQueries[m], "{")
+
+	return name
 }
 
 // ParseMetric returns the metric named s.
@@ -182,7 +192,7 @@ func (u *UserClient) ResourceMetrics(ctx context.Context, org string, kind grant
 	selector := strings.NewReplacer(placeholderOwner, org, placeholderApp, id).Replace(template)
 	query := fmt.Sprintf("avg_over_time(%s[%ds])", selector, int64(rng/time.Second))
 
-	raw, err := u.c.sendMetrics(ctx, token, url.Values{"query": {query}, "time": {strconv.FormatInt(u.c.now().Unix(), 10)}})
+	raw, err := u.c.sendMetrics(ctx, token, promQLQueryPath, url.Values{"query": {query}, "time": {strconv.FormatInt(u.c.now().Unix(), 10)}})
 	if err != nil {
 		return MetricsResult{}, err
 	}

@@ -52,6 +52,7 @@ const (
 	authorizePath = "/v2/oauth/authorize"
 	promQLPrefix  = "/promql"
 	promQLQuery   = promQLPrefix + "/api/v1/query"
+	promQLRange   = promQLPrefix + "/api/v1/query_range"
 	warpExecRoute = promQLPrefix + "/api/v0/exec"
 
 	jsonType = "application/json"
@@ -423,7 +424,7 @@ func (s *Server) routeUnsigned(w *statusWriter, r *http.Request, body []byte, id
 		operation, serve = operationAuthorize, func() { s.handleAuthorize(w, r) }
 	case r.URL.Path == warpExecRoute && r.Method == http.MethodPost:
 		operation, serve = operationWarp, func() { s.handleWarpExec(w, body) }
-	case r.URL.Path == promQLQuery && r.Method == http.MethodGet:
+	case (r.URL.Path == promQLQuery || r.URL.Path == promQLRange) && r.Method == http.MethodGet:
 		operation, serve = operationPromQL, func() { s.handlePromQL(w, r) }
 	default:
 		return false

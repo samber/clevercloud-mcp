@@ -42,19 +42,19 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 **Read: find out why**
 
-| Tool                   | What it does                                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `list_deployments`     | The deployments of one application, newest first, with state and commit.                                            |
-| `get_deployment`       | One deployment: state, action, commit, start time and the recorded cause.                                           |
-| `diff_deployments`     | Two deployments of one application compared field by field.                                                         |
-| `get_deployment_logs`  | What one deployment printed, oldest line first, scrubbed of masked values.                                          |
-| `get_logs`             | A bounded window of the logs of an application or add-on, scrubbed of masked values.                                |
-| `search_logs`          | A text searched in the logs of one application over a window.                                                       |
-| `list_env`             | The environment variable names of one application, with secret-looking values masked.                               |
-| `compare_environments` | The variable names of two applications compared: only in one, only in the other, in both. Never values.             |
-| `health_report`        | Up to 10 applications of one organisation checked at once, with the ones that have a problem.                       |
-| `list_metrics`         | The metrics query_metrics can answer, with units and ranges, when the connection allows metrics.                    |
-| `query_metrics`        | CPU, memory, disk or network of an application or add-on over 1 hour to 7 days, when the connection allows metrics. |
+| Tool                   | What it does                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_deployments`     | The deployments of one application, newest first, with state and commit.                                                                                          |
+| `get_deployment`       | One deployment: state, action, commit, start time and the recorded cause.                                                                                         |
+| `diff_deployments`     | Two deployments of one application compared field by field.                                                                                                       |
+| `get_deployment_logs`  | What one deployment printed, oldest line first, scrubbed of masked values.                                                                                        |
+| `get_logs`             | A bounded window of the logs of an application or add-on, scrubbed of masked values.                                                                              |
+| `search_logs`          | A text searched in the logs of one application over a window.                                                                                                     |
+| `list_env`             | The environment variable names of one application, with secret-looking values masked.                                                                             |
+| `compare_environments` | The variable names of two applications compared: only in one, only in the other, in both. Never values.                                                           |
+| `health_report`        | Up to 10 applications of one organisation checked at once, with the ones that have a problem.                                                                     |
+| `list_metrics`         | The metrics query_metrics can answer, with units, ranges, steps and example PromQL queries, when the connection allows metrics.                                   |
+| `query_metrics`        | CPU, memory, disk or network of an application or add-on over 1 hour to 7 days, or any PromQL query limited to that resource, when the connection allows metrics. |
 
 **Read: credits and costs, when billing is allowed**
 

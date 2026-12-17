@@ -26,6 +26,7 @@ const (
 	labelOperation = "operation"
 	labelKind      = "kind"
 	labelResult    = "result"
+	labelMode      = "mode"
 	labelReason    = "reason"
 
 	// operationOther groups every request outside clever.Operations (the
