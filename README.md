@@ -19,7 +19,7 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 ## 🛠️ Tools
 
-35 tools: 24 that only read and 11 that change something. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
+43 tools: 28 that only read and 15 that change something. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
 
 **Read: see what you run**
 
@@ -38,6 +38,7 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 | `get_addon`              | One add-on: provider and plan, never its credentials.                                                              |
 | `list_addon_providers`   | The kinds of add-on Clever Cloud can create, with their plans.                                                     |
 | `get_zone_info`          | The zones Clever Cloud runs in, optionally filtered by name.                                                       |
+| `list_runtimes`          | The runtimes an application can be created with (Node.js, Python, Docker and so on).                               |
 
 **Read: find out why**
 
@@ -55,6 +56,14 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 | `list_metrics`         | The metrics query_metrics can answer, with units and ranges, when the connection allows metrics.                    |
 | `query_metrics`        | CPU, memory, disk or network of an application or add-on over 1 hour to 7 days, when the connection allows metrics. |
 
+**Read: credits and costs, when billing is allowed**
+
+| Tool              | What it does                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `get_credits`     | The prepaid and free credit of up to 5 organisations.                                                      |
+| `list_invoices`   | The most recent invoices of one organisation: number, status, date and totals. Never the documents.        |
+| `get_consumption` | How long up to 5 applications or add-ons ran over the last days, with an estimated cost. Needs metrics on. |
+
 **Write: read-write connections only**
 
 | Tool                    | What it does                                                                                         |
@@ -70,6 +79,10 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 | `set_env_vars`          | Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned. |
 | `delete_env_vars`       | Remove up to 5 environment variables by name.                                                        |
 | `rollback_applications` | Redeploy up to 10 applications at a commit you name.                                                 |
+| `create_applications`   | Create up to 5 applications. Above 100 EUR per month it needs your explicit go-ahead.                |
+| `create_addons`         | Create up to 5 add-ons, such as a database. Above 100 EUR per month it needs your explicit go-ahead. |
+| `delete_applications`   | Delete up to 5 applications for good. Only when you allowed deletions for this connection.           |
+| `delete_addons`         | Delete up to 5 add-ons for good, with their data. Only when you allowed deletions.                   |
 
 The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (4 to scale, 5 to start, set or delete variables, 10 for the others). Environment writes first read the application's environment, so that the old value of a replaced secret stays out of earlier logs.
 
@@ -81,15 +94,19 @@ After you sign in to Clever Cloud, and before you return to your assistant, a se
 - **Applications and add-ons**: all of them (including ones you create later), or only the ones you tick, such as `my-api` and `pg-main`.
 - **Access**: read-only, or read-write. A read-only connection never sees a write tool, and the server refuses any change.
 - **Metrics**: a switch, on by default. Off, `query_metrics` disappears and no metrics token is ever requested.
+- **Credits and billing**: a switch, off by default. On, `get_credits`, `list_invoices` and `get_consumption` appear. Read-only: nothing is ever paid or changed.
+- **Deletions**: a switch, off by default, offered only with read-write access. On, `delete_applications` and `delete_addons` appear. A deletion cannot be undone.
 
-The defaults are all organisations, all resources, read-only, metrics on. The selection belongs to that one connection: connecting ChatGPT and Claude gives two independent selections. To change a selection, disconnect the connector and connect again.
+The defaults are all organisations, all resources, read-only, metrics on, billing and deletions off. The selection belongs to that one connection: connecting ChatGPT and Claude gives two independent selections. To change a selection, disconnect the connector and connect again.
 
 The server checks the selection on every request it sends to Clever Cloud, before anything leaves. A tool that names an organisation, application or add-on outside the selection gets a refusal that says which part refused it.
 
 ## 🚫 What it cannot do
 
 - **Show secret values.** Values of variables whose name contains `PASSWORD`, `SECRET`, `TOKEN`, `KEY`, `URI`, `URL`, `DSN`, `CERT`, `PASS`, `PWD`, `CRED`, `AUTH`, `PRIVATE`, `SALT`, `SIGN`, `WEBHOOK` or `CONN`, values shaped like credentials (`scheme://user:password@host`, `user:pass@tcp(...)`, `password=...`, PEM, JWT), and every add-on variable read `[masked]`. Masking is best effort: a secret stored under another name can still show. See [Security notes](docs/security.md#secrets).
-- **Sensitive actions.** No tool updates billing, members or SSH keys.
+- **Spend without your say.** Creating an application or add-on costs money. The server estimates the monthly cost from Clever Cloud's public prices and refuses above 100 EUR per month unless the assistant passes the amount you agreed to. The tool descriptions tell the assistant to ask you first. An unknown price refuses too. The estimate is not a bill.
+- **Delete by surprise.** Deletions are off unless you tick them, and each call names the items it deletes.
+- **Sensitive actions.** No tool updates billing, members or SSH keys, and none pays an invoice.
 - **Read back a variable value.** `set_env_vars` writes a value and never returns it; its arguments are never logged. A variable written under a plain name (one without a secret-looking fragment) is not scrubbed from later logs. A secret that `set_env_vars` replaces or `delete_env_vars` removes stays scrubbed from earlier log lines for 24 hours (for everyone who reads that application's logs), in memory only.
 - **Run free-form queries.** Metrics come from a fixed list; logs from a bounded window.
 

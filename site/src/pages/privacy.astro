@@ -29,7 +29,7 @@ const CNIL_URL = 'https://www.cnil.fr/';
   <p>
     It lets an AI assistant you connect, such as Claude or ChatGPT, read your Clever Cloud account within a selection you
     make for each connection: organisations, applications and add-ons, their deployments, environment variable names,
-    logs and metrics. On a read-write connection it can also change applications: redeploy, restart, stop, start, scale, domains and environment variables. Every tool call reads or writes Clever
+    logs and metrics. On a read-write connection it can also change applications: redeploy, restart, stop, start, scale, domains and environment variables, and create or, if you allow it, delete applications and add-ons. With billing allowed it also reads credits, invoices and usage. Every tool call reads or writes Clever
     Cloud directly; nothing about your applications is kept.
   </p>
 
@@ -38,7 +38,7 @@ const CNIL_URL = 'https://www.cnil.fr/';
     <li>Your Clever Cloud user id, with the dates your account was created and last used.</li>
     <li>Your Clever Cloud access token and its secret, encrypted. A copy of the database alone does not reveal them.</li>
     <li>
-      For each connection (one per assistant), your selection: the access level, whether metrics are allowed, and the ids of
+      For each connection (one per assistant), your selection: the access level, whether metrics, billing and deletions are allowed, and the ids of
       the organisations, applications and add-ons you chose, or that you chose all of them.
     </li>
     <li>Hashes of the tokens this server issues to your assistant, with their expiry. Never the tokens themselves.</li>

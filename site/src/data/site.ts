@@ -78,6 +78,10 @@ export const TOOLS: readonly Tool[] = [
   { name: 'get_addon', summary: 'One add-on: provider and plan, never its credentials.', group: 'browse' },
   { name: 'list_addon_providers', summary: 'The kinds of add-on Clever Cloud can create, with their plans.', group: 'browse' },
   { name: 'get_zone_info', summary: 'The zones Clever Cloud runs in, optionally filtered by name.', group: 'browse' },
+  { name: 'list_runtimes', summary: 'The runtimes an application can be created with (Node.js, Python, Docker and so on).', group: 'browse' },
+  { name: 'get_credits', summary: 'The prepaid and free credit of up to 5 organisations. Only when you allow billing.', group: 'browse' },
+  { name: 'list_invoices', summary: 'The most recent invoices of one organisation: number, status, date and totals. Only when you allow billing.', group: 'browse' },
+  { name: 'get_consumption', summary: 'How long up to 5 applications or add-ons ran, with an estimated cost. Only when you allow billing and metrics.', group: 'browse' },
 
   // Why something fails or is slow.
   { name: 'list_deployments', summary: 'The deployments of one application, newest first, with state and commit.', group: 'diagnose' },
@@ -104,6 +108,10 @@ export const TOOLS: readonly Tool[] = [
   { name: 'set_env_vars', summary: 'Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned and never logged.', group: 'change' },
   { name: 'delete_env_vars', summary: 'Remove up to 5 environment variables by name.', group: 'change' },
   { name: 'rollback_applications', summary: 'Redeploy up to 10 applications at a commit you name.', group: 'change' },
+  { name: 'create_applications', summary: 'Create up to 5 applications. Above 100 EUR per month it needs your go-ahead.', group: 'change' },
+  { name: 'create_addons', summary: 'Create up to 5 add-ons, such as a database. Above 100 EUR per month it needs your go-ahead.', group: 'change' },
+  { name: 'delete_applications', summary: 'Delete up to 5 applications for good. Only when you allow deletions.', group: 'change' },
+  { name: 'delete_addons', summary: 'Delete up to 5 add-ons for good, with their data. Only when you allow deletions.', group: 'change' },
 ];
 
 export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; description: string }[] = [
@@ -120,7 +128,7 @@ export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; descriptio
   {
     group: 'change',
     title: 'Change',
-    description: 'Redeploy, restart, stop, start, scale, domains, environment variables and rollback to a commit. Read-write connections only.',
+    description: 'Redeploy, restart, scale, domains, environment variables, create and delete. Read-write connections only; deletions and spending above 100 EUR per month need your say.',
   },
 ];
 
@@ -154,7 +162,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'What can the assistant do on my Clever Cloud account?',
     answer:
-      'It can list your organisations, applications and add-ons, read an application and its deployments, list environment variable names with secret values masked, read a bounded window of logs, read CPU, memory, disk and network metrics, check the health of several applications at once, and, on a read-write connection, redeploy, restart, stop, start and scale applications, cancel deployments, add and remove domains, write and delete environment variables, and redeploy at a commit you name. It cannot create or delete applications or add-ons, or reach billing, members or SSH keys.',
+      'It can list your organisations, applications and add-ons, read an application and its deployments, list environment variable names with secret values masked, read a bounded window of logs, read CPU, memory, disk and network metrics, check the health of several applications at once, and, on a read-write connection, redeploy, restart, stop, start and scale applications, cancel deployments, add and remove domains, write and delete environment variables, redeploy at a commit you name, and create applications and add-ons. Credits, invoices and deletions are available only if you switch them on for that connection. Creating above 100 EUR per month needs your explicit go-ahead. It cannot pay or change a bill, or reach members or SSH keys.',
   },
   {
     question: 'Can it see my secrets?',
@@ -169,7 +177,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'How do I limit what it can reach?',
     answer:
-      'After you sign in to Clever Cloud, a selection page asks which organisations, which applications and add-ons, whether the connection is read-only or read-write, and whether metrics are allowed. The server checks that selection on every request before it reaches Clever Cloud. Each connection has its own selection; to change it, disconnect and connect again.',
+      'After you sign in to Clever Cloud, a selection page asks which organisations, which applications and add-ons, whether the connection is read-only or read-write, and whether metrics, credits and billing, and deletions are allowed. The server checks that selection on every request before it reaches Clever Cloud. Each connection has its own selection; to change it, disconnect and connect again.',
   },
   {
     question: 'Does it work with Claude and ChatGPT?',
@@ -197,4 +205,4 @@ export const FAQ: readonly FaqEntry[] = [
 ];
 
 /** Date (YYYY-MM-DD) of the last change to the privacy policy or the terms. Update it with every edit of either page. */
-export const LEGAL_UPDATED = '2026-12-16';
+export const LEGAL_UPDATED = '2026-12-17';
