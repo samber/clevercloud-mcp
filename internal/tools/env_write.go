@@ -93,7 +93,7 @@ type setEnvInput struct {
 
 var setEnvBatch = batchTool[envSetItem]{
 	verb: "set",
-	note: batchSummaryNote + "A variable change takes effect at the next deployment: call redeploy_applications or restart_applications. Values are never returned; check the names with list_env.",
+	note: batchSummaryNote + "A variable change takes effect at the next deployment: call restart_applications on these applications (redeploy_applications only for a clean rebuild). Values are never returned; check the names with list_env.",
 	badInput: fmt.Sprintf(
 		`invalid input: give %d to %d items, each with organisation_id, application_id, a name (letters, digits and underscores, not starting with a digit, at most %d characters) and a value (at most %d bytes, no NUL); example: %s`,
 		minBatchItems, maxSetEnvItems, maxEnvNameLen, maxEnvValueBytes, exampleSetEnvItem),
@@ -110,7 +110,7 @@ func registerSetEnvVars(s *Server) {
 		Name:  toolSetEnvVars,
 		Title: "Set environment variables",
 		Description: "Writes environment variables of applications: one name and one value per item, sent to Clever Cloud as given, creating the variable or replacing its value. " +
-			"A change takes effect at the next deployment: call redeploy_applications or restart_applications after it. Other variables stay as they are. " +
+			"A change takes effect at the next deployment: after it succeeds, call restart_applications on the same applications so it applies (use redeploy_applications instead only when the user also wants a clean rebuild), and mention that restart when you ask for the go-ahead. Other variables stay as they are. " +
 			"Values are write-only: this tool never returns one, and you must not repeat them in your answer or pass them to other tools. Call list_env first to see which names exist (values show masked there). " +
 			"Replacing an existing variable destroys its previous value for good: it cannot be read back. " +
 			"It runs immediately: tell the user which applications and names you will write, say which of them already exist and will be overwritten, and wait for their go-ahead before calling. One result per item, with the name only; the call is not atomic. " +
