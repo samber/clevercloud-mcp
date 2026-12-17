@@ -14,8 +14,7 @@ import (
 )
 
 const (
-	argItems    = "items"
-	argUseCache = "use_cache"
+	argItems = "items"
 
 	opRedeploy = "redeploy_application"
 
@@ -32,37 +31,101 @@ func fourDistinctItems() obj {
 	return items(item(orgA, appOne), item(orgA, appTwo), item(orgB, appForgn), item(orgA, missingApp))
 }
 
-func TestRedeploy_RunsImmediatelyAndRecordsUseCache(t *testing.T) {
+// A redeploy is a clean build: every POST asks for no build cache. A restart is the
+// same request with the cache, so its POST carries no useCache query.
+func TestRedeployAndRestart_SplitByTheBuildCache(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name     string
-		useCache any
-		want     string // the raw query of each POST
+		tool    string
+		want    string // the raw query of each POST
+		summary string
 	}{
-		{"default uses the cache", nil, ""},
-		{"explicit true uses the cache", true, ""},
-		{"false builds without the cache", false, "useCache=no"},
+		{toolRedeploy, "useCache=no", "2 redeployed"},
+		{toolRestart, "", "2 restarted"},
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.tool, func(t *testing.T) {
 			t.Parallel()
 
-			h := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy))
-
-			args := items(item(orgA, appOne), item(orgA, appTwo))
-			if tc.useCache != nil {
-				args[argUseCache] = tc.useCache
-			}
+			h := newHarness(t, withGrant(writeAll()), withOnlyTools(tc.tool))
 
 			var out obj
 
-			h.ok(toolRedeploy, args, &out)
+			h.ok(tc.tool, items(item(orgA, appOne), item(orgA, appTwo)), &out)
 
 			requireRedeployPosts(t, fakeOps(h, opRedeploy), tc.want)
-			requireAllRedeployed(t, out)
+			requireAllDone(t, out, tc.summary)
 		})
+	}
+}
+
+// No tool takes use_cache: the cache choice is the choice of the tool.
+func TestNoToolTakesUseCache(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy, toolRestart, toolRollback))
+
+	tools, err := h.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, listed := range tools.Tools {
+		raw, err := json.Marshal(listed)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if strings.Contains(string(raw), "use_cache") || strings.Contains(string(raw), "useCache") {
+			t.Errorf("%s mentions use_cache: %s", listed.Name, raw)
+		}
+	}
+
+	// A caller that still sends it is refused by the schema, not silently obeyed.
+	args := items(item(orgA, appOne))
+	args["use_cache"] = true
+
+	if !h.call(toolRedeploy, args).IsError {
+		t.Error("redeploy_applications accepted use_cache")
+	}
+
+	if n := len(fakeOps(h, opRedeploy)); n != 0 {
+		t.Errorf("%d request(s) for a refused call", n)
+	}
+}
+
+// A blind assistant picks the tool from the user's own word: restart, reboot and
+// deploy again keep the cache; redeploy, rebuild and clean build do not.
+func TestRedeployAndRestart_DescriptionsSplitTheWords(t *testing.T) {
+	t.Parallel()
+
+	srv := NewServer(offlineDeps())
+	want := map[string][]string{
+		toolRedeploy: {"redeploy", "rebuild", "clean build", "WITHOUT the build cache", toolRestart, toolRollback},
+		toolRestart:  {"restart", "reboot", "deploy again", "REUSING the build cache", toolRedeploy},
+	}
+
+	for _, spec := range srv.Specs() {
+		for _, s := range want[spec.Name] {
+			if !strings.Contains(spec.Description, s) {
+				t.Errorf("%s: the description lacks %q", spec.Name, s)
+			}
+		}
+
+		delete(want, spec.Name)
+	}
+
+	if len(want) != 0 {
+		t.Errorf("tools not registered: %v", want)
+	}
+
+	// The server instructions route the same words the same way.
+	for _, s := range []string{`"Restart", "reboot", "deploy again": ` + toolRestart, `"Redeploy", "rebuild", "clean build": ` + toolRedeploy} {
+		if !strings.Contains(serverInstructions, s) {
+			t.Errorf("instructions lack %q", s)
+		}
 	}
 }
 
@@ -81,11 +144,12 @@ func requireRedeployPosts(t *testing.T, reqs []clevertest.Recorded, wantQuery st
 	}
 }
 
-func requireAllRedeployed(t *testing.T, out obj) {
+// requireAllDone checks that both items succeeded and the summary reads summary.
+func requireAllDone(t *testing.T, out obj, summary string) {
 	t.Helper()
 
 	results := list(t, out, "results")
-	if len(results) != 2 || out["summary"] != "2 redeployed" || asFloat(t, out["succeeded"]) != 2 {
+	if len(results) != 2 || out["summary"] != summary || asFloat(t, out["succeeded"]) != 2 {
 		t.Fatalf("output = %v", out)
 	}
 

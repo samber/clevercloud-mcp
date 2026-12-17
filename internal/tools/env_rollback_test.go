@@ -630,7 +630,7 @@ func TestDeleteEnv_RemovesTheVariableAndReturnsNames(t *testing.T) {
 
 // ---------------------------------------------------------------- rollback
 
-func TestRollback_SendsTheCommitAndTheCacheChoice(t *testing.T) {
+func TestRollback_SendsTheCommitWithTheBuildCache(t *testing.T) {
 	t.Parallel()
 
 	h := newBatchHarness(t, toolRollback)
@@ -639,7 +639,7 @@ func TestRollback_SendsTheCommitAndTheCacheChoice(t *testing.T) {
 
 	h.ok(toolRollback, items(
 		obj{argOrg: orgA, argApp: appOne, argCommit: commitShort},
-		obj{argOrg: orgA, argApp: appThree, argCommit: commitUpper, "use_cache": false},
+		obj{argOrg: orgA, argApp: appThree, argCommit: commitUpper},
 	), &out)
 
 	results := resultsOf(t, out)
@@ -659,7 +659,7 @@ func TestRollback_SendsTheCommitAndTheCacheChoice(t *testing.T) {
 	q0, _ := url.ParseQuery(posts[0].RawQuery)
 	q1, _ := url.ParseQuery(posts[1].RawQuery)
 
-	if q0.Get("commit") != commitShort || q0.Get("useCache") != "" || q1.Get("commit") != commitUpper || q1.Get("useCache") != "no" {
+	if q0.Get("commit") != commitShort || q0.Get("useCache") != "" || q1.Get("commit") != commitUpper || q1.Get("useCache") != "" {
 		t.Errorf("queries = %q and %q", posts[0].RawQuery, posts[1].RawQuery)
 	}
 }

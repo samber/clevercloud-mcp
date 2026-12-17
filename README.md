@@ -57,19 +57,19 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 **Write: read-write connections only**
 
-| Tool                    | What it does                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| `redeploy_applications` | Rebuild and restart up to 10 applications on their current commit, optionally without the build cache. |
-| `restart_applications`  | Restart up to 10 applications now, keeping the build cache.                                            |
-| `stop_applications`     | Stop up to 10 applications. They go offline until started.                                             |
-| `start_applications`    | Start up to 5 stopped applications.                                                                    |
-| `cancel_deployments`    | Cancel up to 10 deployments still in progress.                                                         |
-| `scale_applications`    | Change the instance and size limits of up to 4 applications. Scaling up costs money.                   |
-| `add_domains`           | Attach up to 10 domains to applications. It does not change DNS.                                       |
-| `remove_domains`        | Detach up to 10 domains from applications.                                                             |
-| `set_env_vars`          | Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned.   |
-| `delete_env_vars`       | Remove up to 5 environment variables by name.                                                          |
-| `rollback_applications` | Redeploy up to 10 applications at a commit you name.                                                   |
+| Tool                    | What it does                                                                                         |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `redeploy_applications` | Rebuild up to 10 applications from scratch on their current commit, without the build cache.         |
+| `restart_applications`  | Restart up to 10 applications now, keeping the build cache.                                          |
+| `stop_applications`     | Stop up to 10 applications. They go offline until started.                                           |
+| `start_applications`    | Start up to 5 stopped applications.                                                                  |
+| `cancel_deployments`    | Cancel up to 10 deployments still in progress.                                                       |
+| `scale_applications`    | Change the instance and size limits of up to 4 applications. Scaling up costs money.                 |
+| `add_domains`           | Attach up to 10 domains to applications. It does not change DNS.                                     |
+| `remove_domains`        | Detach up to 10 domains from applications.                                                           |
+| `set_env_vars`          | Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned. |
+| `delete_env_vars`       | Remove up to 5 environment variables by name.                                                        |
+| `rollback_applications` | Redeploy up to 10 applications at a commit you name.                                                 |
 
 The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (4 to scale, 5 to start, set or delete variables, 10 for the others). Environment writes first read the application's environment, so that the old value of a replaced secret stays out of earlier logs.
 

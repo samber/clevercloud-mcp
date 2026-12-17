@@ -114,13 +114,13 @@ OpenAI requires them in the manifest (`extensions.com.openai.review.test_cases`,
 
 Five that should work:
 
-| Prompt                                                            | Tools                                     | Expected behavior                                                            |
-| ----------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
-| Which organisations and applications do I have on Clever Cloud?   | `list_organisations`, `list_applications` | Lists organisations, then applications with their state. No change.          |
-| Is my application demo-app running, and what was deployed last?   | `get_application`, `list_deployments`     | Reports state and instances, then latest deployments with commit. No change. |
-| Read the recent logs of demo-app and tell me if there are errors. | `get_logs`                                | Summarizes errors; secret-looking values are scrubbed. No change.            |
-| How much CPU and memory has demo-app used over the last 24 hours? | `query_metrics`                           | Reports cpu and memory over 24h. No change.                                  |
-| Redeploy demo-app now.                                            | `redeploy_applications`                   | Asks for the go-ahead, then redeploys the current commit, one result.        |
+| Prompt                                                            | Tools                                     | Expected behavior                                                                  |
+| ----------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| Which organisations and applications do I have on Clever Cloud?   | `list_organisations`, `list_applications` | Lists organisations, then applications with their state. No change.                |
+| Is my application demo-app running, and what was deployed last?   | `get_application`, `list_deployments`     | Reports state and instances, then latest deployments with commit. No change.       |
+| Read the recent logs of demo-app and tell me if there are errors. | `get_logs`                                | Summarizes errors; secret-looking values are scrubbed. No change.                  |
+| How much CPU and memory has demo-app used over the last 24 hours? | `query_metrics`                           | Reports cpu and memory over 24h. No change.                                        |
+| Redeploy demo-app now.                                            | `redeploy_applications`                   | Asks for the go-ahead, then rebuilds the current commit without cache, one result. |
 
 Three that should not trigger a change:
 

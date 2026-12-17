@@ -20,7 +20,11 @@ const (
 	minCommitLen = 7
 	maxCommitLen = 64
 
-	exampleRollbackItem = `{"items":[{"organisation_id":"orga_...","application_id":"app_...","commit":"0123abc","use_cache":true}]}`
+	exampleRollbackItem = `{"items":[{"organisation_id":"orga_...","application_id":"app_...","commit":"0123abc"}]}`
+
+	// rollbackUseCache is what a rollback sends: the build cache is reused, which is
+	// Clever Cloud's own default for a deployment.
+	rollbackUseCache = true
 )
 
 // commitPattern is a commit id in hex; the client checks the same shape.
@@ -35,8 +39,7 @@ const (
 type rollbackItem struct {
 	appItem
 
-	Commit   string `json:"commit" jsonschema:"commit id to deploy, 7 to 64 hexadecimal characters; take it from list_deployments"`
-	UseCache *bool  `json:"use_cache,omitempty" jsonschema:"false builds without the build cache (default true: use it)"`
+	Commit string `json:"commit" jsonschema:"commit id to deploy, 7 to 64 hexadecimal characters; take it from list_deployments"`
 }
 
 type rollbackInput struct {
@@ -47,7 +50,7 @@ var rollbackBatch = batchTool[rollbackItem]{
 	verb: "rolled back",
 	note: batchSummaryNote + "A rollback rebuilds the application at the given commit and replaces its instances; the new deployment shows in list_deployments. The application stays on that commit until its next deployment.",
 	badInput: fmt.Sprintf(
-		`invalid input: give %d to %d items, each with organisation_id, application_id and a commit of %d to %d hexadecimal characters taken from list_deployments, and optionally use_cache; example: %s`,
+		`invalid input: give %d to %d items, each with organisation_id, application_id and a commit of %d to %d hexadecimal characters taken from list_deployments; example: %s`,
 		minBatchItems, maxRollbackItems, minCommitLen, maxCommitLen, exampleRollbackItem),
 	maxItems: maxRollbackItems,
 	target:   func(it rollbackItem) (string, string) { return it.OrganisationID, it.ApplicationID },
@@ -65,7 +68,7 @@ func registerRollback(s *Server) {
 		Title: "Roll back applications to a commit",
 		Description: "Redeploys applications at a given commit: each is rebuilt from that commit and its instances are replaced. Use it for \"go back to the version that worked\". " +
 			"Take the commit from list_deployments and call get_deployment to confirm what that deployment was. Tell the user the exact commit and the application, and wait for their go-ahead before calling: it runs immediately and briefly interrupts the application. " +
-			"It is not for deploying the current commit (call redeploy_applications) and not for a plain restart (call restart_applications). One result per item; the call is not atomic. " +
+			"It is not for deploying the current commit: for a clean rebuild of it call redeploy_applications, for a restart call restart_applications. One result per item; the call is not atomic. " +
 			"Take organisation_id from list_organisations and application_id from list_applications.",
 		Access:    Destroy,
 		Class:     grants.ClassWrite,
@@ -75,9 +78,7 @@ func registerRollback(s *Server) {
 
 func (s *Server) rollbackApplications(ctx context.Context, c *clever.UserClient, in rollbackInput) (batchOutput[rollbackItem], error) {
 	return runBatch(ctx, s.deps.clock, rollbackBatch, in.Items, func(ctx context.Context, _ int, it rollbackItem) (batchResult, error) {
-		useCache := it.UseCache == nil || *it.UseCache
-
-		id, err := c.RedeployCommit(ctx, it.OrganisationID, it.ApplicationID, it.Commit, useCache)
+		id, err := c.RedeployCommit(ctx, it.OrganisationID, it.ApplicationID, it.Commit, rollbackUseCache)
 		if err != nil {
 			return batchResult{}, err
 		}

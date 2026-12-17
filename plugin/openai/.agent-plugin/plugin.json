@@ -67,7 +67,7 @@
               "description": "Redeploy an application after confirmation.",
               "prompt": "Redeploy demo-app now.",
               "tools_triggered": "list_organisations, list_applications, redeploy_applications",
-              "expected_behavior": "Says it will redeploy demo-app on its current commit and waits for the go-ahead, then redeploys and reports one result for the application."
+              "expected_behavior": "Says it will redeploy demo-app on its current commit with a clean build, without the build cache, and waits for the go-ahead, then redeploys and reports one result for the application."
             }
           ],
           "negative": [

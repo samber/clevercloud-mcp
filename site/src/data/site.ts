@@ -93,7 +93,7 @@ export const TOOLS: readonly Tool[] = [
   { name: 'query_metrics', summary: 'CPU, memory, disk or network of an application or add-on over 1 hour to 7 days, when the connection allows metrics.', group: 'diagnose' },
 
   // What changes something: read-write connections only.
-  { name: 'redeploy_applications', summary: 'Rebuild and restart up to 10 applications on their current commit, optionally without the build cache.', group: 'change' },
+  { name: 'redeploy_applications', summary: 'Rebuild up to 10 applications from scratch on their current commit, without the build cache.', group: 'change' },
   { name: 'restart_applications', summary: 'Restart up to 10 applications now, keeping the build cache.', group: 'change' },
   { name: 'stop_applications', summary: 'Stop up to 10 applications. They go offline until started.', group: 'change' },
   { name: 'start_applications', summary: 'Start up to 5 stopped applications.', group: 'change' },

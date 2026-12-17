@@ -77,8 +77,9 @@ func registerRestart(s *Server) {
 	register(s, Spec{
 		Name:  toolRestart,
 		Title: "Restart applications",
-		Description: "Restarts applications now: each one is deployed again from its current commit, reusing the build cache, and its instances are replaced. " +
-			"Use it for \"restart my app\". It sends the same request as redeploy_applications with the cache on, so call redeploy_applications instead when you need a clean build (use_cache false). " +
+		Description: "Restarts applications now: each one is deployed again from its current commit, REUSING the build cache (faster than a rebuild), and its instances are replaced. " +
+			"Use it for \"restart\", \"reboot\", \"bounce\" or a plain \"deploy again\", for example to apply a changed variable. " +
+			"For \"redeploy\", \"rebuild\", \"clean build\" or a build without the cache call redeploy_applications instead. " +
 			"On a stopped application it starts it, so do not use it for that: call start_applications, which checks the state and warns about the cost. It runs immediately, with no preview, and briefly interrupts each application: " +
 			"tell the user which applications you will restart and wait for their go-ahead before calling. One result per item; the call is not atomic. " +
 			"Take organisation_id from list_organisations and application_id from list_applications. Use list_deployments afterwards to follow the new deployment.",
