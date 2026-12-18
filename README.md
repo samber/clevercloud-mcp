@@ -99,7 +99,7 @@ Files never pass through this server. The server reads the add-on's Cellar key f
 
 The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (4 to scale, 5 to start, set or delete variables, 10 for the others). Environment writes first read the application's environment, so that the old value of a replaced secret stays out of earlier logs.
 
-## 🎛️ You choose what each connection can reach
+## 🎛️ Fine-grained access control: you choose what each connection can reach
 
 After you sign in to Clever Cloud, and before you return to your assistant, a selection page asks what this connection may use:
 
@@ -157,10 +157,8 @@ Available plans change often: check OpenAI's documentation before you start.
 
 ## 😰 Known limits
 
-- **Revoked access.** When you remove the application in your Clever Cloud account, the tools answer "Clever Cloud access was revoked or expired; reconnect this connector".
-- **Rate limits.** Each user gets a per-minute budget of read calls and of write calls, set by the operator (defaults in [Self-hosting](docs/self-hosting.md#configuration)), and the instance shares one budget. Over a limit, the tool answers "rate limited, retry after N s".
 - **Logs need the environment.** To scrub log lines, `get_logs` first reads the variables to hide. If that read fails, it returns no line rather than unscrubbed ones.
-- **Metrics are early.** `query_metrics` talks to Clever Cloud's metrics stack through a route that is not yet confirmed on a real account; expect it to change.
+- Logs are redacted to hide secrets. Environment variables not named after a list of known keywords (`PASSWORD`, `SECRET`, `TOKEN`...) might not be scrubbed.
 
 ## 👮 Security
 
