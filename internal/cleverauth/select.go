@@ -56,6 +56,9 @@ const (
 	fieldMetrics      = "metrics"
 	fieldBilling      = "billing"
 	fieldDelete       = "delete"
+	// fieldDBPrefix starts the radio name of each database engine: db_postgresql,
+	// db_mysql, db_redis. The value is dbNone, dbRead or dbWrite.
+	fieldDBPrefix = "db_"
 
 	labelPersonalSpace = "Personal space"
 	labelUnnamed       = "Unnamed"
@@ -116,6 +119,52 @@ type selectView struct {
 	// and the boxes as the user left them; a first page has the defaults (all,
 	// all, read, metrics on, billing off, delete off).
 	OrgOnly, ResourceOnly, Write, Metrics, Billing, Delete bool
+	// Databases is one row per engine, with the level the user left.
+	Databases []dbView
+}
+
+// Levels of one database engine on the selection page.
+const (
+	dbNone  = "none"
+	dbRead  = "read"
+	dbWrite = "write"
+)
+
+// dbLabels names each engine on the page, in the order of grants.Engines.
+var dbLabels = map[grants.Engine]string{
+	grants.EnginePostgreSQL: "PostgreSQL",
+	grants.EngineMySQL:      "MySQL",
+	grants.EngineRedis:      "Redis",
+}
+
+// dbSwitches maps an engine and a level to the grant_switches_total value.
+var dbSwitches = map[grants.Engine]map[string]string{
+	grants.EnginePostgreSQL: {dbRead: obs.SwitchPostgresRead, dbWrite: obs.SwitchPostgresWrite},
+	grants.EngineMySQL:      {dbRead: obs.SwitchMySQLRead, dbWrite: obs.SwitchMySQLWrite},
+	grants.EngineRedis:      {dbRead: obs.SwitchRedisRead, dbWrite: obs.SwitchRedisWrite},
+}
+
+// dbView is one row of the Databases block: a radio group of three levels.
+type dbView struct {
+	// Field is the radio name, Label the engine as the user knows it.
+	Field, Label string
+	// None, Read and Write say which radio is checked.
+	None, Read, Write bool
+}
+
+// dbViews builds the rows of the block for the levels in sel (nil: all none).
+func dbViews(levels map[grants.Engine]string) []dbView {
+	rows := make([]dbView, 0, len(grants.Engines))
+
+	for _, e := range grants.Engines {
+		lvl := levels[e]
+		rows = append(rows, dbView{
+			Field: fieldDBPrefix + string(e), Label: dbLabels[e],
+			None: lvl == "" || lvl == dbNone, Read: lvl == dbRead, Write: lvl == dbWrite,
+		})
+	}
+
+	return rows
 }
 
 // session is what the page's form carries back, sealed for the one pending
@@ -219,6 +268,7 @@ func (u *Upstream) viewOf(pendingID, sealedSession string, acc account, msg stri
 	v := selectView{
 		Action: u.selectURL, Pending: pendingID, Session: sealedSession, Error: msg,
 		Orgs: acc.orgs, OrgsCapped: acc.capped, MaxOrgs: maxOrgsListed, Metrics: true,
+		Databases: dbViews(nil),
 	}
 
 	if sel == nil {
@@ -228,6 +278,7 @@ func (u *Upstream) viewOf(pendingID, sealedSession string, acc account, msg stri
 	v.OrgOnly, v.ResourceOnly = sel.orgMode == grants.ModeOnly, sel.resourceMode == grants.ModeOnly
 	v.Write, v.Metrics = sel.access == grants.AccessWrite, sel.metrics
 	v.Billing, v.Delete = sel.billing, sel.delete
+	v.Databases = dbViews(sel.databases)
 	v.Orgs = make([]orgView, len(acc.orgs))
 
 	for i, o := range acc.orgs {
@@ -404,6 +455,9 @@ type selection struct {
 	// billing and delete are the opt-in boxes for credits and invoices and for
 	// deleting applications and add-ons. delete only holds on a read-write selection.
 	billing, delete bool
+	// databases holds the level (dbNone, dbRead, dbWrite) of each engine. A
+	// write level only holds on a read-write selection.
+	databases map[grants.Engine]string
 }
 
 // parseSelection reads the form's fields. A field left out takes the page's
@@ -422,6 +476,7 @@ func parseSelection(f url.Values) (selection, error) {
 		addons:       f[fieldAddon],
 		metrics:      f.Get(fieldMetrics) != "",
 		billing:      f.Get(fieldBilling) != "",
+		databases:    map[grants.Engine]string{},
 	}
 
 	switch v := f.Get(fieldAccess); grants.Access(v) {
@@ -449,7 +504,64 @@ func parseSelection(f url.Values) (selection, error) {
 		}
 	}
 
+	if s.databases, err = parseDatabases(f, s.access); err != nil {
+		return selection{}, err
+	}
+
 	return s, nil
+}
+
+// parseDatabases reads the radio of each engine. A field left out is none; a
+// value other than none, read or write is an error. Write is lowered to read on
+// a read-only selection, which cannot write, so the stored grant never claims a
+// right it cannot use.
+func parseDatabases(f url.Values, access grants.Access) (map[grants.Engine]string, error) {
+	levels := make(map[grants.Engine]string, len(grants.Engines))
+
+	for _, e := range grants.Engines {
+		switch v := f.Get(fieldDBPrefix + string(e)); v {
+		case "", dbNone:
+			levels[e] = dbNone
+		case dbRead:
+			levels[e] = dbRead
+		case dbWrite:
+			levels[e] = dbWrite
+			if access != grants.AccessWrite {
+				levels[e] = dbRead
+			}
+		default:
+			return nil, errInvalidSelection
+		}
+	}
+
+	return levels, nil
+}
+
+// applyDatabases sets the six database switches of g from the levels.
+func (s selection) applyDatabases(g *grants.Grant) {
+	for _, e := range grants.Engines {
+		lvl := s.databases[e]
+		g.SetDatabase(e, lvl == dbRead || lvl == dbWrite, lvl == dbWrite)
+	}
+}
+
+// databaseSwitches lists the grant_switches_total values of the database
+// levels g turned on, for the observer.
+func databaseSwitches(g grants.Grant) []string {
+	var out []string
+
+	for _, e := range grants.Engines {
+		read, write := g.DatabaseSwitches(e)
+		if read {
+			out = append(out, dbSwitches[e][dbRead])
+		}
+
+		if write {
+			out = append(out, dbSwitches[e][dbWrite])
+		}
+	}
+
+	return out
 }
 
 // ambiguous reports a form that chose All for a dimension yet ticked items of
@@ -494,6 +606,7 @@ func (s selection) grant(userID, clientID string, acc account) (grants.Grant, er
 		OrgMode: s.orgMode, ResourceMode: s.resourceMode, MetricsEnabled: s.metrics,
 		BillingEnabled: s.billing, DeleteEnabled: s.delete,
 	}
+	s.applyDatabases(&g)
 
 	offeredOrg := map[string]bool{}
 	appOrg, addonOrg := map[string]string{}, map[string]string{}
@@ -767,11 +880,13 @@ func (u *Upstream) storeGrant(ctx context.Context, appData []byte, sel selection
 	u.observer.Selection(obs.SelectionSaved)
 	u.observer.GrantSaved(string(g.Access), string(g.OrgMode), string(g.ResourceMode),
 		g.MetricsEnabled, g.BillingEnabled, g.DeleteEnabled)
+	u.observer.GrantDatabases(databaseSwitches(g))
 
 	u.log.InfoContext(ctx, "cleverauth: grant saved", slog.String(logKeyUserID, st.UserID),
 		slog.String("access", string(g.Access)), slog.String("org_mode", string(g.OrgMode)),
 		slog.String("resource_mode", string(g.ResourceMode)), slog.Bool("metrics", g.MetricsEnabled),
-		slog.Bool("billing", g.BillingEnabled), slog.Bool("delete", g.DeleteEnabled))
+		slog.Bool("billing", g.BillingEnabled), slog.Bool("delete", g.DeleteEnabled),
+		slog.Int("databases_on", len(databaseSwitches(g))))
 
 	return st.UserID, nil
 }
