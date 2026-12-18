@@ -2,7 +2,6 @@ package clever_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -27,10 +26,10 @@ const (
 func dbOrgs() []clevertest.Org {
 	return []clevertest.Org{
 		{
-			ID: orgA, Name: "Acme",
+			ID: orgA, Name: orgNameAcme,
 			Addons: []clevertest.Addon{
 				{
-					ID: dbAddonPublic, RealID: dbAddonReal, Name: "db", Provider: "postgresql-addon",
+					ID: dbAddonPublic, RealID: dbAddonReal, Name: "db", Provider: providerPostgres,
 					Env:           map[string]string{"POSTGRESQL_ADDON_PASSWORD": "owner-secret"},
 					ReadOnlyUsers: []clevertest.ReadOnlyUser{{Username: "ro", Password: dbRoPassword}},
 				},
@@ -39,7 +38,7 @@ func dbOrgs() []clevertest.Org {
 		},
 		{
 			ID: orgB, Name: "Other",
-			Addons: []clevertest.Addon{{ID: addonForgn, RealID: "postgresql_real_x", Name: "foreign-db", Provider: "postgresql-addon"}},
+			Addons: []clevertest.Addon{{ID: addonForgn, RealID: "postgresql_real_x", Name: "foreign-db", Provider: providerPostgres}},
 		},
 	}
 }
@@ -100,7 +99,7 @@ func TestDatabaseAddon_ChecksTheEngineSwitchAndTheSelection(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, dbAddonPublic, a.ID)
-			assert.Equal(t, "postgresql-addon", a.ProviderID)
+			assert.Equal(t, providerPostgres, a.ProviderID)
 			assert.Equal(t, dbAddonReal, a.RealID)
 		})
 	}
@@ -240,7 +239,7 @@ func TestReadOnlyUser(t *testing.T) {
 		off := h.user(dbGrant(func(g *grants.Grant) { g.MySQLRead = true }))
 		_, err = off.ReadOnlyUser(ctx, orgA, a, grants.EnginePostgreSQL)
 		require.ErrorIs(t, err, grants.ErrDatabaseDisabled)
-		assert.False(t, errors.Is(err, clever.ErrReadOnlyUnavailable))
+		require.NotErrorIs(t, err, clever.ErrReadOnlyUnavailable)
 		assert.Equal(t, 0, countOp(h.operations(), "postgresql_readonly_users"))
 	})
 

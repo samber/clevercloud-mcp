@@ -42,6 +42,11 @@ const (
 
 	passwordValue = "p4ss-w0rd"
 
+	// orgNameAcme is the name the fixtures give orgA.
+	orgNameAcme = "Acme"
+	// providerPostgres is the provider id of a PostgreSQL add-on.
+	providerPostgres = "postgresql-addon"
+
 	// caseZeroGrant names the table row that sends a grant allowing nothing.
 	caseZeroGrant = "zero grant"
 )
@@ -102,7 +107,7 @@ func fixture() []clevertest.Org {
 
 	return []clevertest.Org{
 		{
-			ID: orgA, Name: "Acme",
+			ID: orgA, Name: orgNameAcme,
 			Apps: []clevertest.App{
 				{
 					ID: appOne, Name: appOneName, Logs: logLines,
@@ -374,7 +379,7 @@ func TestLists_NeverReturnUngrantedIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(orgs) != 1 || orgs[0].ID != orgA || orgs[0].Name != "Acme" {
+	if len(orgs) != 1 || orgs[0].ID != orgA || orgs[0].Name != orgNameAcme {
 		t.Fatalf("orgs = %+v (the personal space and %s must be stripped)", orgs, orgB)
 	}
 
@@ -431,7 +436,7 @@ func TestAddonAndDeployments_DecodeTheFieldsTheToolsNeed(t *testing.T) {
 	}
 
 	wantAddon := clever.AddonDetail{
-		Addon:  clever.Addon{ID: addonOne, Name: "db", ProviderID: "postgresql-addon", PlanSlug: "dev", Zone: zoneParis},
+		Addon:  clever.Addon{ID: addonOne, Name: "db", ProviderID: providerPostgres, PlanSlug: "dev", Zone: zoneParis},
 		RealID: addonOneReal, PlanName: "DEV",
 	}
 	if addon != wantAddon {

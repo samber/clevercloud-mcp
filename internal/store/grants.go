@@ -31,6 +31,11 @@ func validGrant(g grants.Grant) error {
 		return fmt.Errorf("store: grant: invalid resource mode %q", g.ResourceMode)
 	}
 
+	return validGrantLists(g)
+}
+
+// validGrantLists checks the database switches and the listed ids.
+func validGrantLists(g grants.Grant) error {
 	for _, e := range grants.Engines {
 		if read, write := g.DatabaseSwitches(e); write && !read {
 			return fmt.Errorf("store: grant: %s write switch without its read switch", e)

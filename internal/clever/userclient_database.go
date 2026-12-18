@@ -162,14 +162,15 @@ func (u *UserClient) ReadOnlyUser(ctx context.Context, org string, a AddonDetail
 }
 
 func readOnlyOps(engine grants.Engine) (list, create Op, class grants.Class, err error) {
-	switch engine {
-	case grants.EnginePostgreSQL:
+	if engine == grants.EnginePostgreSQL {
 		return opPostgresROUsers, opPostgresROCreate, grants.ClassPostgresRead, nil
-	case grants.EngineMySQL:
-		return opMySQLROUsers, opMySQLROCreate, grants.ClassMySQLRead, nil
-	default:
-		return Op{}, Op{}, 0, fmt.Errorf("%w: %s has no read-only users", ErrReadOnlyUnavailable, engine)
 	}
+
+	if engine == grants.EngineMySQL {
+		return opMySQLROUsers, opMySQLROCreate, grants.ClassMySQLRead, nil
+	}
+
+	return Op{}, Op{}, 0, fmt.Errorf("%w: %s has no read-only users", ErrReadOnlyUnavailable, engine)
 }
 
 // readOnlyFailure keeps the failures callers handle on their own and folds every
