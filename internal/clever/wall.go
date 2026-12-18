@@ -67,11 +67,15 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 		return a, checkLookup(op, a)
 	}
 
-	if op.OrgParam == "" {
+	if op.OrgParam == "" && !op.OrgArg {
 		return a, checkAccountLevel(op, g)
 	}
 
 	org := a.params[op.OrgParam]
+	if op.OrgArg {
+		org = a.org
+	}
+
 	orgRef := grants.Ref{Kind: grants.KindOrg, ID: org}
 
 	if op.ResourceParam == "" && !op.ResourceArg {
@@ -125,6 +129,12 @@ func resourceOf(op Op, a callArgs) (grants.Kind, string, error) {
 	}
 
 	if a.resourceKind != grants.KindApp && a.resourceKind != grants.KindAddon && a.resourceKind != "" {
+		return "", "", grants.ErrInvalidRequest
+	}
+
+	// An operation that fixes its kind (the add-on provider routes) takes no other:
+	// the id checked must be an id of the kind the route acts on.
+	if op.ResourceKind != "" && a.resourceKind != op.ResourceKind {
 		return "", "", grants.ErrInvalidRequest
 	}
 
