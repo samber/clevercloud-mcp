@@ -114,6 +114,21 @@ const (
 // GrantSwitches lists the values of the switch label of grant_switches_total.
 var GrantSwitches = []string{SwitchMetrics, SwitchBilling, SwitchDelete}
 
+// Values of the result label of health_checks_total: the database probe's
+// state (ok, locked, timeout, error) or unauthorized for a request without the
+// health credentials. The web package owns the strings; the command's tests
+// keep them equal to this list.
+const (
+	HealthOK           = "ok"
+	HealthLocked       = "locked"
+	HealthTimeout      = "timeout"
+	HealthError        = "error"
+	HealthUnauthorized = "unauthorized"
+)
+
+// HealthResults lists the values of the result label of health_checks_total.
+var HealthResults = []string{HealthOK, HealthLocked, HealthTimeout, HealthError, HealthUnauthorized}
+
 // featureMetrics are the metrics of the features behind the tools: the wall,
 // the add-on and stats caches, batches, logs, the sign-in, and the accounts.
 type featureMetrics struct {
@@ -130,6 +145,8 @@ type featureMetrics struct {
 	logLinesSkipped  prometheus.Counter
 	scrubEntries     prometheus.Gauge
 	retiredValues    prometheus.Gauge
+
+	healthChecks *prometheus.CounterVec
 
 	signIns       *prometheus.CounterVec
 	selections    *prometheus.CounterVec
@@ -160,6 +177,8 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		addonLookups: counter("addon_lookups_total", "Add-on id resolutions of the wall, by result (cache_hit, resolved, failed).", labelResult),
 		statsTokens:  counter("stats_token_requests_total", "Metrics read-token requests, by result (cache_hit, minted, failed).", labelResult),
 		promQL:       counter("promql_queries_total", "Free-form PromQL query calls, by mode (instant, range) and result (ok, refused, failed).", labelMode, labelResult),
+
+		healthChecks: counter("health_checks_total", "Requests to the health endpoint, by result (ok, locked, timeout, error, unauthorized).", labelResult),
 
 		toolsInFlight: gauge("tool_calls_in_flight", "Tool calls running now."),
 		batchItems:    counter("batch_items_total", "Items of write calls by tool and result (ok, failed, remaining).", labelTool, labelResult),
@@ -197,10 +216,19 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 
 	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.promQL, f.toolsInFlight, f.batchItems,
 		f.logReadsInFlight, f.logReadsRefused, f.logLinesSkipped, f.scrubEntries, f.retiredValues,
-		f.signIns, f.selections, f.grantsSaved, f.grantSwitches,
+		f.healthChecks, f.signIns, f.selections, f.grantsSaved, f.grantSwitches,
 		f.users, f.connections, f.clients, f.activeUsers, f.jobRuns, f.purged)
 
 	return f
+}
+
+// HealthCheck records one request to the health endpoint, by result.
+func (m *Metrics) HealthCheck(result string) {
+	if m == nil {
+		return
+	}
+
+	m.f.healthChecks.WithLabelValues(result).Inc()
 }
 
 // WallRefused implements clever.Observer.
