@@ -15,6 +15,10 @@ var (
 	ErrBillingDisabled = errors.New("credits and billing are turned off for this connection; " + reconnectHint)
 	// ErrDeleteDisabled refuses a deletion when the delete switch is off.
 	ErrDeleteDisabled = errors.New("deleting applications and add-ons is turned off for this connection; " + reconnectHint)
+	// ErrDatabaseDisabled refuses a query of an engine whose read switch is off.
+	ErrDatabaseDisabled = errors.New("querying this kind of database is turned off for this connection; " + reconnectHint)
+	// ErrDatabaseWriteDisabled refuses a change of an engine whose write switch is off.
+	ErrDatabaseWriteDisabled = errors.New("changing data in this kind of database is turned off for this connection; " + reconnectHint)
 	// ErrOrgNotGranted refuses an organisation outside the selection.
 	ErrOrgNotGranted = errors.New("this organisation is not part of what this connection may access; " + reconnectHint)
 	// ErrResourceNotGranted refuses an application or add-on outside the selection.

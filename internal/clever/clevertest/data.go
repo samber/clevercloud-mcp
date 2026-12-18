@@ -109,6 +109,16 @@ type Addon struct {
 	Logs []string
 	// UsageSeconds is how long the add-on ran, as the consumption query reports it.
 	UsageSeconds float64
+	// ReadOnlyUsers seeds the read-only database users the provider route lists.
+	ReadOnlyUsers []ReadOnlyUser
+	// NoReadOnlyUsers makes the provider routes answer 404, as an add-on whose
+	// engine offers none would.
+	NoReadOnlyUsers bool
+}
+
+// ReadOnlyUser is a read-only database user of an Addon.
+type ReadOnlyUser struct {
+	Username, Password string
 }
 
 // Deployment is one entry of an application's deployment list.
@@ -307,6 +317,8 @@ func (s *Server) dispatch(c *call) {
 		c.handleListOrganisations()
 	case "stats_token":
 		c.handleStatsToken()
+	case "postgresql_readonly_users", "postgresql_create_readonly_user", "mysql_readonly_users", "mysql_create_readonly_user":
+		c.handleReadOnlyUsers()
 	case "list_addon_providers", "list_flavors", "list_zones", "list_runtimes":
 		c.handleCatalog()
 	case "application_logs", "resource_logs":

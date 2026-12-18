@@ -26,13 +26,21 @@ type Op struct {
 	// ResourceParam is the path parameter holding the application or add-on id
 	// the operation acts on. Empty for organisation-level routes.
 	ResourceParam string
-	// ResourceKind says what ResourceParam holds.
+	// ResourceKind says what ResourceParam holds. On a ResourceArg operation it
+	// pins the kind the call may name: any other kind is refused.
 	ResourceKind grants.Kind
 	// ResourceArg marks an operation whose resource is not in its path: the caller
 	// names it in callArgs (resource and resourceKind) and the wall checks it like a
 	// path resource. A call that names none is refused (fail closed). Only the stats
 	// token mint uses it: its token is scoped to one application or add-on.
 	ResourceArg bool
+	// OrgArg marks an operation whose organisation is not in its path: the caller
+	// names it in callArgs.org and the wall checks it like a path organisation.
+	// Only the add-on provider routes use it: they are addressed by the provider's
+	// own add-on id, with no organisation in the route, so the wall must not let
+	// the route stand in for the check. It goes with ResourceArg, which resolves
+	// the add-on under that organisation.
+	OrgArg bool
 	// Catalog marks a public product catalog read (add-on providers, flavors,
 	// zones): no organisation, no resource, no per-user data. Only a GET of class
 	// read may be one; the wall still needs a usable grant, and the generated
@@ -73,6 +81,8 @@ const (
 	paramAddon    = "addonId"
 	paramResource = "resourceId"
 	paramToken    = "token"
+	// paramRealAddon is the provider's own add-on id in an add-on provider route.
+	paramRealAddon = "realAddonId"
 
 	paramDeployment = "deploymentId"
 	paramDomain     = "domain"
@@ -86,6 +96,10 @@ const (
 	appPath        = orgsPath + "/applications/{appId}"
 	addonPath      = orgsPath + "/addons/{addonId}"
 	oauthBasePath  = "/v2/oauth"
+
+	// addonProvidersPath is the root of the add-on providers' own API, which the
+	// console uses for what only the provider can do (read-only database users).
+	addonProvidersPath = "/v4/addon-providers"
 
 	productsV2Path = "/v2/products"
 	productsV4Path = "/v4/products"
@@ -139,6 +153,17 @@ var Operations = []Op{
 	{Name: "delete_application", Method: http.MethodDelete, PathTemplate: appPath, Class: grants.ClassDelete, OrgParam: orgParamV2, ResourceParam: paramApp, ResourceKind: grants.KindApp},
 	{Name: "create_addon", Method: http.MethodPost, PathTemplate: orgsPath + "/addons", Class: grants.ClassCreate, OrgParam: orgParamV2},
 	{Name: "delete_addon", Method: http.MethodDelete, PathTemplate: addonPath, Class: grants.ClassDelete, OrgParam: orgParamV2, ResourceParam: paramAddon, ResourceKind: grants.KindAddon},
+	// Read-only database users, managed by the add-on provider's control plane. The
+	// routes are a guess from the console's component: not in Clever Cloud's OpenAPI
+	// file, to be checked on a real account. The organisation comes from the call
+	// (OrgArg), the add-on from the call too (ResourceArg); the provider's own id of
+	// the add-on is the path parameter. Listing and creating are checked as a read of
+	// the engine: the user they hand out can only read.
+	{Name: "postgresql_readonly_users", Method: http.MethodGet, PathTemplate: addonProvidersPath + "/postgresql-addon/addons/{realAddonId}/read-only-users", Class: grants.ClassPostgresRead, OrgArg: true, ResourceArg: true, ResourceKind: grants.KindAddon, ExtraParams: []string{paramRealAddon}, NotInSpec: true},
+	{Name: "postgresql_create_readonly_user", Method: http.MethodPost, PathTemplate: addonProvidersPath + "/postgresql-addon/addons/{realAddonId}/read-only-users", Class: grants.ClassPostgresRead, OrgArg: true, ResourceArg: true, ResourceKind: grants.KindAddon, ExtraParams: []string{paramRealAddon}, NotInSpec: true},
+	{Name: "mysql_readonly_users", Method: http.MethodGet, PathTemplate: addonProvidersPath + "/mysql-addon/addons/{realAddonId}/read-only-users", Class: grants.ClassMySQLRead, OrgArg: true, ResourceArg: true, ResourceKind: grants.KindAddon, ExtraParams: []string{paramRealAddon}, NotInSpec: true},
+	{Name: "mysql_create_readonly_user", Method: http.MethodPost, PathTemplate: addonProvidersPath + "/mysql-addon/addons/{realAddonId}/read-only-users", Class: grants.ClassMySQLRead, OrgArg: true, ResourceArg: true, ResourceKind: grants.KindAddon, ExtraParams: []string{paramRealAddon}, NotInSpec: true},
+
 	// Runtimes (instance types and variants) an application can be created with.
 	{Name: "list_runtimes", Method: http.MethodGet, PathTemplate: productsV2Path + "/instances", Class: grants.ClassRead, Catalog: true},
 

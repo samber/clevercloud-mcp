@@ -31,6 +31,12 @@ func validGrant(g grants.Grant) error {
 		return fmt.Errorf("store: grant: invalid resource mode %q", g.ResourceMode)
 	}
 
+	for _, e := range grants.Engines {
+		if read, write := g.DatabaseSwitches(e); write && !read {
+			return fmt.Errorf("store: grant: %s write switch without its read switch", e)
+		}
+	}
+
 	for _, list := range [][]string{g.Orgs, g.Apps, g.Addons} {
 		if slices.Contains(list, "") {
 			return errors.New("store: grant: empty item id")
@@ -92,14 +98,19 @@ func (s *Store) SaveGrant(ctx context.Context, g grants.Grant) (err error) {
 	// created_at is kept on replace: it dates the first connection.
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO grants (user_id, client_id, access, org_mode, resource_mode, metrics_enabled,
-			billing_enabled, delete_enabled, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			billing_enabled, delete_enabled,
+			postgres_read, postgres_write, mysql_read, mysql_write, redis_read, redis_write, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, client_id) DO UPDATE SET
 			access = excluded.access, org_mode = excluded.org_mode,
 			resource_mode = excluded.resource_mode, metrics_enabled = excluded.metrics_enabled,
-			billing_enabled = excluded.billing_enabled, delete_enabled = excluded.delete_enabled`,
+			billing_enabled = excluded.billing_enabled, delete_enabled = excluded.delete_enabled,
+			postgres_read = excluded.postgres_read, postgres_write = excluded.postgres_write,
+			mysql_read = excluded.mysql_read, mysql_write = excluded.mysql_write,
+			redis_read = excluded.redis_read, redis_write = excluded.redis_write`,
 		g.UserID, g.ClientID, string(g.Access), string(g.OrgMode), string(g.ResourceMode), g.MetricsEnabled,
-		g.BillingEnabled, g.DeleteEnabled, now); err != nil {
+		g.BillingEnabled, g.DeleteEnabled,
+		g.PostgresRead, g.PostgresWrite, g.MySQLRead, g.MySQLWrite, g.RedisRead, g.RedisWrite, now); err != nil {
 		return fmt.Errorf("store: save grant: %w", err)
 	}
 
@@ -155,9 +166,11 @@ func grantFor(ctx context.Context, tx *sql.Tx, userID, clientID string) (g grant
 	var access, orgMode, resourceMode string
 
 	err = tx.QueryRowContext(ctx, `
-		SELECT access, org_mode, resource_mode, metrics_enabled, billing_enabled, delete_enabled FROM grants
+		SELECT access, org_mode, resource_mode, metrics_enabled, billing_enabled, delete_enabled,
+			postgres_read, postgres_write, mysql_read, mysql_write, redis_read, redis_write FROM grants
 		WHERE user_id = ? AND client_id = ?`, userID, clientID).
-		Scan(&access, &orgMode, &resourceMode, &g.MetricsEnabled, &g.BillingEnabled, &g.DeleteEnabled)
+		Scan(&access, &orgMode, &resourceMode, &g.MetricsEnabled, &g.BillingEnabled, &g.DeleteEnabled,
+			&g.PostgresRead, &g.PostgresWrite, &g.MySQLRead, &g.MySQLWrite, &g.RedisRead, &g.RedisWrite)
 	if errors.Is(err, sql.ErrNoRows) {
 		return grants.Grant{}, ErrNoGrant
 	}
