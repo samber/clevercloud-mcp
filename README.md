@@ -191,7 +191,7 @@ Available plans change often: check OpenAI's documentation before you start.
 ## 😰 Known limits
 
 - **Logs need the environment.** To scrub log lines, `get_logs` first reads the variables to hide. If that read fails, it returns no line rather than unscrubbed ones.
-- Logs are redacted to hide secrets. Environment variables not named after a list of known keywords (`PASSWORD`, `SECRET`, `TOKEN`...) might not be scrubbed.
+- L**ogs are redacted to hide secrets.** Environment variables not named after a list of known keywords (`PASSWORD`, `SECRET`, `TOKEN`...) might not be scrubbed.
 
 ## 👮 Security
 
