@@ -9,39 +9,17 @@ import { SITE_NAME, SITE_URL } from '../data/site';
 // starts the font download with the HTML, which improves LCP and avoids a text reflow.
 import latinFontUrl from '@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2?url';
 
-// Optional page scripts, configured at build time (see .env.example): PUBLIC_PAGE_SCRIPTS is a JSON list of
-// {"src": "https://...", "attrs": {"name": "value"}} and PUBLIC_PAGE_SCRIPT_INLINE an optional snippet run first.
-// They render only in a production build and only when set, so CI, development and forks load no third-party script.
-type PageScript = { src: string; attrs?: Record<string, string> };
-const env = import.meta.env;
-
-function pageScripts(raw: string | undefined): PageScript[] {
-  if (!raw) return [];
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) throw new Error('PUBLIC_PAGE_SCRIPTS must be a JSON list');
-  return parsed.map((entry) => {
-    const script = entry as PageScript;
-    if (typeof script?.src !== 'string' || !script.src.startsWith('https://')) {
-      throw new Error('PUBLIC_PAGE_SCRIPTS: every entry needs an https "src"');
-    }
-    return { src: script.src, attrs: script.attrs ?? {} };
-  });
-}
-
-const scripts = env.PROD ? pageScripts(env.PUBLIC_PAGE_SCRIPTS) : [];
-const inlineSnippet: string = env.PROD ? (env.PUBLIC_PAGE_SCRIPT_INLINE ?? '') : '';
-const hasPageScripts = scripts.length > 0 || inlineSnippet !== '';
-// Runs after the window load event so the scripts never compete with the first paint. The list is serialized as
-// JSON with "<" escaped, and "</script" is escaped in the snippet (where it can only sit in a string), so neither
-// can close the script element.
-const LOADER_SOURCE = `(function(list){
-function start(){
-try{(function(){${inlineSnippet.replace(/<\/script/gi, '<\\/script')}
-})()}catch(e){}
-list.forEach(function(s){var el=document.createElement('script');el.async=true;el.src=s.src;for(var n in s.attrs)el.setAttribute(n,s.attrs[n]);document.head.appendChild(el)})}
-function idle(){'requestIdleCallback'in window?requestIdleCallback(start):setTimeout(start,0)}
-document.readyState==='complete'?idle():addEventListener('load',idle)
-})(${JSON.stringify(scripts).replace(/</g, '\\u003c')});`;
+// PostHog, configured like the samber/ro docs: first-party proxy host, no session recording.
+// The key is a public, write-only project key. Production builds only.
+// A tracker with an empty key never loads.
+const POSTHOG_KEY = 'phc_o49wZRXQustbP2pCkrgxMo9WfszPDrVWo3HN8mNphhi5';
+const POSTHOG_HOST = 'https://hogpost3.samber.dev';
+// Ahrefs Web Analytics; the key is public. Production builds only.
+// Google Tag Manager is also production only; all three load after the window load event.
+const AHREFS_SRC = 'https://analytics.ahrefs.com/analytics.js';
+const AHREFS_KEY = 'ZlVVDleFCGZPB8Nd2KkKrw';
+const GTM_CONTAINER_ID = 'GTM-N43XNX76';
+const GTM_SRC = GTM_CONTAINER_ID ? `https://www.googletagmanager.com/gtm.js?id=${GTM_CONTAINER_ID}` : '';
 // Lets search engines show full-size image previews and unbounded snippets.
 const INDEX_DIRECTIVES = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 // Browser chrome colours; equal to --desk in tokens.css, light and dark.
@@ -111,7 +89,32 @@ const image = new URL(ogImage, SITE_URL).href;
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
-    {hasPageScripts && <script is:inline data-page-scripts set:html={LOADER_SOURCE} />}
+    {
+      /* Top level on purpose: inside a {condition && (...)} expression, Astro emits a
+         template-literal script body verbatim, which the browser runs as a no-op string
+         statement. `enabled` keeps third-party tags out of development builds. */
+    }
+    <script
+      is:inline
+      define:vars={{
+        enabled: import.meta.env.PROD,
+        gtmSrc: GTM_SRC,
+        posthogKey: POSTHOG_KEY,
+        posthogHost: POSTHOG_HOST,
+        ahrefsSrc: AHREFS_SRC,
+        ahrefsKey: AHREFS_KEY,
+      }}
+    >
+      function initPostHog() {
+        if (!window.posthog) return;
+        posthog.init(posthogKey, {
+          api_host: posthogHost,
+          disable_session_recording: true,
+          persistence: 'cookie',
+        });
+      }
+      function loadScript(src,attrs,onload){var el=document.createElement('script');el.async=true;el.src=src;el.onload=onload;for(var name in attrs)el.setAttribute(name,attrs[name]);document.head.appendChild(el)}function loadAnalytics(){window.dataLayer=window.dataLayer||[];if(gtmSrc){window.dataLayer.push({'gtm.start':Date.now(),event:'gtm.js'});loadScript(gtmSrc)}if(posthogKey)loadScript(posthogHost+'/static/array.js',0,initPostHog);if(ahrefsKey)loadScript(ahrefsSrc,{'data-key':ahrefsKey})}function whenIdle(){'requestIdleCallback'in window?requestIdleCallback(loadAnalytics):setTimeout(loadAnalytics,0)}if(enabled)document.readyState==='complete'?whenIdle():addEventListener('load',whenIdle)
+    </script>
     <slot name="head" />
   </head>
   <body>

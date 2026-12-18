@@ -156,6 +156,6 @@ What is not guaranteed:
 
 ## Website
 
-- The website is static and served apart from the Go server. The Go server loads no third-party script; its authorization and selection pages are drawn from the website's design files.
+- The website is static and served apart from the Go server. Its production builds load Google Tag Manager (container `GTM-N43XNX76`), PostHog (through a first-party proxy host, no session recording) and Ahrefs Web Analytics, after the window load event, once the browser is idle; no analytics tag has a `noscript` fallback. The Go server loads no third-party script; its authorization and selection pages are drawn from the website's design files.
 
 Please report vulnerabilities privately through the repository's **Security** tab, not in a public issue.
