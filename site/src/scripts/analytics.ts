@@ -1,30 +1,26 @@
-export type AnalyticsEvent = "connector_url_copy" | "github_click";
+export type AnalyticsEvent = 'connector_url_copy' | 'github_click';
 
-type EventTarget = {
-  siteEvents?: unknown;
-  onSiteEvent?: unknown;
+type AnalyticsTarget = {
+  dataLayer?: unknown[];
+  posthog?: { capture?: (event: string) => void };
 };
 
 /**
- * Reports a named event to whatever the operator's page scripts set up: it
- * pushes `{ event: name }` onto `window.siteEvents` when that is an array, and
- * calls `window.onSiteEvent(name)` when that is a function. Neither exists
- * unless a page script defines it, so without one the call does nothing.
- * Carries no payload beyond the name, and never throws.
+ * Reports a named event to the tag manager data layer and, when loaded, PostHog.
+ * Carries no payload beyond the name. Never throws: with analytics absent
+ * (development, blocked scripts) it does nothing.
  */
-export function trackEvent(
-  name: AnalyticsEvent,
-  target: object = globalThis,
-): void {
-  const site = target as EventTarget;
+export function trackEvent(name: AnalyticsEvent, target: object = globalThis): void {
+  const analytics = target as AnalyticsTarget;
   try {
-    if (Array.isArray(site.siteEvents)) site.siteEvents.push({ event: name });
+    analytics.dataLayer = analytics.dataLayer ?? [];
+    analytics.dataLayer.push({ event: name });
   } catch {
-    // A page script replaced the queue with something unusable: skip it.
+    // A page script replaced dataLayer with something unusable: skip it.
   }
   try {
-    if (typeof site.onSiteEvent === "function") site.onSiteEvent(name);
+    analytics.posthog?.capture?.(name);
   } catch {
-    // A page script's handler misbehaving must never break the page.
+    // PostHog stub or blocker misbehaving: never break the page.
   }
 }

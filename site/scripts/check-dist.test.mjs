@@ -150,9 +150,3 @@ test('the gate fails on a missing IndexNow key file', () => {
   assert.equal(result.status, 1, 'the gate passed');
   assert.match(result.stderr, /IndexNow key file is missing/);
 });
-
-test('the gate fails on the page-script loader in a build without PUBLIC_* variables', () => {
-  const result = runGate({ mutate: inject('<script data-page-scripts>(function(){})()</script>') });
-  assert.equal(result.status, 1, 'the gate passed');
-  assert.match(result.stderr, /page-script loader/);
-});

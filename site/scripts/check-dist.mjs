@@ -49,6 +49,12 @@ const ALLOWED_HOSTS = new Set([
   'modelcontextprotocol.io',
   // The French data protection authority, named in the privacy policy.
   'www.cnil.fr',
+  // Google Tag Manager, loaded on every page at the owner's request.
+  'www.googletagmanager.com',
+  // PostHog through the owner's first-party proxy, loaded on every page at the owner's request.
+  'hogpost3.samber.dev',
+  // Ahrefs Web Analytics, loaded on every page at the owner's request.
+  'analytics.ahrefs.com',
 ]);
 
 const PRODUCT_NAME = 'Clever Cloud MCP';
@@ -59,7 +65,7 @@ const DELETION_DELAY_SENTENCE = 'deletion can take up to 180 days';
 const CLEVER_PRIVACY_URL = 'https://www.clever.cloud/privacy-policy/';
 
 // Spec: the page script (copy button and card reveal) stays under 1 KB gzipped. The inline
-// The optional page-script loader (absent from a build without PUBLIC_* variables) adds about 0.3 KB more, so the cap is 1.5 KB.
+// The Google Tag Manager and PostHog loaders add about 0.3 KB more, so the cap is 1.5 KB.
 const MAX_SCRIPT_GZIP_BYTES = 1536;
 
 const failures = [];
@@ -272,17 +278,6 @@ if (existsSync(`${DIST}manifest.json`)) {
 const PORTED_FROM = new RegExp('tra' + 'kt', 'i');
 for (const file of [...PAGES.map((page) => page.file), 'llms.txt', 'llms-full.txt', 'manifest.json']) {
   if (existsSync(`${DIST}${file}`) && PORTED_FROM.test(visibleText(read(file)))) fail(`${file}: still mentions the project it was ported from`);
-}
-
-// A build without the PUBLIC_* variables (CI, forks) must load no third-party script: no external script src and
-// no loader code in any page. `PUBLIC_*` variables set in the environment legitimately add one, so the check is skipped then.
-if (!Object.keys(process.env).some((name) => name.startsWith('PUBLIC_'))) {
-  for (const { file } of PAGES) {
-    if (!existsSync(`${DIST}${file}`)) continue;
-    const html = read(file);
-    if (/<script[^>]*\ssrc="(https?:)?\/\//.test(html)) fail(`${file}: loads a third-party script although no PUBLIC_* variable is set`);
-    if (/data-page-scripts/.test(html)) fail(`${file}: carries the page-script loader although no PUBLIC_* variable is set`);
-  }
 }
 
 // Example data must be obviously fictional: a LinkedIn handle that could be a real person is not allowed.
