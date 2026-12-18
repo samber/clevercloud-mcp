@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -98,3 +99,23 @@ func (e redisServerError) Error() string { return string(e) }
 func (redisServerError) RedisError() {}
 
 var _ redis.Error = redisServerError("")
+
+// pastDeadline is a context whose deadline is over but whose Err is not set yet,
+// the instant a driver's socket deadline fires first.
+type pastDeadline struct{}
+
+func (pastDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+func (pastDeadline) Done() <-chan struct{}       { return nil }
+func (pastDeadline) Err() error                  { return nil }
+func (pastDeadline) Value(any) any               { return nil }
+
+func TestClassify_ExpiredDeadlineIsATimeoutEvenBeforeTheContextSaysSo(t *testing.T) {
+	t.Parallel()
+
+	err := classify(pastDeadline{}, errors.New("read tcp: i/o timeout"))
+
+	var e *Error
+	if !errors.As(err, &e) || e.Kind != KindTimeout {
+		t.Fatalf("err = %v, want a timeout", err)
+	}
+}

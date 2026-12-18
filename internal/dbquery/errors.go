@@ -9,6 +9,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -49,7 +50,7 @@ func classify(ctx context.Context, err error) error {
 		return own
 	}
 
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) || deadlinePassed(ctx) {
 		return &Error{Kind: KindTimeout, Message: msgTimeout, Cause: err}
 	}
 
@@ -70,6 +71,15 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	return classifyTransport(err)
+}
+
+// deadlinePassed reports a context whose deadline is over even though ctx.Err
+// is not set yet: a driver's socket deadline is the context's deadline and can fire
+// a few microseconds before the context does, which would read as a broken link.
+func deadlinePassed(ctx context.Context) bool {
+	dl, ok := ctx.Deadline()
+
+	return ok && !time.Now().Before(dl)
 }
 
 func classifyPostgres(pg *pgconn.PgError, cause error) error {
