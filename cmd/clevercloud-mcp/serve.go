@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/clevercloud-mcp/internal/accounts"
 	"github.com/samber/clevercloud-mcp/internal/brand"
+	"github.com/samber/clevercloud-mcp/internal/cellar"
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/cleverauth"
 	"github.com/samber/clevercloud-mcp/internal/config"
@@ -301,6 +302,14 @@ func newApp(d appDeps) (*app, error) {
 		Observer:  d.metrics,
 	})
 
+	// Cellar (S3) is another host than the Clever Cloud API, with its own
+	// signature: its own client and metrics, and the same header-wait bound.
+	cellarClient := cellar.New(cellar.Config{
+		HTTP:      &http.Client{Transport: cleverTransport()},
+		UserAgent: userAgent(),
+		Observer:  d.metrics,
+	})
+
 	lim := limits.New(d.cfg.RateLimitReads, d.cfg.RateLimitWrites, limits.WithGlobal(d.cfg.RateLimitGlobal))
 
 	signIn := cleverauth.New(cleverauth.Config{
@@ -343,6 +352,7 @@ func newApp(d appDeps) (*app, error) {
 
 	toolServer = tools.NewServer(tools.Deps{
 		Clever:              cleverClients{st: d.st, client: cc},
+		Cellar:              cellarClient,
 		Grants:              d.st,
 		GrantItems:          d.st,
 		Store:               d.st,

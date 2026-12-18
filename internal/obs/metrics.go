@@ -27,6 +27,7 @@ const (
 	labelKind      = "kind"
 	labelResult    = "result"
 	labelMode      = "mode"
+	labelMethod    = "method"
 	labelScope     = "scope"
 	labelReason    = "reason"
 

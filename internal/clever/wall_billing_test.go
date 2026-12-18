@@ -141,4 +141,14 @@ func TestWallClass_NewSwitches(t *testing.T) {
 	if got := wallClass(grants.ErrDeleteDisabled); got != classDeleteDisabled {
 		t.Fatalf("delete class = %q", got)
 	}
+
+	for err, want := range map[error]string{
+		grants.ErrS3ListDisabled:  classS3ListDisabled,
+		grants.ErrS3GetDisabled:   classS3GetDisabled,
+		grants.ErrS3WriteDisabled: classS3WriteDisabled,
+	} {
+		if got := wallClass(err); got != want {
+			t.Fatalf("class of %v = %q, want %q", err, got, want)
+		}
+	}
 }

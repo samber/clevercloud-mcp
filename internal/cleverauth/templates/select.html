@@ -72,6 +72,14 @@ escaped by html/template.
 <label class="option"><input type="checkbox" name="delete" value="on"{{if .Data.Delete}} checked{{end}}><span>Allow deleting applications and add-ons. Needs read-write access. A deletion cannot be undone.</span></label>
 </fieldset>
 
+<fieldset class="field">
+<legend>Cellar buckets (S3)</legend>
+<p class="hint">Files in the Cellar add-ons you selected above. Files never pass through this server: your assistant gets a temporary link and your device or its tools move the file straight to Cellar.</p>
+<label class="option"><input type="checkbox" name="s3_list" value="on"{{if .Data.S3List}} checked{{end}}><span><strong>List.</strong> Allow listing the buckets and the files of a Cellar add-on.</span></label>
+<label class="option"><input type="checkbox" name="s3_get" value="on"{{if .Data.S3Get}} checked{{end}}><span><strong>Get.</strong> Allow reading a file's details and making a temporary download link for it.</span></label>
+<label class="option"><input type="checkbox" name="s3_write" value="on"{{if .Data.S3Write}} checked{{end}}><span><strong>Put and delete.</strong> Allow making a temporary upload link, which can replace a file, and deleting files. Needs read-write access. A deletion cannot be undone.</span></label>
+</fieldset>
+
 <p class="note">You can only change this selection by connecting again.</p>
 <div class="actions">
 <button class="button" type="submit">Allow</button>

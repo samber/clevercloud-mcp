@@ -7,6 +7,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/samber/clevercloud-mcp/internal/cellar"
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/store"
 )
@@ -41,6 +42,8 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 
 	exerciseDiscovery(m)
 
+	exerciseCellar(m)
+
 	m.ToolStart()
 	m.ToolEnd()
 	m.BatchItems("some_tool", 1, 1, 1)
@@ -62,7 +65,7 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 	for _, access := range saved["access"] {
 		for _, orgs := range saved["orgs"] {
 			for _, resources := range saved["resources"] {
-				m.GrantSaved(access, orgs, resources, true, true, true)
+				m.GrantSaved(access, orgs, resources, GrantSwitches...)
 			}
 		}
 	}
@@ -123,7 +126,7 @@ func TestFeatureMetrics_Record(t *testing.T) {
 	m.WallRefused("read_only")
 	m.WallRefused("read_only")
 	m.BatchItems("restart_applications", 3, 1, 2)
-	m.GrantSaved("write", "only", "all", true, false, true)
+	m.GrantSaved("write", "only", "all", SwitchMetrics, SwitchDelete)
 	m.Census(store.Census{Users: 7, Connections: 9, ClientsCIMD: 3, ClientsDCR: 4, ActiveHour: 2, ActiveDay: 5})
 	m.JobRun(JobPurge, errors.New("failed"))
 	m.Purged(PurgedUsers, 3)
@@ -171,7 +174,7 @@ func TestFeatureMetrics_OffSwitchAndZeroPurgeRecordNothing(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	m := NewMetrics(reg)
 
-	m.GrantSaved("read", "all", "all", false, false, false)
+	m.GrantSaved("read", "all", "all")
 	m.Purged(PurgedGrants, 0)
 	m.Purged(PurgedGrants, -1)
 
@@ -195,6 +198,18 @@ func exerciseHealth(m *Metrics) {
 }
 
 // exerciseDiscovery records every scope and result of a metric name listing.
+func exerciseCellar(m *Metrics) {
+	for _, op := range cellar.Operations {
+		for _, r := range cellar.Results {
+			m.Request(op, r)
+		}
+	}
+
+	for _, method := range cellar.PresignMethods {
+		m.Presigned(method)
+	}
+}
+
 func exerciseDiscovery(m *Metrics) {
 	for _, scope := range clever.DiscoveryScopes {
 		for _, r := range clever.PromQLResults {
@@ -215,6 +230,8 @@ func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 	m.StatsToken("x")
 	m.PromQLQuery("x", "x")
 	m.MetricsDiscovery("x", "x")
+	m.Request("x", "x")
+	m.Presigned("x")
 	m.ToolStart()
 	m.ToolEnd()
 	m.BatchItems("t", 1, 1, 1)
@@ -225,7 +242,7 @@ func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 	m.SetMemoryStores(1, 1)
 	m.SignIn("x")
 	m.Selection("x")
-	m.GrantSaved("a", "b", "c", true, true, true)
+	m.GrantSaved("a", "b", "c", GrantSwitches...)
 	m.Census(store.Census{Users: 1, Connections: 1, ClientsCIMD: 1, ClientsDCR: 1, ActiveHour: 1, ActiveDay: 1})
 	m.JobRun("x", nil)
 	m.Purged("x", 1)

@@ -50,6 +50,16 @@ const (
 	// ClassDelete deletes an application or add-on; refused unless the delete
 	// switch is on, on top of read-write access.
 	ClassDelete
+	// ClassS3List lists the buckets and the objects of a Cellar add-on; refused
+	// unless the S3 list switch is on.
+	ClassS3List
+	// ClassS3Get reads an object of a Cellar add-on (its metadata, a download
+	// link); refused unless the S3 get switch is on.
+	ClassS3Get
+	// ClassS3Write puts or deletes an object of a Cellar add-on (an upload link,
+	// a deletion); refused unless the S3 write switch is on, on top of read-write
+	// access.
+	ClassS3Write
 )
 
 // Ref identifies what an operation touches.
@@ -61,8 +71,8 @@ const (
 // An organisation-level ref reaches every resource of the organisation, so
 // under a resource selection of ModeOnly only ClassRead (listing calls, whose
 // results the caller filters with FilterResources), ClassCreate and
-// ClassBilling are allowed on it; ClassWrite, ClassSecret, ClassMetrics and
-// ClassDelete are refused with ErrResourceNotGranted.
+// ClassBilling are allowed on it; ClassWrite, ClassSecret, ClassMetrics,
+// ClassDelete and the three S3 classes are refused with ErrResourceNotGranted.
 type Ref struct {
 	Org  string
 	Kind Kind
@@ -84,9 +94,18 @@ type Grant struct {
 	BillingEnabled bool
 	// DeleteEnabled allows ClassDelete operations, on top of AccessWrite.
 	DeleteEnabled bool
-	Orgs          []string
-	Apps          []string
-	Addons        []string
+	// S3ListEnabled allows ClassS3List operations: the buckets and objects of a
+	// selected Cellar add-on can be listed.
+	S3ListEnabled bool
+	// S3GetEnabled allows ClassS3Get operations: an object of a selected Cellar
+	// add-on can be described and a download link made for it.
+	S3GetEnabled bool
+	// S3WriteEnabled allows ClassS3Write operations, on top of AccessWrite: an
+	// object of a selected Cellar add-on can be deleted and an upload link made.
+	S3WriteEnabled bool
+	Orgs           []string
+	Apps           []string
+	Addons         []string
 }
 
 func validAccess(a Access) bool { return a == AccessRead || a == AccessWrite }
@@ -139,7 +158,7 @@ func (g Grant) classAllowed(c Class) error {
 	switch c {
 	case ClassRead, ClassSecret:
 		return nil
-	case ClassWrite:
+	case ClassWrite, ClassCreate:
 		if g.Access != AccessWrite {
 			return ErrReadOnly
 		}
@@ -157,12 +176,6 @@ func (g Grant) classAllowed(c Class) error {
 		}
 
 		return nil
-	case ClassCreate:
-		if g.Access != AccessWrite {
-			return ErrReadOnly
-		}
-
-		return nil
 	case ClassDelete:
 		if g.Access != AccessWrite {
 			return ErrReadOnly
@@ -173,9 +186,35 @@ func (g Grant) classAllowed(c Class) error {
 		}
 
 		return nil
+	case ClassS3List, ClassS3Get, ClassS3Write:
+		return g.s3Allowed(c)
 	default:
 		return ErrInvalidRequest
 	}
+}
+
+// s3Allowed applies the Cellar switch of an S3 class. Put and delete also need
+// read-write access.
+func (g Grant) s3Allowed(c Class) error {
+	if c == ClassS3List && !g.S3ListEnabled {
+		return ErrS3ListDisabled
+	}
+
+	if c == ClassS3Get && !g.S3GetEnabled {
+		return ErrS3GetDisabled
+	}
+
+	if c == ClassS3Write {
+		if g.Access != AccessWrite {
+			return ErrReadOnly
+		}
+
+		if !g.S3WriteEnabled {
+			return ErrS3WriteDisabled
+		}
+	}
+
+	return nil
 }
 
 // Allows returns nil when the operation class on ref is inside the grant, and

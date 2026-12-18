@@ -39,4 +39,10 @@ var catalog = []func(*Server){
 	registerCreateAddons,
 	registerDeleteApplications,
 	registerDeleteAddons,
+	registerListBuckets,
+	registerListObjects,
+	registerHeadObjects,
+	registerGetObjectURLs,
+	registerPutObjectURLs,
+	registerDeleteObjects,
 }

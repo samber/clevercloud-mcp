@@ -15,9 +15,9 @@ import (
 )
 
 // expectedToolCount is the number of tools the catalog registers.
-const expectedToolCount = 43
+const expectedToolCount = 49
 
-func TestRegistryHas43Tools(t *testing.T) {
+func TestRegistryHas49Tools(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
@@ -30,6 +30,7 @@ func TestRegistryHas43Tools(t *testing.T) {
 		toolSetEnvVars, toolDeleteEnvVars, toolRollback,
 		toolListRuntimes, toolGetCredits, toolListInvoices, toolGetConsumption,
 		toolCreateApplications, toolCreateAddons, toolDeleteApplications, toolDeleteAddons,
+		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects,
 	}
 
 	slices.Sort(want)
@@ -72,6 +73,7 @@ var writeAccess = map[string]Access{
 	toolScale: Write, toolAddDomains: Write, toolRemoveDomains: Destroy,
 	toolSetEnvVars: Destroy, toolDeleteEnvVars: Destroy, toolRollback: Destroy,
 	toolCreateApplications: Write, toolCreateAddons: Write, toolDeleteApplications: Destroy, toolDeleteAddons: Destroy,
+	toolPutObjectURLs: Destroy, toolDeleteObjects: Destroy,
 }
 
 // minDescriptionLen keeps one-word descriptions out: each says when to use the
@@ -210,6 +212,7 @@ func TestInstructionsMentionKeyRules(t *testing.T) {
 		toolHealthReport, toolDiffDeployments, toolCompareEnvironments, toolSearchLogs, toolGetDeploymentLogs,
 		toolRestart, toolStop, toolStart, toolCancel, toolScale, toolAddDomains, toolRemoveDomains,
 		toolGetCredits, toolListInvoices, toolGetConsumption, toolListRuntimes, toolCreateApplications, toolCreateAddons, toolDeleteApplications, toolDeleteAddons,
+		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects,
 		"accept_monthly_cost_eur", "runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
 		"Do not guess ids",
 		"masked on purpose",
@@ -240,7 +243,7 @@ func TestServerAdvertisesInstructionsAndVersion(t *testing.T) {
 
 // maxInstructionsLen is the size cap of the instructions: they travel in every
 // initialize answer and an assistant reads them in full.
-const maxInstructionsLen = 3500
+const maxInstructionsLen = 4000
 
 // offlineDeps builds a server that never serves a call.
 func offlineDeps() Deps {

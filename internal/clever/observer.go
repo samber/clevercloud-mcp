@@ -79,6 +79,7 @@ var PromQLResults = []string{PromQLOk, PromQLRefused, PromQLFailed}
 // refused a call, as in the "class" log attribute.
 var WallClasses = []string{
 	classNoGrant, classReadOnly, classMetricsDisabled, classBillingDisabled, classDeleteDisabled,
+	classS3ListDisabled, classS3GetDisabled, classS3WriteDisabled,
 	classOrganisation, classResource, classInvalid, classAddonLookup, classUpstreamAuth, classOther,
 }
 
