@@ -121,6 +121,17 @@ const (
 	errorClassGrantRead = "grant_read"
 	errorClassRejected  = "clever_rejected"
 	errorClassKind      = "clever_unexpected_kind"
+	// The classes below are expected outcomes, logged at info: the client got
+	// a message telling it what to change, and nothing is wrong on the server.
+	errorClassNotFound     = "not_found"
+	errorClassForbidden    = "forbidden"
+	errorClassUnauthorized = "unauthorized"
+	errorClassRateLimited  = "rate_limited"
+	errorClassGrantRefused = "grant_refused"
+	errorClassBadInput     = "bad_input"
+	errorClassCanceled     = "canceled"
+	// errorClassClient labels an error built with a message and nothing else.
+	errorClassClient = "client_error"
 	// errorClassScrubOverflow marks a log read refused because the values to hide
 	// outnumbered what the scrubber holds.
 	errorClassScrubOverflow = "scrub_overflow"
@@ -169,6 +180,38 @@ type toolError struct {
 	refused bool
 	// upstreamStatus is the HTTP status of a failed Clever Cloud call, for the log.
 	upstreamStatus int
+	// upstreamKind is the clever.Kind of a failed Clever Cloud call, for the log:
+	// msgUpstream covers a 5xx, an unexpected status and an undecodable answer.
+	upstreamKind clever.Kind
+}
+
+// expectedClasses are the classes of failures that need no action on the
+// server: the client was told what to change. They log at info, any other class
+// at error (warn when Clever Cloud is unreachable).
+var expectedClasses = map[string]struct{}{
+	errorClassNotFound: {}, errorClassForbidden: {}, errorClassUnauthorized: {},
+	errorClassRateLimited: {}, errorClassGrantRefused: {}, errorClassBadInput: {},
+	errorClassCanceled: {}, errorClassClient: {},
+}
+
+// logClass is the class a failure is logged under: the class set where the
+// error was built, else one derived from its flags, so no failure goes to the
+// log without one.
+func (e *toolError) logClass() string {
+	switch {
+	case e.class != "":
+		return e.class
+	case e.rateKind != "":
+		return errorClassRateLimited
+	case e.canceled:
+		return errorClassCanceled
+	case e.invalidInput:
+		return errorClassBadInput
+	case e.refused:
+		return errorClassGrantRefused
+	}
+
+	return errorClassClient
 }
 
 func (e *toolError) Error() string { return e.msg }
@@ -176,7 +219,9 @@ func (e *toolError) Error() string { return e.msg }
 func newToolError(msg string) error { return &toolError{msg: msg} }
 
 // refusal is a toolError for a call the grant or the gate refused.
-func refusal(msg string) error { return &toolError{msg: msg, refused: true} }
+func refusal(msg string) error {
+	return &toolError{msg: msg, refused: true, class: errorClassGrantRefused}
+}
 
 // internalError hides err behind msgInternal, keeping only its type for the
 // log: its text may quote data.
@@ -247,7 +292,7 @@ func mapError(err error, writes bool) error {
 	}
 
 	if errors.Is(err, clever.ErrUpstreamAuth) {
-		return newToolError(msgReconnect)
+		return &toolError{msg: msgReconnect, class: errorClassUnauthorized}
 	}
 
 	for _, r := range grantRefusals {
@@ -258,15 +303,15 @@ func mapError(err error, writes bool) error {
 
 	switch {
 	case errors.Is(err, cellar.ErrNotCellar):
-		return newToolError(msgNotCellar)
+		return &toolError{msg: msgNotCellar, class: errorClassBadInput}
 	case errors.Is(err, cellar.ErrHostNotAllowed), errors.Is(err, cellar.ErrBadCredentials):
-		return newToolError(msgCellarHost)
+		return &toolError{msg: msgCellarHost, class: errorClassBadInput}
 	case errors.Is(err, grants.ErrInvalidRequest):
 		// A request the client refuses to build (an id with odd characters, a
 		// kind or size it does not serve).
-		return badInput()
+		return &toolError{msg: msgBadInput, class: errorClassBadInput}
 	case errors.Is(err, context.Canceled):
-		return &toolError{msg: msgCanceled, canceled: true}
+		return &toolError{msg: msgCanceled, canceled: true, class: errorClassCanceled}
 	case errors.Is(err, context.DeadlineExceeded):
 		return &toolError{msg: unreachableMessage(writes), class: errorClassTimeout, unreachable: true}
 	}
@@ -286,23 +331,23 @@ func unreachableMessage(writes bool) string {
 func fromCleverError(e *clever.Error, writes bool) error {
 	switch e.Kind {
 	case clever.KindRateLimited:
-		return &toolError{msg: rateLimitedMessage(e.RetryAfter), rateKind: rateKindUpstream, upstreamStatus: e.Status}
+		return &toolError{msg: rateLimitedMessage(e.RetryAfter), rateKind: rateKindUpstream, class: errorClassRateLimited, upstreamStatus: e.Status, upstreamKind: e.Kind}
 	case clever.KindNotFound:
-		return &toolError{msg: msgNotFound, upstreamStatus: e.Status}
+		return &toolError{msg: msgNotFound, class: errorClassNotFound, upstreamStatus: e.Status, upstreamKind: e.Kind}
 	case clever.KindUnauthorized:
-		return &toolError{msg: msgReconnect, upstreamStatus: e.Status}
+		return &toolError{msg: msgReconnect, class: errorClassUnauthorized, upstreamStatus: e.Status, upstreamKind: e.Kind}
 	case clever.KindForbidden:
-		return &toolError{msg: msgForbidden, upstreamStatus: e.Status}
+		return &toolError{msg: msgForbidden, class: errorClassForbidden, upstreamStatus: e.Status, upstreamKind: e.Kind}
 	case clever.KindUpstream, clever.KindMalformed:
-		return &toolError{msg: msgUpstream, class: errorClassRejected, upstreamStatus: e.Status}
+		return &toolError{msg: msgUpstream, class: errorClassRejected, upstreamStatus: e.Status, upstreamKind: e.Kind}
 	case clever.KindUnreachable:
-		return &toolError{msg: unreachableMessage(writes), class: networkClass(e.Unwrap()), unreachable: true}
+		return &toolError{msg: unreachableMessage(writes), class: networkClass(e.Unwrap()), unreachable: true, upstreamKind: e.Kind}
 	case clever.KindNotAllowed:
 		// An id with characters the client refuses to put in a path.
-		return &toolError{msg: msgBadInput}
+		return &toolError{msg: msgBadInput, class: errorClassBadInput, upstreamKind: e.Kind}
 	}
 
-	return &toolError{msg: msgInternal, class: errorClassKind, upstreamStatus: e.Status}
+	return &toolError{msg: msgInternal, class: errorClassKind, upstreamStatus: e.Status, upstreamKind: e.Kind}
 }
 
 // fromCellarError maps a Cellar failure by its Kind, as fromCleverError does for
@@ -310,18 +355,18 @@ func fromCleverError(e *clever.Error, writes bool) error {
 func fromCellarError(e *cellar.Error, writes bool) error {
 	// A call the client canceled reaches here as an unreachable Cellar.
 	if errors.Is(e, context.Canceled) {
-		return &toolError{msg: msgCanceled, canceled: true}
+		return &toolError{msg: msgCanceled, canceled: true, class: errorClassCanceled}
 	}
 
 	switch e.Kind {
 	case cellar.KindRateLimited:
-		return &toolError{msg: rateLimitedMessage(e.RetryAfter), rateKind: rateKindUpstream, upstreamStatus: e.Status}
+		return &toolError{msg: rateLimitedMessage(e.RetryAfter), rateKind: rateKindUpstream, class: errorClassRateLimited, upstreamStatus: e.Status}
 	case cellar.KindNotFound:
-		return &toolError{msg: msgCellarNotFound, upstreamStatus: e.Status}
+		return &toolError{msg: msgCellarNotFound, class: errorClassNotFound, upstreamStatus: e.Status}
 	case cellar.KindUnauthorized:
 		return &toolError{msg: msgCellarKeyRejected, class: errorClassRejected, upstreamStatus: e.Status}
 	case cellar.KindForbidden:
-		return &toolError{msg: msgCellarForbidden, upstreamStatus: e.Status}
+		return &toolError{msg: msgCellarForbidden, class: errorClassForbidden, upstreamStatus: e.Status}
 	case cellar.KindUpstream, cellar.KindMalformed:
 		return &toolError{msg: msgCellarUpstream, class: errorClassRejected, upstreamStatus: e.Status}
 	case cellar.KindUnreachable:
@@ -332,7 +377,7 @@ func fromCellarError(e *cellar.Error, writes bool) error {
 
 		return &toolError{msg: msg, class: networkClass(e.Unwrap()), unreachable: true}
 	case cellar.KindInvalid:
-		return &toolError{msg: msgCellarBadInput}
+		return &toolError{msg: msgCellarBadInput, class: errorClassBadInput}
 	}
 
 	return &toolError{msg: msgInternal, class: errorClassKind, upstreamStatus: e.Status}

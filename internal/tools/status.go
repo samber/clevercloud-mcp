@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
@@ -103,6 +104,8 @@ func getApplicationStatus(ctx context.Context, c *clever.UserClient, in getAppli
 	// The other parts fail alone: their text is the mapped, assistant-safe message.
 	deployments, err := c.Deployments(ctx, in.OrganisationID, in.ApplicationID)
 	if err != nil {
+		recordItemFailure(ctx, err, slog.String(keyPart, partDeployments))
+
 		out.DeploymentError, out.Partial = mapError(err, false).Error(), true
 	} else if len(deployments) > 0 {
 		out.LatestDeployment = &deploymentItems(deployments[:1], false)[0]
@@ -110,6 +113,8 @@ func getApplicationStatus(ctx context.Context, c *clever.UserClient, in getAppli
 
 	instances, err := c.Instances(ctx, in.OrganisationID, in.ApplicationID)
 	if err != nil {
+		recordItemFailure(ctx, err, slog.String(keyPart, partInstances))
+
 		out.InstancesError, out.Partial = mapError(err, false).Error(), true
 	} else {
 		out.Instances = countInstances(instances, out.Instances)

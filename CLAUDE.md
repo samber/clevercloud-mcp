@@ -178,6 +178,7 @@ Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-
 - Metrics and label values stay in sync with the metrics table in `docs/self-hosting.md` (`TestMetricsDocTableMatchesRegistered`).
 - Every new numeric or on/off flag gets a `config_*` gauge in `configSettings` (never a secret, URL or name). Database gauges are aggregate counts: never a per-user or per-client label.
 - Every new feature adds metrics. Label values come from a fixed list owned by code, never an id, name or error text; warn the owner above 5k series.
+- Every failure returned to a client is logged, with fixed labels only, never error text: a failed call on its `tool call` line (`error_class`, `clever_status`, `clever_kind`; info for an expected outcome, warn for an unreachable upstream, error otherwise); a failure that the call survives (a failed item of a batch, a failed part of an answer) on a `tool item failed` line, logged where the failure is turned into the answer's text; every HTTP answer with a status of 400 or more on `http response failed` (`web.LogFailures`, `internal/web/failures.go`, kept identical in the 5 MCP repos, wrapped around every handler in `newHTTPServer`). Set the `class` where a `toolError` is built; one without a class is logged as `client_error`.
 - Conventional Commits.
 
 ## MCP tool design: batching

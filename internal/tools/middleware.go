@@ -318,6 +318,7 @@ func handle[In, Out any](deps Deps, spec Spec, h func(context.Context, *clever.U
 
 		start := time.Now()
 		st, _ := stateFrom(ctx)
+		ctx = withItemLog(ctx, deps, spec.Name, st.userID)
 		res, out, err = runTool(ctx, deps, st, spec, h, in)
 		deps.finishCall(ctx, callRecord{
 			tool:     spec.Name,
@@ -576,8 +577,8 @@ func (d Deps) finishCall(ctx context.Context, rec callRecord) {
 		slog.Int("result_count", count),
 	}
 
-	if isToolError && te.upstreamStatus != 0 {
-		attrs = append(attrs, slog.Int("clever_status", te.upstreamStatus))
+	if isToolError {
+		attrs = append(attrs, te.upstreamAttrs()...)
 	}
 
 	level, failure := failureAttrs(rec.err)
@@ -627,21 +628,34 @@ func callStatus(rec callRecord) string {
 }
 
 // failureAttrs returns the log level of a call that ended with err and the
-// attributes describing its failure: info and none for success and expected
-// outcomes, error (warn when Clever Cloud is unreachable) with the error class,
-// type and stack otherwise.
+// attributes describing its failure. Every failure carries its error class, the
+// Go type of its cause and, for a panic, its stack: never the text of the error,
+// which may quote data. The level is info for an expected outcome (not found, a
+// refusal, a rate limit: the client was told what to change), warn when Clever
+// Cloud is unreachable, error otherwise. A success has no attributes.
 func failureAttrs(err error) (slog.Level, []slog.Attr) {
-	te, ok := errors.AsType[*toolError](err)
-	if !ok || te.class == "" {
+	if err == nil {
 		return slog.LevelInfo, nil
 	}
 
+	te, ok := errors.AsType[*toolError](err)
+	if !ok {
+		return slog.LevelError, []slog.Attr{slog.String(keyErrorClass, errorClassInternal), slog.String(keyErrorType, fmt.Sprintf("%T", err))}
+	}
+
+	class := te.logClass()
+
 	level := slog.LevelError
+
+	if _, expected := expectedClasses[class]; expected {
+		level = slog.LevelInfo
+	}
+
 	if te.unreachable {
 		level = slog.LevelWarn
 	}
 
-	attrs := []slog.Attr{slog.String(keyErrorClass, te.class)}
+	attrs := []slog.Attr{slog.String(keyErrorClass, class)}
 	if te.errType != "" {
 		attrs = append(attrs, slog.String(keyErrorType, te.errType))
 	}
@@ -653,11 +667,70 @@ func failureAttrs(err error) (slog.Level, []slog.Attr) {
 	return level, attrs
 }
 
+// upstreamAttrs are the Clever Cloud status and kind of a failed call, when it
+// had any.
+func (e *toolError) upstreamAttrs() []slog.Attr {
+	var attrs []slog.Attr
+
+	if e.upstreamStatus != 0 {
+		attrs = append(attrs, slog.Int("clever_status", e.upstreamStatus))
+	}
+
+	if e.upstreamKind != "" {
+		attrs = append(attrs, slog.String(keyCleverKind, string(e.upstreamKind)))
+	}
+
+	return attrs
+}
+
+// itemLog is what an item site needs to log a failure that the call itself
+// survives: the logger, the tool and the user.
+type itemLog struct {
+	deps         Deps
+	tool, userID string
+}
+
+type itemLogKey struct{}
+
+// withItemLog stores the call's item log in ctx. handle calls it once per call.
+func withItemLog(ctx context.Context, deps Deps, tool, userID string) context.Context {
+	return context.WithValue(ctx, itemLogKey{}, itemLog{deps: deps, tool: tool, userID: userID})
+}
+
+// recordItemFailure logs one failed item, or one failed part of an answer, of a
+// call that returns without error: the client gets the mapped message in the
+// answer, so finishCall never sees the failure. The line holds the error class,
+// the Clever Cloud status and kind and the Go type of the cause, with the
+// attributes the site adds (item index or part name); never the error text.
+// Without a call in ctx it logs nothing.
+func recordItemFailure(ctx context.Context, err error, extra ...slog.Attr) {
+	il, ok := ctx.Value(itemLogKey{}).(itemLog)
+	if !ok || err == nil {
+		return
+	}
+
+	level, failure := failureAttrs(mapError(err, false))
+
+	attrs := make([]slog.Attr, 0, len(extra)+len(failure)+5)
+	attrs = append(attrs, slog.String("tool", il.tool), slog.String("user_id", il.userID))
+	attrs = append(attrs, extra...)
+
+	if te, isToolError := errors.AsType[*toolError](mapError(err, false)); isToolError {
+		attrs = append(attrs, te.upstreamAttrs()...)
+	}
+
+	attrs = append(attrs, failure...)
+
+	il.deps.logger().LogAttrs(ctx, level, msgItemFailureLog, attrs...)
+}
+
 // Log messages of a finished call: msgToolCallLog is the one line each tool
 // call writes, msgHandlerPanicLog the line of a panic that handle recovered
 // after runTool returned.
 const (
-	msgToolCallLog     = "tool call"
+	msgToolCallLog = "tool call"
+	// msgItemFailureLog is the line of one failed item or part of an answer.
+	msgItemFailureLog  = "tool item failed"
 	msgHandlerPanicLog = "tools: tool call handler panicked"
 )
 
@@ -666,7 +739,17 @@ const (
 // panic's stack trace (code locations only).
 const (
 	keyErrorType = "error_type"
-	keyStack     = "stack"
+	// keyCleverKind is the clever.Kind of a failed Clever Cloud call.
+	keyCleverKind = "clever_kind"
+	// keyItem is the index of a failed item; keyPart names a failed part of an
+	// answer that has no index.
+	keyItem = "item"
+	keyPart = "part"
+	// The parts of an answer that can fail alone.
+	partApplication = "application"
+	partDeployments = "deployments"
+	partInstances   = "instances"
+	keyStack        = "stack"
 	// keyArgsRedacted tells a reader of a debug line that the arguments were left
 	// out on purpose.
 	keyArgsRedacted = "args_redacted"

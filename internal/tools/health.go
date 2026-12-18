@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -213,6 +214,8 @@ func healthOne(ctx context.Context, c *clever.UserClient, org string, i int, id 
 			return healthItem{}, mapError(err, false)
 		}
 
+		recordItemFailure(ctx, err, slog.Int(keyItem, i), slog.String(keyPart, partApplication))
+
 		item.Status, item.Error = statusItemError, publicError(mapError(err, false)).Error()
 
 		return item, nil
@@ -224,6 +227,8 @@ func healthOne(ctx context.Context, c *clever.UserClient, org string, i int, id 
 
 	deployments, err := c.Deployments(ctx, org, id)
 	if err != nil {
+		recordItemFailure(ctx, err, slog.Int(keyItem, i), slog.String(keyPart, partDeployments))
+
 		item.DeploymentError = publicError(mapError(err, false)).Error()
 	} else {
 		applyDeployments(&item, deployments)
@@ -231,6 +236,8 @@ func healthOne(ctx context.Context, c *clever.UserClient, org string, i int, id 
 
 	instances, err := c.Instances(ctx, org, id)
 	if err != nil {
+		recordItemFailure(ctx, err, slog.Int(keyItem, i), slog.String(keyPart, partInstances))
+
 		item.InstancesError = publicError(mapError(err, false)).Error()
 	} else {
 		applyInstances(&item, instances)
