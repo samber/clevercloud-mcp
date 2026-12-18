@@ -25,21 +25,23 @@
     sync();
   });
 
-  // Deleting needs read-write access: the box is disabled and unticked while Read-only is chosen.
-  var deleteBox = document.querySelector('input[type="checkbox"][name="delete"]');
+  // Deleting and putting need read-write access: their boxes are disabled and unticked while Read-only is chosen.
+  var writeBoxes = document.querySelectorAll('input[type="checkbox"][name="delete"], input[type="checkbox"][name="s3_write"]');
   var accessRadios = document.querySelectorAll('input[type="radio"][name="access"]');
-  function syncDelete() {
+  function syncWrites() {
     var readWrite = document.querySelector('input[type="radio"][name="access"][value="write"]');
-    if (!deleteBox || !readWrite) {
+    if (!readWrite) {
       return;
     }
-    deleteBox.disabled = !readWrite.checked;
-    if (!readWrite.checked) {
-      deleteBox.checked = false;
-    }
+    writeBoxes.forEach(function (box) {
+      box.disabled = !readWrite.checked;
+      if (!readWrite.checked) {
+        box.checked = false;
+      }
+    });
   }
-  accessRadios.forEach(function (radio) { radio.addEventListener("change", syncDelete); });
-  syncDelete();
+  accessRadios.forEach(function (radio) { radio.addEventListener("change", syncWrites); });
+  syncWrites();
 
   // Under "Only these" organisations, the resources of an unticked organisation are disabled and unticked.
   var orgRestricted = document.querySelector('input[type="radio"][name="org_mode"][value="only"]');

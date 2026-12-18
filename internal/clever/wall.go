@@ -39,6 +39,9 @@ const (
 	// switch off is classDatabaseWriteDisabled.
 	classDatabaseDisabled      = "database_disabled"
 	classDatabaseWriteDisabled = "database_write_disabled"
+	classS3ListDisabled        = "s3_list_disabled"
+	classS3GetDisabled         = "s3_get_disabled"
+	classS3WriteDisabled       = "s3_write_disabled"
 	classOrganisation          = "organisation"
 	classResource              = "resource"
 	classInvalid               = "invalid_request"
@@ -295,9 +298,9 @@ func upstreamAuth(op Op, a callArgs, err error) error {
 	return err
 }
 
-// wallClasses maps the errors of a refused call to the class of the log line and
-// the metric, first match wins.
-var wallClasses = []struct {
+// wallClassByError maps each refusal to its name for logs and metrics, in the
+// order wallClass tries them.
+var wallClassByError = []struct {
 	err   error
 	class string
 }{
@@ -308,6 +311,9 @@ var wallClasses = []struct {
 	{grants.ErrDeleteDisabled, classDeleteDisabled},
 	{grants.ErrDatabaseDisabled, classDatabaseDisabled},
 	{grants.ErrDatabaseWriteDisabled, classDatabaseWriteDisabled},
+	{grants.ErrS3ListDisabled, classS3ListDisabled},
+	{grants.ErrS3GetDisabled, classS3GetDisabled},
+	{grants.ErrS3WriteDisabled, classS3WriteDisabled},
 	{grants.ErrOrgNotGranted, classOrganisation},
 	{grants.ErrResourceNotGranted, classResource},
 	{grants.ErrInvalidRequest, classInvalid},
@@ -318,7 +324,7 @@ var wallClasses = []struct {
 // wallClass names the part of the grant (or the failure) behind err for a log
 // line. It never includes an id.
 func wallClass(err error) string {
-	for _, c := range wallClasses {
+	for _, c := range wallClassByError {
 		if errors.Is(err, c.err) {
 			return c.class
 		}

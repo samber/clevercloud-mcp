@@ -151,14 +151,3 @@ func (m *Metrics) DBConnectionEnd() {
 
 	m.d.connections.Dec()
 }
-
-// GrantDatabases records the database switches a saved connection turned on.
-func (m *Metrics) GrantDatabases(switches []string) {
-	if m == nil {
-		return
-	}
-
-	for _, s := range switches {
-		m.f.grantSwitches.WithLabelValues(s).Inc()
-	}
-}
