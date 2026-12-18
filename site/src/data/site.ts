@@ -53,7 +53,7 @@ export const OPERATOR_EMAIL = 'hello@samuel-berthe.fr';
 export const NOT_AFFILIATED =
   'Clever Cloud MCP is an independent open source project, not affiliated with or endorsed by Clever Cloud.';
 
-export type ToolGroup = 'browse' | 'diagnose' | 'change';
+export type ToolGroup = 'browse' | 'diagnose' | 'change' | 'databases';
 
 export type Tool = {
   /** MCP tool name, exactly as registered in internal/tools; scripts/check-dist.mjs compares them. */
@@ -112,6 +112,11 @@ export const TOOLS: readonly Tool[] = [
   { name: 'create_addons', summary: 'Create up to 5 add-ons, such as a database. Above 100 EUR per month it needs your go-ahead.', group: 'change' },
   { name: 'delete_applications', summary: 'Delete up to 5 applications for good. Only when you allow deletions.', group: 'change' },
   { name: 'delete_addons', summary: 'Delete up to 5 add-ons for good, with their data. Only when you allow deletions.', group: 'change' },
+
+  // Queries on the databases of the selected add-ons: only when you allow each engine.
+  { name: 'query_postgresql', summary: 'Run one SQL statement on a PostgreSQL add-on. Read queries use a read-only database user; changes need the write permission.', group: 'databases' },
+  { name: 'query_mysql', summary: 'Run one SQL statement on a MySQL add-on. Read queries use a read-only database user; changes need the write permission.', group: 'databases' },
+  { name: 'query_redis', summary: 'Run one Redis command on a Redis add-on. Reads come from a fixed list of commands; changes need the write permission.', group: 'databases' },
 ];
 
 export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; description: string }[] = [
@@ -129,6 +134,11 @@ export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; descriptio
     group: 'change',
     title: 'Change',
     description: 'Redeploy, restart, scale, domains, environment variables, create and delete. Read-write connections only; deletions and spending above 100 EUR per month need your say.',
+  },
+  {
+    group: 'databases',
+    title: 'Query a database',
+    description: 'One query at a time on the PostgreSQL, MySQL and Redis add-ons you selected. Off until you allow reading, and writing, for each engine on the selection page.',
   },
 ];
 
@@ -162,7 +172,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'What can the assistant do on my Clever Cloud account?',
     answer:
-      'It can list your organisations, applications and add-ons, read an application and its deployments, list environment variable names with secret values masked, read a bounded window of logs, read CPU, memory, disk and network metrics, check the health of several applications at once, and, on a read-write connection, redeploy, restart, stop, start and scale applications, cancel deployments, add and remove domains, write and delete environment variables, redeploy at a commit you name, and create applications and add-ons. Credits, invoices and deletions are available only if you switch them on for that connection. Creating above 100 EUR per month needs your explicit go-ahead. It cannot pay or change a bill, or reach members or SSH keys.',
+      'It can list your organisations, applications and add-ons, read an application and its deployments, list environment variable names with secret values masked, read a bounded window of logs, read CPU, memory, disk and network metrics, check the health of several applications at once, and, on a read-write connection, redeploy, restart, stop, start and scale applications, cancel deployments, add and remove domains, write and delete environment variables, redeploy at a commit you name, and create applications and add-ons. Credits, invoices, deletions and queries on your PostgreSQL, MySQL and Redis add-ons are available only if you switch them on for that connection. Creating above 100 EUR per month needs your explicit go-ahead. It cannot pay or change a bill, or reach members or SSH keys.',
   },
   {
     question: 'Can it see my secrets?',
@@ -177,7 +187,7 @@ export const FAQ: readonly FaqEntry[] = [
   {
     question: 'How do I limit what it can reach?',
     answer:
-      'After you sign in to Clever Cloud, a selection page asks which organisations, which applications and add-ons, whether the connection is read-only or read-write, and whether metrics, credits and billing, and deletions are allowed. The server checks that selection on every request before it reaches Clever Cloud. Each connection has its own selection; to change it, disconnect and connect again.',
+      'After you sign in to Clever Cloud, a selection page asks which organisations, which applications and add-ons, whether the connection is read-only or read-write, and whether metrics, credits and billing, deletions and database queries (read or write, for each engine) are allowed. The server checks that selection on every request before it reaches Clever Cloud. Each connection has its own selection; to change it, disconnect and connect again.',
   },
   {
     question: 'Does it work with Claude and ChatGPT?',
