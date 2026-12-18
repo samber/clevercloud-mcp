@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/samber/clevercloud-mcp/internal/cellar"
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
@@ -36,6 +37,26 @@ const (
 	// The database messages: reading is the engine's first switch, writing its second.
 	msgNotGrantedDatabase      = "queries on this kind of database are turned off for this connection; this can only be changed by reconnecting the connector"
 	msgNotGrantedDatabaseWrite = "writing to this kind of database is turned off for this connection (read mode still works); this can only be changed by reconnecting the connector"
+	msgNotGrantedS3List        = "listing Cellar buckets and objects is turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedS3Get         = "reading Cellar objects is turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedS3Write       = "uploading and deleting Cellar objects is turned off for this connection; this can only be changed by reconnecting the connector"
+
+	// The Cellar messages never carry a bucket, a key or a host: tool errors are
+	// logged and shown to the user.
+	msgCellarNotFound = "not found: check the bucket name and the object key with cellar_list_buckets and cellar_list_objects"
+	// msgCellarForbidden is a 403: the add-on's own key may not do this, which
+	// reconnecting does not change.
+	msgCellarForbidden = "Cellar refused this request: the add-on's access key may not do this on that bucket or object"
+	// msgCellarKeyRejected is Cellar refusing the access key itself. The key is
+	// read from the add-on at each call, so a retry picks up a rotated one.
+	msgCellarKeyRejected = "Cellar rejected the add-on's access key; retry once, and if it persists check the add-on in the Clever Cloud console"
+	msgCellarUpstream    = "Cellar returned an error; retry later"
+	msgCellarUnreachable = "Cellar is unreachable, retry later"
+	// msgCellarBadInput shows a correct call.
+	msgCellarBadInput = `invalid input: give organisation_id from list_organisations, addon_id of a Cellar add-on from list_addons, a bucket name from cellar_list_buckets and an object key from cellar_list_objects; example: {"organisation_id":"orga_...","addon_id":"addon_...","items":[{"bucket":"my-bucket","key":"dir/file.txt"}]}`
+	msgNotCellar      = "this add-on is not a Cellar object storage add-on: take addon_id from list_addons, one whose provider is cellar-addon"
+	// msgCellarHost refuses an endpoint outside Clever Cloud's domains.
+	msgCellarHost = "this add-on's endpoint is not a Clever Cloud host, so nothing was sent to it"
 
 	// msgNotFound also covers an id that exists in another organisation: Clever
 	// Cloud answers 404 for both.
@@ -188,6 +209,25 @@ func rateLimitedMessage(retry time.Duration) string {
 	return msgRateLimitedPrefix + strconv.FormatInt(secs, 10) + msgRateLimitedSuffix
 }
 
+// grantRefusals maps each part of the grant that can refuse a call to the text
+// the assistant sees.
+var grantRefusals = []struct {
+	err error
+	msg string
+}{
+	{grants.ErrReadOnly, msgNotGrantedReadOnly},
+	{grants.ErrMetricsDisabled, msgNotGrantedMetrics},
+	{grants.ErrBillingDisabled, msgNotGrantedBilling},
+	{grants.ErrDeleteDisabled, msgNotGrantedDelete},
+	{grants.ErrDatabaseDisabled, msgNotGrantedDatabase},
+	{grants.ErrDatabaseWriteDisabled, msgNotGrantedDatabaseWrite},
+	{grants.ErrS3ListDisabled, msgNotGrantedS3List},
+	{grants.ErrS3GetDisabled, msgNotGrantedS3Get},
+	{grants.ErrS3WriteDisabled, msgNotGrantedS3Write},
+	{grants.ErrOrgNotGranted, msgNotGrantedOrg},
+	{grants.ErrResourceNotGranted, msgNotGrantedResource},
+}
+
 // mapError turns any error of a tool call into the message the assistant sees.
 // Clever Cloud failures are mapped by Kind only, never by their message. Errors
 // whose text was not built for the assistant become msgInternal. writes is true
@@ -202,13 +242,25 @@ func mapError(err error, writes bool) error {
 		return fromCleverError(ce, writes)
 	}
 
-	if msg, ok := refusalMessage(err); ok {
-		return refusal(msg)
+	if ce, ok := errors.AsType[*cellar.Error](err); ok {
+		return fromCellarError(ce, writes)
+	}
+
+	if errors.Is(err, clever.ErrUpstreamAuth) {
+		return newToolError(msgReconnect)
+	}
+
+	for _, r := range grantRefusals {
+		if errors.Is(err, r.err) {
+			return refusal(r.msg)
+		}
 	}
 
 	switch {
-	case errors.Is(err, clever.ErrUpstreamAuth):
-		return newToolError(msgReconnect)
+	case errors.Is(err, cellar.ErrNotCellar):
+		return newToolError(msgNotCellar)
+	case errors.Is(err, cellar.ErrHostNotAllowed), errors.Is(err, cellar.ErrBadCredentials):
+		return newToolError(msgCellarHost)
 	case errors.Is(err, grants.ErrInvalidRequest):
 		// A request the client refuses to build (an id with odd characters, a
 		// kind or size it does not serve).
@@ -220,33 +272,6 @@ func mapError(err error, writes bool) error {
 	}
 
 	return internalError(err)
-}
-
-// grantRefusals maps the grant's refusals to the message that names the part of
-// the selection behind each.
-var grantRefusals = []struct {
-	err error
-	msg string
-}{
-	{grants.ErrReadOnly, msgNotGrantedReadOnly},
-	{grants.ErrMetricsDisabled, msgNotGrantedMetrics},
-	{grants.ErrBillingDisabled, msgNotGrantedBilling},
-	{grants.ErrDeleteDisabled, msgNotGrantedDelete},
-	{grants.ErrDatabaseDisabled, msgNotGrantedDatabase},
-	{grants.ErrDatabaseWriteDisabled, msgNotGrantedDatabaseWrite},
-	{grants.ErrOrgNotGranted, msgNotGrantedOrg},
-	{grants.ErrResourceNotGranted, msgNotGrantedResource},
-}
-
-// refusalMessage returns the message of the grant refusal behind err, if any.
-func refusalMessage(err error) (string, bool) {
-	for _, r := range grantRefusals {
-		if errors.Is(err, r.err) {
-			return r.msg, true
-		}
-	}
-
-	return "", false
 }
 
 func unreachableMessage(writes bool) string {
@@ -275,6 +300,39 @@ func fromCleverError(e *clever.Error, writes bool) error {
 	case clever.KindNotAllowed:
 		// An id with characters the client refuses to put in a path.
 		return &toolError{msg: msgBadInput}
+	}
+
+	return &toolError{msg: msgInternal, class: errorClassKind, upstreamStatus: e.Status}
+}
+
+// fromCellarError maps a Cellar failure by its Kind, as fromCleverError does for
+// Clever Cloud's.
+func fromCellarError(e *cellar.Error, writes bool) error {
+	// A call the client canceled reaches here as an unreachable Cellar.
+	if errors.Is(e, context.Canceled) {
+		return &toolError{msg: msgCanceled, canceled: true}
+	}
+
+	switch e.Kind {
+	case cellar.KindRateLimited:
+		return &toolError{msg: rateLimitedMessage(e.RetryAfter), rateKind: rateKindUpstream, upstreamStatus: e.Status}
+	case cellar.KindNotFound:
+		return &toolError{msg: msgCellarNotFound, upstreamStatus: e.Status}
+	case cellar.KindUnauthorized:
+		return &toolError{msg: msgCellarKeyRejected, class: errorClassRejected, upstreamStatus: e.Status}
+	case cellar.KindForbidden:
+		return &toolError{msg: msgCellarForbidden, upstreamStatus: e.Status}
+	case cellar.KindUpstream, cellar.KindMalformed:
+		return &toolError{msg: msgCellarUpstream, class: errorClassRejected, upstreamStatus: e.Status}
+	case cellar.KindUnreachable:
+		msg := msgCellarUnreachable
+		if writes {
+			msg += msgMaybeApplied
+		}
+
+		return &toolError{msg: msg, class: networkClass(e.Unwrap()), unreachable: true}
+	case cellar.KindInvalid:
+		return &toolError{msg: msgCellarBadInput}
 	}
 
 	return &toolError{msg: msgInternal, class: errorClassKind, upstreamStatus: e.Status}

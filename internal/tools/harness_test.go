@@ -331,6 +331,7 @@ func writeAll() grants.Grant {
 func everythingOn() grants.Grant {
 	g := writeAll()
 	g.BillingEnabled, g.DeleteEnabled = true, true
+	g.S3ListEnabled, g.S3GetEnabled, g.S3WriteEnabled = true, true, true
 
 	for _, e := range grants.Engines {
 		g.SetDatabase(e, true, true)

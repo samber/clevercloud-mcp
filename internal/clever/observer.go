@@ -80,6 +80,7 @@ var PromQLResults = []string{PromQLOk, PromQLRefused, PromQLFailed}
 var WallClasses = []string{
 	classNoGrant, classReadOnly, classMetricsDisabled, classBillingDisabled, classDeleteDisabled,
 	classDatabaseDisabled, classDatabaseWriteDisabled,
+	classS3ListDisabled, classS3GetDisabled, classS3WriteDisabled,
 	classOrganisation, classResource, classInvalid, classAddonLookup, classUpstreamAuth, classOther,
 }
 

@@ -117,7 +117,10 @@ func TestDeleteClass(t *testing.T) {
 func TestZeroGrantRefusesNewClasses(t *testing.T) {
 	t.Parallel()
 
-	for _, class := range []grants.Class{grants.ClassBilling, grants.ClassCreate, grants.ClassDelete} {
+	for _, class := range []grants.Class{
+		grants.ClassBilling, grants.ClassCreate, grants.ClassDelete,
+		grants.ClassS3List, grants.ClassS3Get, grants.ClassS3Write,
+	} {
 		assert.Error(t, grants.Grant{}.Allows(class, orgRef("orga_1")))
 	}
 }

@@ -36,8 +36,9 @@ type Spec struct {
 	Access                   Access
 	// Class is what the tool does in the grant's terms: it decides whether a
 	// connection lists the tool (see classVisible). Write and Destroy tools
-	// have grants.ClassWrite; read tools have ClassRead, ClassSecret or
-	// ClassMetrics.
+	// have grants.ClassWrite (or ClassCreate, ClassDelete, ClassS3Write); read
+	// tools have ClassRead, ClassSecret, ClassMetrics, ClassBilling, ClassS3List
+	// or ClassS3Get.
 	Class grants.Class
 	// SensitiveOutput marks a tool whose output may carry text secrets that no
 	// masking can promise to remove (log lines): the result is never logged, even
@@ -80,9 +81,9 @@ func (s Spec) valid() bool {
 	}
 
 	switch s.Class {
-	case grants.ClassWrite, grants.ClassCreate, grants.ClassDelete:
+	case grants.ClassWrite, grants.ClassCreate, grants.ClassDelete, grants.ClassS3Write:
 		return s.Access.writes()
-	case grants.ClassRead, grants.ClassSecret, grants.ClassMetrics, grants.ClassBilling:
+	case grants.ClassRead, grants.ClassSecret, grants.ClassMetrics, grants.ClassBilling, grants.ClassS3List, grants.ClassS3Get:
 		return !s.Access.writes()
 	case grants.ClassPostgresRead, grants.ClassMySQLRead, grants.ClassRedisRead:
 		// A database tool is listed by its engine's read switch and takes a mode: it

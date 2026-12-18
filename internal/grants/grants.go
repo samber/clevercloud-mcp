@@ -59,6 +59,16 @@ const (
 	ClassMySQLWrite
 	ClassRedisRead
 	ClassRedisWrite
+	// ClassS3List lists the buckets and the objects of a Cellar add-on; refused
+	// unless the S3 list switch is on.
+	ClassS3List
+	// ClassS3Get reads an object of a Cellar add-on (its metadata, a download
+	// link); refused unless the S3 get switch is on.
+	ClassS3Get
+	// ClassS3Write puts or deletes an object of a Cellar add-on (an upload link,
+	// a deletion); refused unless the S3 write switch is on, on top of read-write
+	// access.
+	ClassS3Write
 )
 
 // Ref identifies what an operation touches.
@@ -70,8 +80,8 @@ const (
 // An organisation-level ref reaches every resource of the organisation, so
 // under a resource selection of ModeOnly only ClassRead (listing calls, whose
 // results the caller filters with FilterResources), ClassCreate and
-// ClassBilling are allowed on it; ClassWrite, ClassSecret, ClassMetrics and
-// ClassDelete are refused with ErrResourceNotGranted.
+// ClassBilling are allowed on it; ClassWrite, ClassSecret, ClassMetrics,
+// ClassDelete and the three S3 classes are refused with ErrResourceNotGranted.
 type Ref struct {
 	Org  string
 	Kind Kind
@@ -99,9 +109,18 @@ type Grant struct {
 	PostgresRead, PostgresWrite bool
 	MySQLRead, MySQLWrite       bool
 	RedisRead, RedisWrite       bool
-	Orgs                        []string
-	Apps                        []string
-	Addons                      []string
+	// S3ListEnabled allows ClassS3List operations: the buckets and objects of a
+	// selected Cellar add-on can be listed.
+	S3ListEnabled bool
+	// S3GetEnabled allows ClassS3Get operations: an object of a selected Cellar
+	// add-on can be described and a download link made for it.
+	S3GetEnabled bool
+	// S3WriteEnabled allows ClassS3Write operations, on top of AccessWrite: an
+	// object of a selected Cellar add-on can be deleted and an upload link made.
+	S3WriteEnabled bool
+	Orgs           []string
+	Apps           []string
+	Addons         []string
 }
 
 func validAccess(a Access) bool { return a == AccessRead || a == AccessWrite }
@@ -180,6 +199,8 @@ func (g Grant) classAllowed(c Class) error {
 		return nil
 	case ClassPostgresRead, ClassPostgresWrite, ClassMySQLRead, ClassMySQLWrite, ClassRedisRead, ClassRedisWrite:
 		return g.databaseClassAllowed(c)
+	case ClassS3List, ClassS3Get, ClassS3Write:
+		return g.s3Allowed(c)
 	default:
 		return ErrInvalidRequest
 	}
@@ -229,6 +250,30 @@ func (g Grant) databaseWrite(on bool) error {
 
 	if !on {
 		return ErrDatabaseWriteDisabled
+	}
+
+	return nil
+}
+
+// s3Allowed applies the Cellar switch of an S3 class. Put and delete also need
+// read-write access.
+func (g Grant) s3Allowed(c Class) error {
+	if c == ClassS3List && !g.S3ListEnabled {
+		return ErrS3ListDisabled
+	}
+
+	if c == ClassS3Get && !g.S3GetEnabled {
+		return ErrS3GetDisabled
+	}
+
+	if c == ClassS3Write {
+		if err := g.needsWrite(); err != nil {
+			return err
+		}
+
+		if !g.S3WriteEnabled {
+			return ErrS3WriteDisabled
+		}
 	}
 
 	return nil

@@ -42,4 +42,10 @@ var catalog = []func(*Server){
 	registerQueryPostgreSQL,
 	registerQueryMySQL,
 	registerQueryRedis,
+	registerListBuckets,
+	registerListObjects,
+	registerHeadObjects,
+	registerGetObjectURLs,
+	registerPutObjectURLs,
+	registerDeleteObjects,
 }
