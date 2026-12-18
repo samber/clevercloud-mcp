@@ -37,7 +37,7 @@ const intro = (): string[] => [
 const keyFacts = (): string[] => [
   '## Key facts',
   '',
-  `- What: a hosted remote MCP server for Clever Cloud, with ${TOOLS.length} tools: ${TOOLS.filter((tool) => tool.group === 'browse' || tool.group === 'diagnose').length} that only read and ${TOOLS.filter((tool) => tool.group === 'change' || tool.group === 'databases').length} that can change something, within a selection you make for each connection.`,
+  `- What: a hosted remote MCP server for Clever Cloud, with ${TOOLS.length} tools: ${TOOLS.filter((tool) => tool.group === 'browse' || tool.group === 'diagnose' || (tool.group === 'cellar' && tool.writes !== true)).length} that only read and ${TOOLS.filter((tool) => tool.group === 'change' || tool.group === 'databases' || tool.writes === true).length} that can change something, within a selection you make for each connection.`,
   '- For: Clever Cloud users who use Claude or ChatGPT. Nothing to install: paste one connector URL.',
   '- Price: free, with no promise of availability. The server is open source under the MIT license, and you can run your own copy.',
   '- Privacy: your applications, add-ons, environment values, logs and metrics are never stored; every call goes to Clever Cloud directly. Secret values are masked on a best-effort basis.',

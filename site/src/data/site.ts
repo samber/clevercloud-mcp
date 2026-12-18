@@ -53,7 +53,7 @@ export const OPERATOR_EMAIL = 'hello@samuel-berthe.fr';
 export const NOT_AFFILIATED =
   'Clever Cloud MCP is an independent open source project, not affiliated with or endorsed by Clever Cloud.';
 
-export type ToolGroup = 'browse' | 'diagnose' | 'change' | 'databases';
+export type ToolGroup = 'browse' | 'diagnose' | 'change' | 'databases' | 'cellar';
 
 export type Tool = {
   /** MCP tool name, exactly as registered in internal/tools; scripts/check-dist.mjs compares them. */
@@ -61,6 +61,8 @@ export type Tool = {
   /** What it does, in the user's words. */
   summary: string;
   group: ToolGroup;
+  /** True for a tool that changes something even though its group is not 'change' (the Cellar upload and delete tools). */
+  writes?: true;
 };
 
 export const TOOLS: readonly Tool[] = [
@@ -82,10 +84,6 @@ export const TOOLS: readonly Tool[] = [
   { name: 'get_credits', summary: 'The prepaid and free credit of up to 5 organisations. Only when you allow billing.', group: 'browse' },
   { name: 'list_invoices', summary: 'The most recent invoices of one organisation: number, status, date and totals. Only when you allow billing.', group: 'browse' },
   { name: 'get_consumption', summary: 'How long up to 5 applications or add-ons ran, with an estimated cost. Only when you allow billing and metrics.', group: 'browse' },
-  { name: 'cellar_list_buckets', summary: 'The buckets of one Cellar add-on. Only when you allow listing buckets.', group: 'browse' },
-  { name: 'cellar_list_objects', summary: 'The files of one Cellar bucket, by prefix and folder level. Only when you allow listing buckets.', group: 'browse' },
-  { name: 'cellar_head_objects', summary: 'Size, type, date and metadata of up to 30 Cellar files, without their content. Only when you allow downloads.', group: 'browse' },
-  { name: 'cellar_get_object_urls', summary: 'Presigned download links for up to 50 Cellar files, valid for a duration you choose. The file never passes through the server. Only when you allow downloads.', group: 'browse' },
 
   // Why something fails or is slow.
   { name: 'list_deployments', summary: 'The deployments of one application, newest first, with state and commit.', group: 'diagnose' },
@@ -116,13 +114,19 @@ export const TOOLS: readonly Tool[] = [
   { name: 'create_addons', summary: 'Create up to 5 add-ons, such as a database. Above 100 EUR per month it needs your go-ahead.', group: 'change' },
   { name: 'delete_applications', summary: 'Delete up to 5 applications for good. Only when you allow deletions.', group: 'change' },
   { name: 'delete_addons', summary: 'Delete up to 5 add-ons for good, with their data. Only when you allow deletions.', group: 'change' },
-  { name: 'cellar_put_object_urls', summary: 'Presigned upload links for up to 50 Cellar files, which can overwrite a file. The file never passes through the server. Only when you allow uploads and deletions of files.', group: 'change' },
-  { name: 'cellar_delete_objects', summary: 'Delete up to 8 Cellar files for good. Only when you allow uploads and deletions of files.', group: 'change' },
 
   // Queries on the databases of the selected add-ons: only when you allow each engine.
   { name: 'query_postgresql', summary: 'Run one SQL statement on a PostgreSQL add-on. Read queries use a read-only database user; changes need the write permission.', group: 'databases' },
   { name: 'query_mysql', summary: 'Run one SQL statement on a MySQL add-on. Read queries use a read-only database user; changes need the write permission.', group: 'databases' },
   { name: 'query_redis', summary: 'Run one Redis command on a Redis add-on. Reads come from a fixed list of commands; changes need the write permission.', group: 'databases' },
+
+  // Cellar (S3) buckets and files of the selected add-ons: only when you allow each switch.
+  { name: 'cellar_list_buckets', summary: 'The buckets of one Cellar add-on. Only when you allow listing buckets.', group: 'cellar' },
+  { name: 'cellar_list_objects', summary: 'The files of one Cellar bucket, by prefix and folder level. Only when you allow listing buckets.', group: 'cellar' },
+  { name: 'cellar_head_objects', summary: 'Size, type, date and metadata of up to 30 Cellar files, without their content. Only when you allow downloads.', group: 'cellar' },
+  { name: 'cellar_get_object_urls', summary: 'Presigned download links for up to 50 Cellar files, valid for a duration you choose. The file never passes through the server. Only when you allow downloads.', group: 'cellar' },
+  { name: 'cellar_put_object_urls', summary: 'Presigned upload links for up to 50 Cellar files, which can overwrite a file. The file never passes through the server. Only when you allow uploads and deletions of files.', group: 'cellar', writes: true },
+  { name: 'cellar_delete_objects', summary: 'Delete up to 8 Cellar files for good. Only when you allow uploads and deletions of files.', group: 'cellar', writes: true },
 ];
 
 export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; description: string }[] = [
@@ -145,6 +149,11 @@ export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; descriptio
     group: 'databases',
     title: 'Query a database',
     description: 'One query at a time on the PostgreSQL, MySQL and Redis add-ons you selected. Off until you allow reading, and writing, for each engine on the selection page.',
+  },
+  {
+    group: 'cellar',
+    title: 'Cellar files',
+    description: 'List buckets and files, and get presigned links to download or upload files. Files never pass through the server. Each switch is off until you allow it on the selection page.',
   },
 ];
 
