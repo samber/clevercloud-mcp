@@ -17,6 +17,14 @@
 
 Clever Cloud MCP is an independent open source project. It uses the Clever Cloud API but is not affiliated with, endorsed by, or certified by Clever Cloud. "Clever Cloud" is a trademark of its owner.
 
+**See also:**
+
+- [Google Contacts MCP](https://google-contacts-mcp.samber.dev): Search, create, enrich and label your Google Contacts
+- [Google Meet MCP](https://google-meet-mcp.samber.dev): Ask about your Google Meet meetings: transcripts, smart notes, decisions
+- [Tesla Companion MCP](https://tesla-mcp.samber.dev): Read your Tesla battery, charging, location and Powerwall data, read-only
+- [Trakt MCP](https://trakt-mcp.samber.dev): Browse Trakt's catalog and manage your watchlist, history, ratings and lists
+- [WhatsApp MCP](https://whatsapp-mcp.samber.dev): Read your WhatsApp chats and, when enabled, send messages through a linked device
+
 ## 🛠️ Tools
 
 52 tools: 32 that only read, 17 that change applications, add-ons or Cellar files, and 3 that query a database. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
