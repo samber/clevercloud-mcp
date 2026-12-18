@@ -55,6 +55,11 @@ Run `check`, `test`, `build`, `verify` before every commit that touches `site/`.
 
 ## Rules
 
+- Brand surfaces move together, without waiting to be asked. When the logo (`public/favicon.svg`), the site name (`SITE_NAME`), the hero headline or its grey line, `SITE_SUMMARY` or any tagline changes, update all of these in the same commit:
+  - `public/og.png` and `public/og-optimized.png`: edit the text and demo of `scripts/og.mjs` to match the hero (headline, subline, first demo of `ChatDemo.astro`), run `node scripts/og.mjs && node scripts/optimize-images.mjs`, then look at the PNG and commit both. The PNG is not built, so a stale one stays live on every social preview. The sandbox renders with Liberation Sans (metric-compatible with Helvetica): regenerate an image only when its text or logo changed, since otherwise the diff is font noise.
+  - Page metadata: `OG_IMAGE_ALT` in `src/layouts/Base.astro`; the home `title` and `description` in `src/pages/index.astro` (title 60 characters at most, description 70 to 160); `SITE_SUMMARY`, the JSON-LD (`alternateName`, `applicationCategory`, `featureList`) and `src/data/llms.ts`; `public/manifest.json` (`name`, `short_name`, `description`).
+  - After a logo change: `node scripts/icons.mjs`, then the copies outside `site/` (see the `internal/brand/` rule below, plus `plugin/assets/icon.png` and `internal/tools/icon.go`).
+  - Outside `site/`: the README tagline and the descriptions in `plugin/*/` (bump the `version` of each plugin manifest you touch).
 - Facts on the site must match the code and the spec: tools (`internal/tools`), what is stored (README, `docs/security.md` "Data stored", `internal/store`), retention (`internal/jobs`), masking (`docs/security.md` "Secrets").
 - Removing the application at Clever Cloud does not delete our rows: a 401 keeps the user, and rows go with the 180-day purge or the operator's `disconnect`. Keep the privacy page saying so.
 - Example data is fictional. Never the owner's or a real person's data. The only real profile link is the operator's own LinkedIn (`OPERATOR_LINKEDIN`, footer), exempted by name in `check-dist.mjs`; `www.linkedin.com` is on its host allowlist for that link only.
