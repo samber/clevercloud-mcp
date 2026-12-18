@@ -71,11 +71,7 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 		return a, checkAccountLevel(op, g)
 	}
 
-	org := a.params[op.OrgParam]
-	if op.OrgArg {
-		org = a.org
-	}
-
+	org := orgOf(op, a)
 	orgRef := grants.Ref{Kind: grants.KindOrg, ID: org}
 
 	if op.ResourceParam == "" && !op.ResourceArg {
@@ -92,8 +88,8 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 	// The class and the organisation are checked before any lookup: a refusal there
 	// costs no request. An organisation-level write is refused by a resource
 	// selection (ErrResourceNotGranted), which is the resource check's job below.
-	if err := g.Allows(op.Class, orgRef); err != nil && !errors.Is(err, grants.ErrResourceNotGranted) {
-		return a, err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	if err := allowedBeforeLookup(g, op, orgRef); err != nil {
+		return a, err
 	}
 
 	kind, id, err := resourceOf(op, a)
@@ -111,6 +107,27 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 	}
 
 	return a, g.Allows(op.Class, grants.Ref{Org: org, Kind: kind, ID: id}) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+}
+
+// allowedBeforeLookup checks the class and the organisation of a call before any
+// lookup: a refusal there costs no request. A resource selection's refusal of an
+// organisation-level reference is left to the resource check.
+func allowedBeforeLookup(g *grants.Grant, op Op, orgRef grants.Ref) error {
+	if err := g.Allows(op.Class, orgRef); err != nil && !errors.Is(err, grants.ErrResourceNotGranted) {
+		return err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	}
+
+	return nil
+}
+
+// orgOf returns the organisation a call names: from the route, or from the call's
+// organisation argument for an Op.OrgArg operation.
+func orgOf(op Op, a callArgs) string {
+	if op.OrgArg {
+		return a.org
+	}
+
+	return a.params[op.OrgParam]
 }
 
 // orgLevelCall reports whether a call of an OrgLevelArg operation names the

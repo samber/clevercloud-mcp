@@ -482,23 +482,7 @@ func TestOperations_ProviderRoutesAreCheckedFromTheCall(t *testing.T) {
 		}
 
 		names = append(names, op.Name)
-
-		if !op.ResourceArg || op.ResourceKind != grants.KindAddon || !op.NotInSpec || op.OrgParam != "" || op.ResourceParam != "" || op.PreGrant || op.Catalog {
-			t.Errorf("%s: a provider route needs OrgArg + ResourceArg + NotInSpec and no path organisation or resource: %+v", op.Name, op)
-		}
-
-		if !slices.Equal(op.ExtraParams, []string{paramRealAddon}) || !strings.HasPrefix(op.PathTemplate, addonProvidersPath+"/") {
-			t.Errorf("%s: unexpected provider route %s", op.Name, op.PathTemplate)
-		}
-
-		read := op.Class == grants.ClassPostgresRead || op.Class == grants.ClassMySQLRead
-		if !read {
-			t.Errorf("%s: class %v is not a database read class", op.Name, op.Class)
-		}
-
-		if op.Method != http.MethodGet && op.Method != http.MethodPost {
-			t.Errorf("%s: unexpected method %s", op.Name, op.Method)
-		}
+		checkProviderRoute(t, op)
 	}
 
 	slices.Sort(names)
@@ -506,5 +490,31 @@ func TestOperations_ProviderRoutesAreCheckedFromTheCall(t *testing.T) {
 	want := []string{"mysql_create_readonly_user", "mysql_readonly_users", "postgresql_create_readonly_user", "postgresql_readonly_users"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("provider routes = %v, want %v", names, want)
+	}
+}
+
+func checkProviderRoute(t *testing.T, op Op) {
+	t.Helper()
+
+	if !op.ResourceArg || op.ResourceKind != grants.KindAddon || !op.NotInSpec || op.OrgParam != "" || op.ResourceParam != "" || op.PreGrant || op.Catalog {
+		t.Errorf("%s: a provider route needs OrgArg + ResourceArg + NotInSpec and no path organisation or resource: %+v", op.Name, op)
+	}
+
+	if !slices.Equal(op.ExtraParams, []string{paramRealAddon}) || !strings.HasPrefix(op.PathTemplate, addonProvidersPath+"/") {
+		t.Errorf("%s: unexpected provider route %s", op.Name, op.PathTemplate)
+	}
+
+	checkProviderRouteClass(t, op)
+}
+
+func checkProviderRouteClass(t *testing.T, op Op) {
+	t.Helper()
+
+	if op.Class != grants.ClassPostgresRead && op.Class != grants.ClassMySQLRead {
+		t.Errorf("%s: class %v is not a database read class", op.Name, op.Class)
+	}
+
+	if op.Method != http.MethodGet && op.Method != http.MethodPost {
+		t.Errorf("%s: unexpected method %s", op.Name, op.Method)
 	}
 }

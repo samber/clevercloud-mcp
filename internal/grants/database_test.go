@@ -45,7 +45,7 @@ func TestDatabaseClasses(t *testing.T) {
 				t.Parallel()
 
 				g := grantWith(tc.mutate)
-				assert.ErrorIs(t, g.Allows(tc.class, addonRef("orga_1", "addon_1")), tc.wantError)
+				require.ErrorIs(t, g.Allows(tc.class, addonRef("orga_1", "addon_1")), tc.wantError)
 			})
 		}
 	}
@@ -61,9 +61,9 @@ func TestDatabaseSwitchesAreIndependent(t *testing.T) {
 	mysqlRead, _, _ := grants.DatabaseClasses(grants.EngineMySQL)
 	redisRead, _, _ := grants.DatabaseClasses(grants.EngineRedis)
 
-	assert.ErrorIs(t, g.Allows(mysqlRead, addonRef("orga_1", "addon_1")), grants.ErrDatabaseDisabled)
-	assert.ErrorIs(t, g.Allows(mysqlWrite, addonRef("orga_1", "addon_1")), grants.ErrDatabaseWriteDisabled)
-	assert.ErrorIs(t, g.Allows(redisRead, addonRef("orga_1", "addon_1")), grants.ErrDatabaseDisabled)
+	require.ErrorIs(t, g.Allows(mysqlRead, addonRef("orga_1", "addon_1")), grants.ErrDatabaseDisabled)
+	require.ErrorIs(t, g.Allows(mysqlWrite, addonRef("orga_1", "addon_1")), grants.ErrDatabaseWriteDisabled)
+	require.ErrorIs(t, g.Allows(redisRead, addonRef("orga_1", "addon_1")), grants.ErrDatabaseDisabled)
 }
 
 // The add-on selection still applies on top of the engine switches.
@@ -79,15 +79,15 @@ func TestDatabaseClassHonoursTheSelection(t *testing.T) {
 
 	assert.NoError(t, g.Allows(read, addonRef("orga_1", "addon_1")))
 	assert.NoError(t, g.Allows(write, addonRef("orga_1", "addon_1")))
-	assert.ErrorIs(t, g.Allows(read, addonRef("orga_1", "addon_2")), grants.ErrResourceNotGranted)
-	assert.ErrorIs(t, g.Allows(write, addonRef("orga_1", "addon_2")), grants.ErrResourceNotGranted)
+	require.ErrorIs(t, g.Allows(read, addonRef("orga_1", "addon_2")), grants.ErrResourceNotGranted)
+	require.ErrorIs(t, g.Allows(write, addonRef("orga_1", "addon_2")), grants.ErrResourceNotGranted)
 
 	// An organisation-level reference cannot reach the data of every add-on.
-	assert.ErrorIs(t, g.Allows(read, orgRef("orga_1")), grants.ErrResourceNotGranted)
-	assert.ErrorIs(t, g.Allows(write, orgRef("orga_1")), grants.ErrResourceNotGranted)
+	require.ErrorIs(t, g.Allows(read, orgRef("orga_1")), grants.ErrResourceNotGranted)
+	require.ErrorIs(t, g.Allows(write, orgRef("orga_1")), grants.ErrResourceNotGranted)
 
-	g.OrgMode, g.Orgs = grants.ModeOnly, []string{"orga_2"}
-	assert.ErrorIs(t, g.Allows(read, addonRef("orga_1", "addon_1")), grants.ErrOrgNotGranted)
+	g.OrgMode, g.Orgs = grants.ModeOnly, []string{otherOrg}
+	require.ErrorIs(t, g.Allows(read, addonRef("orga_1", "addon_1")), grants.ErrOrgNotGranted)
 }
 
 func TestSetDatabaseNormalisesWriteWithoutRead(t *testing.T) {

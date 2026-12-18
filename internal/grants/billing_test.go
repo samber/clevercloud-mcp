@@ -8,6 +8,9 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
+// otherOrg is an organisation the tests leave out of a selection.
+const otherOrg = "orga_2"
+
 func orgRef(id string) grants.Ref { return grants.Ref{Kind: grants.KindOrg, ID: id} }
 
 func appRef(org, id string) grants.Ref { return grants.Ref{Org: org, Kind: grants.KindApp, ID: id} }
@@ -37,7 +40,7 @@ func TestBillingClass(t *testing.T) {
 			g.Access, g.BillingEnabled = grants.AccessRead, true
 		}), orgRef("orga_1"), nil},
 		{"org outside selection", grantWith(func(g *grants.Grant) {
-			g.BillingEnabled, g.OrgMode, g.Orgs = true, grants.ModeOnly, []string{"orga_2"}
+			g.BillingEnabled, g.OrgMode, g.Orgs = true, grants.ModeOnly, []string{otherOrg}
 		}), orgRef("orga_1"), grants.ErrOrgNotGranted},
 		{"allowed under a resource selection", grantWith(func(g *grants.Grant) {
 			g.BillingEnabled, g.ResourceMode = true, grants.ModeOnly
@@ -65,9 +68,9 @@ func TestCreateClass(t *testing.T) {
 		{"read-write", grantWith(func(*grants.Grant) {}), orgRef("orga_1"), nil},
 		{"under a resource selection", grantWith(func(g *grants.Grant) { g.ResourceMode = grants.ModeOnly }), orgRef("orga_1"), nil},
 		{"org outside selection", grantWith(func(g *grants.Grant) {
-			g.OrgMode, g.Orgs = grants.ModeOnly, []string{"orga_2"}
+			g.OrgMode, g.Orgs = grants.ModeOnly, []string{otherOrg}
 		}), orgRef("orga_1"), grants.ErrOrgNotGranted},
-		{"inconsistent org ref", grantWith(func(*grants.Grant) {}), grants.Ref{Org: "orga_2", Kind: grants.KindOrg, ID: "orga_1"}, grants.ErrOrgNotGranted},
+		{"inconsistent org ref", grantWith(func(*grants.Grant) {}), grants.Ref{Org: otherOrg, Kind: grants.KindOrg, ID: "orga_1"}, grants.ErrOrgNotGranted},
 	}
 
 	for _, tc := range tests {

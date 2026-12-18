@@ -46,7 +46,7 @@ func TestWall_ProviderRoutesAreRefusedBeforeAnyRequest(t *testing.T) {
 		}{
 			{"no grant", nil, nil, ErrNoGrant},
 			{"switch off", grantOf(grants.AccessRead, true, grants.ModeAll), nil, grants.ErrDatabaseDisabled},
-			{"organisation outside", on(func(g *grants.Grant) {
+			{caseOrgOutside, on(func(g *grants.Grant) {
 				g.OrgMode, g.Orgs = grants.ModeOnly, []string{foreignOrgID}
 			}), nil, grants.ErrOrgNotGranted},
 			{"no organisation named", on(nil), func(a callArgs) callArgs { a.org = ""; return a }, grants.ErrOrgNotGranted},

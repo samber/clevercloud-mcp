@@ -154,12 +154,8 @@ func (g Grant) classAllowed(c Class) error {
 	switch c {
 	case ClassRead, ClassSecret:
 		return nil
-	case ClassWrite:
-		if g.Access != AccessWrite {
-			return ErrReadOnly
-		}
-
-		return nil
+	case ClassWrite, ClassCreate:
+		return g.needsWrite()
 	case ClassMetrics:
 		if !g.MetricsEnabled {
 			return ErrMetricsDisabled
@@ -172,15 +168,9 @@ func (g Grant) classAllowed(c Class) error {
 		}
 
 		return nil
-	case ClassCreate:
-		if g.Access != AccessWrite {
-			return ErrReadOnly
-		}
-
-		return nil
 	case ClassDelete:
-		if g.Access != AccessWrite {
-			return ErrReadOnly
+		if err := g.needsWrite(); err != nil {
+			return err
 		}
 
 		if !g.DeleteEnabled {
@@ -188,21 +178,38 @@ func (g Grant) classAllowed(c Class) error {
 		}
 
 		return nil
-	case ClassPostgresRead:
-		return databaseRead(g.PostgresRead)
-	case ClassPostgresWrite:
-		return g.databaseWrite(g.PostgresWrite)
-	case ClassMySQLRead:
-		return databaseRead(g.MySQLRead)
-	case ClassMySQLWrite:
-		return g.databaseWrite(g.MySQLWrite)
-	case ClassRedisRead:
-		return databaseRead(g.RedisRead)
-	case ClassRedisWrite:
-		return g.databaseWrite(g.RedisWrite)
+	case ClassPostgresRead, ClassPostgresWrite, ClassMySQLRead, ClassMySQLWrite, ClassRedisRead, ClassRedisWrite:
+		return g.databaseClassAllowed(c)
 	default:
 		return ErrInvalidRequest
 	}
+}
+
+// needsWrite refuses a read-only connection.
+func (g Grant) needsWrite() error {
+	if g.Access != AccessWrite {
+		return ErrReadOnly
+	}
+
+	return nil
+}
+
+// databaseClassAllowed applies the switches of the database classes.
+func (g Grant) databaseClassAllowed(c Class) error {
+	for _, e := range Engines {
+		read, write, _ := DatabaseClasses(e)
+		onRead, onWrite := g.DatabaseSwitches(e)
+
+		if c == read {
+			return databaseRead(onRead)
+		}
+
+		if c == write {
+			return g.databaseWrite(onWrite)
+		}
+	}
+
+	return ErrInvalidRequest
 }
 
 // databaseRead applies an engine's read switch.

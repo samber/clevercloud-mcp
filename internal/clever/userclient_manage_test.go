@@ -310,7 +310,7 @@ func TestManage_CatalogReadsDecode(t *testing.T) {
 
 	providers, err := u.AddonProviders(ctx)
 	expectEqual(t, "providers", mustRead(t, providers, err), []clever.AddonProvider{{
-		ID: "postgresql-addon", Name: "PostgreSQL", Description: "Managed PostgreSQL", Status: "RELEASE",
+		ID: providerPostgres, Name: "PostgreSQL", Description: "Managed PostgreSQL", Status: "RELEASE",
 		Regions: []string{zoneParis}, Plans: []clever.AddonPlan{{ID: "plan_dev", Name: "DEV"}},
 	}})
 
@@ -416,7 +416,7 @@ func TestManage_UpdateKeepsEverySettingTheRequestDidNotMention(t *testing.T) {
 
 	ctx := context.Background()
 	settings := clevertest.Settings{Description: "the shop", ForceHTTPS: "ENABLED", StickySessions: true, CancelOnPush: true, Branch: "release"}
-	orgs := []clevertest.Org{{ID: orgA, Name: "Acme", Apps: []clevertest.App{{ID: appOne, Name: appOneName, Settings: settings, Env: map[string]string{"DB_PASSWORD": passwordValue}}}}}
+	orgs := []clevertest.Org{{ID: orgA, Name: orgNameAcme, Apps: []clevertest.App{{ID: appOne, Name: appOneName, Settings: settings, Env: map[string]string{"DB_PASSWORD": passwordValue}}}}}
 	h := newHarnessWith(t, orgs)
 	u := h.user(writeGrant([]string{appOne}, nil))
 
