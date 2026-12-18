@@ -602,6 +602,13 @@ func TestLoad_InvalidValues(t *testing.T) {
 		"zero in flight":     withArgs("--max-in-flight-requests=0"),
 		"negative in flight": withArgs("--max-in-flight-requests=-1"),
 		"metrics path slash": withArgs("--metrics-path=metrics"),
+		"db timeout zero":    withArgs("--db-query-timeout-seconds=0"),
+		"db timeout too big": withArgs("--db-query-timeout-seconds=46"),
+		"db rows zero":       withArgs("--db-max-rows=0"),
+		"db rows too big":    withArgs("--db-max-rows=1001"),
+		"db bytes zero":      withArgs("--db-max-result-bytes=0"),
+		"db bytes too big":   withArgs("--db-max-result-bytes=2097153"),
+		"db connections 0":   withArgs("--db-max-connections=0"),
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -878,6 +885,29 @@ func TestLoad_RateLimitGlobal(t *testing.T) {
 
 	if cfg.RateLimitGlobal != 7 {
 		t.Errorf("RateLimitGlobal = %d, want 7", cfg.RateLimitGlobal)
+	}
+}
+
+func TestLoad_DatabaseSettings(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(CmdServe, withArgs(), envFunc(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.DBQueryTimeoutSeconds != 15 || cfg.DBMaxRows != 1000 || cfg.DBMaxResultBytes != 512<<10 ||
+		cfg.DBMaxConnections != 20 || !cfg.DBRequireTLS {
+		t.Errorf("defaults = %d %d %d %d %v", cfg.DBQueryTimeoutSeconds, cfg.DBMaxRows, cfg.DBMaxResultBytes, cfg.DBMaxConnections, cfg.DBRequireTLS)
+	}
+
+	cfg, err = Load(CmdServe, withArgs("--db-max-rows=50"), envFunc(map[string]string{"DB_REQUIRE_TLS": "false", "DB_MAX_CONNECTIONS": "3"}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.DBMaxRows != 50 || cfg.DBRequireTLS || cfg.DBMaxConnections != 3 {
+		t.Errorf("overrides = %d %v %d", cfg.DBMaxRows, cfg.DBRequireTLS, cfg.DBMaxConnections)
 	}
 }
 

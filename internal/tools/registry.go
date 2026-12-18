@@ -85,6 +85,13 @@ func (s Spec) valid() bool {
 		return s.Access.writes()
 	case grants.ClassRead, grants.ClassSecret, grants.ClassMetrics, grants.ClassBilling, grants.ClassS3List, grants.ClassS3Get:
 		return !s.Access.writes()
+	case grants.ClassPostgresRead, grants.ClassMySQLRead, grants.ClassRedisRead:
+		// A database tool is listed by its engine's read switch and takes a mode: it
+		// is a Destroy tool, because its write mode changes data.
+		return s.Access == Destroy
+	case grants.ClassPostgresWrite, grants.ClassMySQLWrite, grants.ClassRedisWrite:
+		// Write mode is a mode of the tool, never the class a tool is listed under.
+		return false
 	}
 
 	return false

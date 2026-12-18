@@ -50,6 +50,15 @@ const (
 	// ClassDelete deletes an application or add-on; refused unless the delete
 	// switch is on, on top of read-write access.
 	ClassDelete
+	// The database classes query the data inside an add-on, one pair per engine.
+	// A read class needs the engine's read switch; a write class needs the
+	// engine's write switch on top of read-write access. Both name one add-on.
+	ClassPostgresRead
+	ClassPostgresWrite
+	ClassMySQLRead
+	ClassMySQLWrite
+	ClassRedisRead
+	ClassRedisWrite
 	// ClassS3List lists the buckets and the objects of a Cellar add-on; refused
 	// unless the S3 list switch is on.
 	ClassS3List
@@ -94,6 +103,12 @@ type Grant struct {
 	BillingEnabled bool
 	// DeleteEnabled allows ClassDelete operations, on top of AccessWrite.
 	DeleteEnabled bool
+	// The database switches choose what a connection may do inside the add-ons of
+	// each engine. A write switch is only valid with its read switch on (the
+	// store refuses the other combination) and, like every write, needs AccessWrite.
+	PostgresRead, PostgresWrite bool
+	MySQLRead, MySQLWrite       bool
+	RedisRead, RedisWrite       bool
 	// S3ListEnabled allows ClassS3List operations: the buckets and objects of a
 	// selected Cellar add-on can be listed.
 	S3ListEnabled bool
@@ -159,11 +174,7 @@ func (g Grant) classAllowed(c Class) error {
 	case ClassRead, ClassSecret:
 		return nil
 	case ClassWrite, ClassCreate:
-		if g.Access != AccessWrite {
-			return ErrReadOnly
-		}
-
-		return nil
+		return g.needsWrite()
 	case ClassMetrics:
 		if !g.MetricsEnabled {
 			return ErrMetricsDisabled
@@ -177,8 +188,8 @@ func (g Grant) classAllowed(c Class) error {
 
 		return nil
 	case ClassDelete:
-		if g.Access != AccessWrite {
-			return ErrReadOnly
+		if err := g.needsWrite(); err != nil {
+			return err
 		}
 
 		if !g.DeleteEnabled {
@@ -186,11 +197,62 @@ func (g Grant) classAllowed(c Class) error {
 		}
 
 		return nil
+	case ClassPostgresRead, ClassPostgresWrite, ClassMySQLRead, ClassMySQLWrite, ClassRedisRead, ClassRedisWrite:
+		return g.databaseClassAllowed(c)
 	case ClassS3List, ClassS3Get, ClassS3Write:
 		return g.s3Allowed(c)
 	default:
 		return ErrInvalidRequest
 	}
+}
+
+// needsWrite refuses a read-only connection.
+func (g Grant) needsWrite() error {
+	if g.Access != AccessWrite {
+		return ErrReadOnly
+	}
+
+	return nil
+}
+
+// databaseClassAllowed applies the switches of the database classes.
+func (g Grant) databaseClassAllowed(c Class) error {
+	for _, e := range Engines {
+		read, write, _ := DatabaseClasses(e)
+		onRead, onWrite := g.DatabaseSwitches(e)
+
+		if c == read {
+			return databaseRead(onRead)
+		}
+
+		if c == write {
+			return g.databaseWrite(onWrite)
+		}
+	}
+
+	return ErrInvalidRequest
+}
+
+// databaseRead applies an engine's read switch.
+func databaseRead(on bool) error {
+	if !on {
+		return ErrDatabaseDisabled
+	}
+
+	return nil
+}
+
+// databaseWrite applies an engine's write switch and the access level.
+func (g Grant) databaseWrite(on bool) error {
+	if g.Access != AccessWrite {
+		return ErrReadOnly
+	}
+
+	if !on {
+		return ErrDatabaseWriteDisabled
+	}
+
+	return nil
 }
 
 // s3Allowed applies the Cellar switch of an S3 class. Put and delete also need
@@ -205,8 +267,8 @@ func (g Grant) s3Allowed(c Class) error {
 	}
 
 	if c == ClassS3Write {
-		if g.Access != AccessWrite {
-			return ErrReadOnly
+		if err := g.needsWrite(); err != nil {
+			return err
 		}
 
 		if !g.S3WriteEnabled {
@@ -308,4 +370,63 @@ func (g Grant) FilterResources(org string, kind Kind, ids []string) []string {
 
 func (g Grant) valid() bool {
 	return validAccess(g.Access) && validMode(g.OrgMode) && validMode(g.ResourceMode)
+}
+
+// Engine is a kind of database an add-on can run.
+type Engine string
+
+const (
+	// EnginePostgreSQL is the PostgreSQL add-on.
+	EnginePostgreSQL Engine = "postgresql"
+	// EngineMySQL is the MySQL add-on.
+	EngineMySQL Engine = "mysql"
+	// EngineRedis is the Redis add-on.
+	EngineRedis Engine = "redis"
+)
+
+// Engines lists every engine, in the order the selection page shows them.
+var Engines = []Engine{EnginePostgreSQL, EngineMySQL, EngineRedis}
+
+// DatabaseClasses returns the read and write class of an engine; ok is false for
+// an unknown engine.
+func DatabaseClasses(e Engine) (read, write Class, ok bool) {
+	switch e {
+	case EnginePostgreSQL:
+		return ClassPostgresRead, ClassPostgresWrite, true
+	case EngineMySQL:
+		return ClassMySQLRead, ClassMySQLWrite, true
+	case EngineRedis:
+		return ClassRedisRead, ClassRedisWrite, true
+	default:
+		return 0, 0, false
+	}
+}
+
+// DatabaseSwitches returns the read and write switches of an engine.
+func (g Grant) DatabaseSwitches(e Engine) (read, write bool) {
+	switch e {
+	case EnginePostgreSQL:
+		return g.PostgresRead, g.PostgresWrite
+	case EngineMySQL:
+		return g.MySQLRead, g.MySQLWrite
+	case EngineRedis:
+		return g.RedisRead, g.RedisWrite
+	default:
+		return false, false
+	}
+}
+
+// SetDatabase sets both switches of an engine. A write without read is
+// normalised to no access at all: the pair is only valid read-first.
+func (g *Grant) SetDatabase(e Engine, read, write bool) {
+	read = read || write
+
+	switch e {
+	case EnginePostgreSQL:
+		g.PostgresRead, g.PostgresWrite = read, write
+	case EngineMySQL:
+		g.MySQLRead, g.MySQLWrite = read, write
+	case EngineRedis:
+		g.RedisRead, g.RedisWrite = read, write
+	}
 }

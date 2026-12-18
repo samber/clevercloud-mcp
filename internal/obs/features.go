@@ -117,7 +117,7 @@ const (
 )
 
 // GrantSwitches lists the values of the switch label of grant_switches_total.
-var GrantSwitches = []string{SwitchMetrics, SwitchBilling, SwitchDelete, SwitchS3List, SwitchS3Get, SwitchS3Write}
+var GrantSwitches = append([]string{SwitchMetrics, SwitchBilling, SwitchDelete, SwitchS3List, SwitchS3Get, SwitchS3Write}, DatabaseSwitches...)
 
 // Values of the result label of health_checks_total: the database probe's
 // state (ok, locked, timeout, error) or unauthorized for a request without the

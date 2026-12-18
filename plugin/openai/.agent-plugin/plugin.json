@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "clevercloud-mcp",
-  "version": "0.4.0",
-  "description": "See your Clever Cloud applications, add-ons, deployments, environment variable names, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables) and Cellar buckets (list, presigned links, delete files), from ChatGPT or Codex. Hosted MCP server with OAuth sign-in through your Clever Cloud account. Unofficial, not affiliated with Clever Cloud.",
+  "version": "0.5.0",
+  "description": "See your Clever Cloud applications, add-ons, deployments, environment variable names, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables) Cellar buckets (list, presigned links, delete files) and, if you allow it, PostgreSQL, MySQL and Redis add-ons (queries), from ChatGPT or Codex. Hosted MCP server with OAuth sign-in through your Clever Cloud account. Unofficial, not affiliated with Clever Cloud.",
   "author": {
     "name": "Samuel Berthe",
     "url": "https://github.com/samber"
@@ -12,7 +12,7 @@
   "interface": {
     "displayName": "Clever Cloud MCP",
     "shortDescription": "Check and manage your Clever Cloud apps",
-    "longDescription": "Ask your assistant which applications and add-ons you run on Clever Cloud, whether an application is running, what was deployed last, which environment variables it has, what its logs say and how much CPU, memory or disk it uses. You can also redeploy, restart, stop, start and scale applications, edit their domains and environment variables, and redeploy a commit. For Cellar buckets, it lists buckets and files and gives you presigned download or upload links: files never pass through the server. Variable values you write are never read back or logged. You sign in with your Clever Cloud account and choose which organisations and applications to share. Secret values are masked and log lines are scrubbed. Changes run at once and can interrupt an application or cost money, so the assistant asks first. Independent open source project, not affiliated with or endorsed by Clever Cloud.",
+    "longDescription": "Ask your assistant which applications and add-ons you run on Clever Cloud, whether an application is running, what was deployed last, which environment variables it has, what its logs say and how much CPU, memory or disk it uses. You can also redeploy, restart, stop, start and scale applications, edit their domains and environment variables, and redeploy a commit. For Cellar buckets, it lists buckets and files and gives you presigned download or upload links: files never pass through the server. If you allow it for an engine, it can also run one query at a time on your PostgreSQL, MySQL and Redis add-ons: reads use a read-only database user, and changing data needs a separate write permission. Variable values you write are never read back or logged. You sign in with your Clever Cloud account and choose which organisations and applications to share. Secret values are masked and log lines are scrubbed. Changes run at once and can interrupt an application or cost money, so the assistant asks first. Independent open source project, not affiliated with or endorsed by Clever Cloud.",
     "developerName": "Samuel Berthe",
     "websiteURL": "https://clevercloud-mcp.samber.dev",
     "supportURL": "https://github.com/samber/clevercloud-mcp/issues",

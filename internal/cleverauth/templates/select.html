@@ -80,6 +80,19 @@ escaped by html/template.
 <label class="option"><input type="checkbox" name="s3_write" value="on"{{if .Data.S3Write}} checked{{end}}><span><strong>Put and delete.</strong> Allow making a temporary upload link, which can replace a file, and deleting files. Needs read-write access. A deletion cannot be undone.</span></label>
 </fieldset>
 
+<fieldset class="field">
+<legend>Databases</legend>
+<p class="hint">Lets your assistant run one query at a time on the PostgreSQL, MySQL and Redis add-ons you selected above. It connects to the database for each query and sends you back the rows.</p>
+{{- range .Data.Databases}}
+<div class="dbrow">
+<p class="group-title name">{{.Label}}</p>
+<label class="option"><input type="radio" name="{{.Field}}" value="none"{{if .None}} checked{{end}}><span>No access</span></label>
+<label class="option"><input type="radio" name="{{.Field}}" value="read"{{if .Read}} checked{{end}}><span><strong>Read.</strong> Queries that only read, run with a read-only database user where Clever Cloud offers one.</span></label>
+<label class="option"><input type="radio" name="{{.Field}}" value="write"{{if .Write}} checked{{end}}><span><strong>Read and write.</strong> Queries that change data or structure, run as the add-on's owner. Needs read-write access above. A change cannot be undone.</span></label>
+</div>
+{{- end}}
+</fieldset>
+
 <p class="note">You can only change this selection by connecting again.</p>
 <div class="actions">
 <button class="button" type="submit">Allow</button>

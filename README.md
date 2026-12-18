@@ -19,7 +19,7 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 ## 🛠️ Tools
 
-49 tools: 32 that only read and 17 that change something. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
+52 tools: 32 that only read, 17 that change applications, add-ons or Cellar files, and 3 that query a database. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
 
 **Read: see what you run**
 
@@ -97,6 +97,16 @@ Files never pass through this server. The server reads the add-on's Cellar key f
 | `cellar_put_object_urls` | Presigned upload links for up to 50 files, which can overwrite a file. Needs "Put and delete" on.    |
 | `cellar_delete_objects`  | Delete up to 8 files from Cellar buckets for good. Needs "Put and delete" on.                        |
 
+**Databases: only for the engines you allow**
+
+| Tool               | What it does                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `query_postgresql` | Run one SQL statement on a PostgreSQL add-on. A read runs as Clever Cloud's read-only database user, in a read-only transaction.  |
+| `query_mysql`      | Run one SQL statement on a MySQL add-on. A read runs as Clever Cloud's read-only database user.                                   |
+| `query_redis`      | Run one Redis command, as an array, on a Redis add-on. A read must be on a fixed list of read commands; scripts and `KEYS` never. |
+
+Each call fetches the add-on's credentials from Clever Cloud, opens one connection, runs one statement or command and closes the connection. Nothing is pooled, cached or stored. The answer has one shape for the three engines: `columns`, `rows` as arrays, `row_count`, `rows_affected`, `truncated` and a `next_cursor` when a Redis scan continues. A read mode call (the default) never runs on the owner's credentials: if Clever Cloud's read-only user cannot be fetched or created, the call is refused. A `mode` of `write` needs the write permission of that engine and runs as the add-on's owner, so it can change or drop data.
+
 The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (4 to scale, 5 to start, set or delete variables, 10 for the others). Environment writes first read the application's environment, so that the old value of a replaced secret stays out of earlier logs.
 
 ## 🎛️ Fine-grained access control: you choose what each connection can reach
@@ -110,8 +120,9 @@ After you sign in to Clever Cloud, and before you return to your assistant, a se
 - **Credits and billing**: a switch, off by default. On, `get_credits`, `list_invoices` and `get_consumption` appear. Read-only: nothing is ever paid or changed.
 - **Deletions**: a switch, off by default, offered only with read-write access. On, `delete_applications` and `delete_addons` appear. A deletion cannot be undone.
 - **Cellar buckets (S3)**: three switches, all off by default. "List" shows `cellar_list_buckets` and `cellar_list_objects`; "Get" shows `cellar_head_objects` and `cellar_get_object_urls`; "Put and delete" shows `cellar_put_object_urls` and `cellar_delete_objects` and is offered only with read-write access. They apply to the Cellar add-ons inside the selection; no bucket-level selection exists.
+- **Databases**: for PostgreSQL, MySQL and Redis separately, none (default), read, or read and write. Read-and-write is offered only with read-write access. The tools only reach the add-ons inside your selection.
 
-The defaults are all organisations, all resources, read-only, metrics on, billing and deletions off. The selection belongs to that one connection: connecting ChatGPT and Claude gives two independent selections. To change a selection, disconnect the connector and connect again.
+The defaults are all organisations, all resources, read-only, metrics on, billing, deletions, Cellar and databases off. The selection belongs to that one connection: connecting ChatGPT and Claude gives two independent selections. To change a selection, disconnect the connector and connect again.
 
 The server checks the selection on every request it sends to Clever Cloud, before anything leaves. A tool that names an organisation, application or add-on outside the selection gets a refusal that says which part refused it.
 
@@ -122,7 +133,7 @@ The server checks the selection on every request it sends to Clever Cloud, befor
 - **Delete by surprise.** Deletions are off unless you tick them, and each call names the items it deletes.
 - **Sensitive actions.** No tool updates billing, members or SSH keys, and none pays an invoice.
 - **Read back a variable value.** `set_env_vars` writes a value and never returns it; its arguments are never logged. A variable written under a plain name (one without a secret-looking fragment) is not scrubbed from later logs. A secret that `set_env_vars` replaces or `delete_env_vars` removes stays scrubbed from earlier log lines for 24 hours (for everyone who reads that application's logs), in memory only.
-- **Run free-form queries.** Metrics come from a fixed list; logs from a bounded window.
+- **Run free-form queries on logs.** Logs come from a bounded window. Metrics take a PromQL query pinned to one resource. A database query runs only if you allowed that engine for the connection.
 
 ## 🚀 Getting started
 

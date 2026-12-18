@@ -29,6 +29,9 @@ var scopedPrefixes = []string{
 	"/v4/logs/organisations/{orgId}/",
 	"/v4/stats/organisations/{orgId}/",
 	"/v4/billing/organisations/{orgId}/",
+	// The add-on providers' own routes have no organisation in the path: their
+	// operations carry OrgArg, so the wall takes the organisation from the call.
+	"/v4/addon-providers/",
 }
 
 // organisationScoped reports whether op is a public catalog or sits under a route
@@ -57,9 +60,10 @@ func TestOperations_AllPathsAreOrganisationScoped(t *testing.T) {
 			t.Errorf("%s: %s must not use a /self route", op.Name, op.PathTemplate)
 		}
 
-		// Only the organisation list and the public catalogs have no organisation in their path.
+		// Only the organisation list, the public catalogs and the add-on provider
+		// routes (OrgArg) have no organisation in their path.
 		if op.OrgParam == "" {
-			if op.PathTemplate != orgListPath && !op.Catalog {
+			if op.PathTemplate != orgListPath && !op.Catalog && !op.OrgArg {
 				t.Errorf("%s: no OrgParam", op.Name)
 			}
 
@@ -107,7 +111,7 @@ func TestOperations_WriteOpsAreTheKnownSet(t *testing.T) {
 
 		// Any non-GET operation outside the sign-in must be a write, a create, a
 		// delete or the stats token.
-		if !slices.Contains(nonGetClasses, op.Class) && op.Method != http.MethodGet && !op.PreGrant {
+		if !slices.Contains(nonGetClasses, op.Class) && op.Method != http.MethodGet && !op.PreGrant && !op.OrgArg {
 			t.Errorf("%s: non-GET with class %v", op.Name, op.Class)
 		}
 	}
@@ -214,7 +218,7 @@ func TestOperations_OnlyAccountListAndCatalogsHaveNoOrganisation(t *testing.T) {
 	t.Parallel()
 
 	for _, op := range Operations {
-		if !op.PreGrant && !op.Catalog && op.OrgParam == "" && op.Name != "list_organisations" {
+		if !op.PreGrant && !op.Catalog && !op.OrgArg && op.OrgParam == "" && op.Name != "list_organisations" {
 			t.Errorf("%s: no organisation and not a catalog", op.Name)
 		}
 	}
@@ -336,9 +340,10 @@ func TestOperations_StatsTokenIsNotInSpec(t *testing.T) {
 			}
 		}
 
-		// The stats token and the billing reads are the only routes the OpenAPI file lacks.
-		if op.NotInSpec && op.Class != grants.ClassMetrics && op.Class != grants.ClassBilling {
-			t.Errorf("%s: only the stats token and the billing reads are NotInSpec", op.Name)
+		// The stats token, the billing reads and the add-on provider routes are the
+		// only routes the OpenAPI file lacks.
+		if op.NotInSpec && op.Class != grants.ClassMetrics && op.Class != grants.ClassBilling && !op.OrgArg {
+			t.Errorf("%s: only the stats token, the billing reads and the provider routes are NotInSpec", op.Name)
 		}
 
 		if op.Class == grants.ClassBilling && (!op.NotInSpec || op.Method != http.MethodGet) {
@@ -460,5 +465,56 @@ func TestOperationName(t *testing.T) {
 		if got != c.want || ok != c.ok {
 			t.Errorf("OperationName(%s %q) = %q, %v; want %q, %v", c.method, c.path, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// The add-on provider routes carry their organisation and add-on in the call, so
+// the wall can check both; the path holds only the provider's own add-on id. They
+// serve read-only database users, and the only non-GET among them creates one.
+func TestOperations_ProviderRoutesAreCheckedFromTheCall(t *testing.T) {
+	t.Parallel()
+
+	var names []string
+
+	for _, op := range Operations {
+		if !op.OrgArg {
+			continue
+		}
+
+		names = append(names, op.Name)
+		checkProviderRoute(t, op)
+	}
+
+	slices.Sort(names)
+
+	want := []string{"mysql_create_readonly_user", "mysql_readonly_users", "postgresql_create_readonly_user", "postgresql_readonly_users"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("provider routes = %v, want %v", names, want)
+	}
+}
+
+func checkProviderRoute(t *testing.T, op Op) {
+	t.Helper()
+
+	if !op.ResourceArg || op.ResourceKind != grants.KindAddon || !op.NotInSpec || op.OrgParam != "" || op.ResourceParam != "" || op.PreGrant || op.Catalog {
+		t.Errorf("%s: a provider route needs OrgArg + ResourceArg + NotInSpec and no path organisation or resource: %+v", op.Name, op)
+	}
+
+	if !slices.Equal(op.ExtraParams, []string{paramRealAddon}) || !strings.HasPrefix(op.PathTemplate, addonProvidersPath+"/") {
+		t.Errorf("%s: unexpected provider route %s", op.Name, op.PathTemplate)
+	}
+
+	checkProviderRouteClass(t, op)
+}
+
+func checkProviderRouteClass(t *testing.T, op Op) {
+	t.Helper()
+
+	if op.Class != grants.ClassPostgresRead && op.Class != grants.ClassMySQLRead {
+		t.Errorf("%s: class %v is not a database read class", op.Name, op.Class)
+	}
+
+	if op.Method != http.MethodGet && op.Method != http.MethodPost {
+		t.Errorf("%s: unexpected method %s", op.Name, op.Method)
 	}
 }

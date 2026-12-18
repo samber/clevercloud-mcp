@@ -91,6 +91,14 @@ type Deps struct {
 	// leaves.
 	Draining <-chan struct{}
 
+	// Databases tunes the database tools; the zero value means the real runner
+	// and the default limits.
+	Databases DatabaseConfig
+
+	// dbGate replaces the process-wide limit on database connections in flight;
+	// tests set it to hold slots and to fake the wait. Nil builds the default gate.
+	dbGate *slotGate
+
 	// onlyTools, when non-nil, registers just the named tools. Tests that call
 	// one tool set it: registering every tool remarshals every input schema,
 	// which costs minutes per suite under the race detector.
@@ -137,6 +145,8 @@ type Server struct {
 	retired *retiredStore
 	// logs bounds the log calls running at once; nil admits every call.
 	logs *logGate
+	// dbs bounds the database connections open at once; nil admits every call.
+	dbs *slotGate
 }
 
 // NewServer builds the MCP server with every catalog tool registered.
@@ -173,6 +183,7 @@ func newServer(deps Deps, groups []func(*Server)) *Server {
 		scrub:   newScrubCache(),
 		retired: newRetiredStore(),
 		logs:    cmp.Or(deps.logGate, newLogGate(maxConcurrentLogReads, time.After)),
+		dbs:     cmp.Or(deps.dbGate, newSlotGate(deps.Databases.maxConnections(), dbSlotWait, msgDBBusy, time.After)),
 		mcp: mcp.NewServer(&mcp.Implementation{Name: serverName, Title: serverTitle, Version: deps.Version, Icons: serverIcons()}, &mcp.ServerOptions{
 			Instructions: serverInstructions,
 			Logger:       deps.logger(),

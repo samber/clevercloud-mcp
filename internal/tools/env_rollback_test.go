@@ -510,11 +510,12 @@ func TestSetEnv_GrantAndRoutingFailuresLeakNothing(t *testing.T) {
 	})
 }
 
-func TestSetEnv_OnlyThisToolHidesItsArguments(t *testing.T) {
+func TestSetEnv_OnlyTheSecretToolsHideTheirArguments(t *testing.T) {
 	t.Parallel()
 
 	for _, spec := range NewServer(offlineDeps()).Specs() {
-		if want := spec.Name == toolSetEnvVars; spec.SensitiveInput != want {
+		// set_env_vars takes secret values; the database tools take statements that can hold some.
+		if want := slices.Contains([]string{toolSetEnvVars, toolQueryPostgreSQL, toolQueryMySQL, toolQueryRedis}, spec.Name); spec.SensitiveInput != want {
 			t.Errorf("%s: SensitiveInput = %v, want %v", spec.Name, spec.SensitiveInput, want)
 		}
 	}

@@ -10,12 +10,9 @@ import (
 
 // The organisations and add-on of the S3 table tests.
 const (
-	s3Org    = "orga_1"
-	otherOrg = "orga_2"
-	s3Addon  = "addon_1"
+	s3Org   = "orga_1"
+	s3Addon = "addon_1"
 )
-
-func addonRef(org, id string) grants.Ref { return grants.Ref{Org: org, Kind: grants.KindAddon, ID: id} }
 
 // TestS3Classes pins each S3 class against its switch, the access level and the
 // resource selection: the switch decides, a listed add-on is needed, and only the

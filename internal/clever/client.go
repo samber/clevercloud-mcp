@@ -126,6 +126,9 @@ type callArgs struct {
 	// with Op.ResourceArg; the wall checks them. Ignored by every other operation.
 	resource     string
 	resourceKind grants.Kind
+	// org names the organisation of an operation with Op.OrgArg; the wall checks
+	// it. Ignored by every other operation.
+	org string
 
 	// grant is the selection the call is checked against. Only a grant-bound
 	// UserClient (or its generated-client adapter) sets it; a call to an operation

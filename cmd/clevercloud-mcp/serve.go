@@ -363,6 +363,7 @@ func newApp(d appDeps) (*app, error) {
 		Logger:              d.log,
 		Metrics:             d.metrics,
 		Draining:            d.draining,
+		Databases:           databaseConfig(d.cfg),
 	})
 
 	selection := web.Route{Pattern: "POST " + selectPath, Handler: http.HandlerFunc(signIn.HandleSelection)}

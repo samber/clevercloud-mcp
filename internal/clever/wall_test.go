@@ -14,7 +14,12 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
-const testClientID = "client_1"
+const (
+	testClientID = "client_1"
+
+	// caseOrgOutside names the table row of a call on an organisation the grant leaves out.
+	caseOrgOutside = "organisation outside"
+)
 
 // testGrant allows everything: tests of other behaviour use it so the wall lets
 // every call through.
@@ -159,7 +164,7 @@ func TestWall_MetricsClass(t *testing.T) {
 		{"granted resource under a selection", grantOf(grants.AccessRead, true, grants.ModeOnly), grants.KindApp, testAppID, nil, 1},
 		{"ungranted resource under a selection", grantOf(grants.AccessRead, true, grants.ModeOnly), grants.KindApp, "app_other", grants.ErrResourceNotGranted, 0},
 		{"no resource named", grantOf(grants.AccessRead, true, grants.ModeAll), "", "", grants.ErrInvalidRequest, 0},
-		{"organisation outside", other, grants.KindApp, testAppID, grants.ErrOrgNotGranted, 0},
+		{caseOrgOutside, other, grants.KindApp, testAppID, grants.ErrOrgNotGranted, 0},
 		{"allowed", grantOf(grants.AccessRead, true, grants.ModeAll), grants.KindApp, testAppID, nil, 1},
 	}
 

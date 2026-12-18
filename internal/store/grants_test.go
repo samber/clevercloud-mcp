@@ -657,3 +657,62 @@ func TestAddGrantItem_Refusals(t *testing.T) {
 		t.Fatalf("a refused add changed the apps: %v", got.Apps)
 	}
 }
+
+// The database switches round-trip, replace and default off; a write switch
+// without its read switch is refused before any write.
+func TestSaveGrant_DatabaseSwitches(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u-db-switches")
+
+	g := sampleGrant(uid, "c1")
+	g.SetDatabase(grants.EnginePostgreSQL, true, true)
+	g.SetDatabase(grants.EngineRedis, true, false)
+
+	if err := s.SaveGrant(ctx, g); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	want := map[grants.Engine][2]bool{
+		grants.EnginePostgreSQL: {true, true},
+		grants.EngineMySQL:      {false, false},
+		grants.EngineRedis:      {true, false},
+	}
+
+	for engine, w := range want {
+		if r, wr := got.DatabaseSwitches(engine); r != w[0] || wr != w[1] {
+			t.Fatalf("%s switches = %v/%v, want %v/%v", engine, r, wr, w[0], w[1])
+		}
+	}
+
+	// A replace without the switches turns them off.
+	plain := sampleGrant(uid, "c1")
+	if err := s.SaveGrant(ctx, plain); err != nil {
+		t.Fatalf("SaveGrant replace: %v", err)
+	}
+
+	if got, err = s.GrantFor(ctx, uid, "c1"); err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	for _, e := range grants.Engines {
+		if r, w := got.DatabaseSwitches(e); r || w {
+			t.Fatalf("%s switches survived a replace", e)
+		}
+	}
+
+	// Write without read never reaches the database.
+	bad := sampleGrant(uid, "c2")
+	bad.MySQLWrite = true
+
+	if err := s.SaveGrant(ctx, bad); err == nil {
+		t.Fatal("SaveGrant accepted a write switch without its read switch")
+	}
+}

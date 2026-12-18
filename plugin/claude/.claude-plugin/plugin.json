@@ -1,8 +1,8 @@
 {
   "name": "clevercloud-mcp",
   "displayName": "Clever Cloud MCP",
-  "version": "0.4.0",
-  "description": "See your Clever Cloud applications, add-ons, deployments, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables) and Cellar buckets (list, presigned links, delete files), from Claude. Unofficial, not affiliated with Clever Cloud.",
+  "version": "0.5.0",
+  "description": "See your Clever Cloud applications, add-ons, deployments, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables), Cellar buckets (list, presigned links, delete files) and, if you allow it, PostgreSQL, MySQL and Redis add-ons (queries), from Claude. Unofficial, not affiliated with Clever Cloud.",
   "author": {
     "name": "Samuel Berthe",
     "url": "https://github.com/samber"
@@ -14,5 +14,5 @@
   "documentationUrl": "https://clevercloud-mcp.samber.dev",
   "termsOfServiceUrl": "https://clevercloud-mcp.samber.dev/terms",
   "license": "MIT",
-  "keywords": ["clever-cloud", "paas", "deployments", "logs", "metrics", "cellar", "s3", "mcp"]
+  "keywords": ["clever-cloud", "paas", "deployments", "logs", "metrics", "cellar", "s3", "databases", "mcp"]
 }

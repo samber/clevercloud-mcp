@@ -32,7 +32,7 @@ func validAppCreate() clever.ApplicationCreate {
 }
 
 func validAddonCreate() clever.AddonCreate {
-	return clever.AddonCreate{Name: "new-db", ProviderID: "postgresql-addon", Plan: "dev", Region: zoneParis}
+	return clever.AddonCreate{Name: "new-db", ProviderID: providerPostgres, Plan: "dev", Region: zoneParis}
 }
 
 // deleteGrant is a read-write grant over every organisation and resource, with

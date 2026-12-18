@@ -34,9 +34,12 @@ const (
 	msgNotGrantedMetrics  = "metrics are turned off for this connection; this can only be changed by reconnecting the connector"
 	msgNotGrantedBilling  = "credits and billing are turned off for this connection; this can only be changed by reconnecting the connector"
 	msgNotGrantedDelete   = "deleting applications and add-ons is turned off for this connection; this can only be changed by reconnecting the connector"
-	msgNotGrantedS3List   = "listing Cellar buckets and objects is turned off for this connection; this can only be changed by reconnecting the connector"
-	msgNotGrantedS3Get    = "reading Cellar objects is turned off for this connection; this can only be changed by reconnecting the connector"
-	msgNotGrantedS3Write  = "uploading and deleting Cellar objects is turned off for this connection; this can only be changed by reconnecting the connector"
+	// The database messages: reading is the engine's first switch, writing its second.
+	msgNotGrantedDatabase      = "queries on this kind of database are turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedDatabaseWrite = "writing to this kind of database is turned off for this connection (read mode still works); this can only be changed by reconnecting the connector"
+	msgNotGrantedS3List        = "listing Cellar buckets and objects is turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedS3Get         = "reading Cellar objects is turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedS3Write       = "uploading and deleting Cellar objects is turned off for this connection; this can only be changed by reconnecting the connector"
 
 	// The Cellar messages never carry a bucket, a key or a host: tool errors are
 	// logged and shown to the user.
@@ -121,6 +124,12 @@ const (
 	// errorClassScrubOverflow marks a log read refused because the values to hide
 	// outnumbered what the scrubber holds.
 	errorClassScrubOverflow = "scrub_overflow"
+	// Database tool classes: the database refused the login, could not be reached,
+	// ran out of time, or the provider gave no read-only user.
+	errorClassDBAuth        = "db_auth"
+	errorClassDBUnreachable = "db_unreachable"
+	errorClassDBTimeout     = "db_timeout"
+	errorClassDBReadOnly    = "db_no_read_only_user"
 	// Unreachable classes, from the network cause.
 	errorClassTimeout     = "timeout"
 	errorClassDNS         = "dns"
@@ -210,6 +219,8 @@ var grantRefusals = []struct {
 	{grants.ErrMetricsDisabled, msgNotGrantedMetrics},
 	{grants.ErrBillingDisabled, msgNotGrantedBilling},
 	{grants.ErrDeleteDisabled, msgNotGrantedDelete},
+	{grants.ErrDatabaseDisabled, msgNotGrantedDatabase},
+	{grants.ErrDatabaseWriteDisabled, msgNotGrantedDatabaseWrite},
 	{grants.ErrS3ListDisabled, msgNotGrantedS3List},
 	{grants.ErrS3GetDisabled, msgNotGrantedS3Get},
 	{grants.ErrS3WriteDisabled, msgNotGrantedS3Write},

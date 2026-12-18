@@ -68,7 +68,7 @@ func TestWall_BillingClass(t *testing.T) {
 	runWallCases(t, []string{"get_credits", "list_invoices"}, map[string]string{orgParamV4: testOrgID}, []wallCase{
 		{"switch off", switched(grants.AccessWrite, grants.ModeAll, false, true), grants.ErrBillingDisabled, 0},
 		{caseNoGrant, nil, ErrNoGrant, 0},
-		{"organisation outside", foreign, grants.ErrOrgNotGranted, 0},
+		{caseOrgOutside, foreign, grants.ErrOrgNotGranted, 0},
 		{"switch on, read-only", switched(grants.AccessRead, grants.ModeAll, true, false), nil, 1},
 		// Billing is organisation-wide: a resource selection does not block it.
 		{"switch on under a resource selection", switched(grants.AccessRead, grants.ModeOnly, true, false), nil, 1},
@@ -83,7 +83,7 @@ func TestWall_CreateClass(t *testing.T) {
 	runWallCases(t, []string{"create_application", "create_addon"}, map[string]string{orgParamV2: testOrgID}, []wallCase{
 		{"read-only", switched(grants.AccessRead, grants.ModeAll, true, true), grants.ErrReadOnly, 0},
 		{caseNoGrant, nil, ErrNoGrant, 0},
-		{"organisation outside", foreign, grants.ErrOrgNotGranted, 0},
+		{caseOrgOutside, foreign, grants.ErrOrgNotGranted, 0},
 		{"read-write", switched(grants.AccessWrite, grants.ModeAll, false, false), nil, 1},
 		// A new resource is in nobody's list yet: a selection must not block the create.
 		{"read-write under a resource selection", switched(grants.AccessWrite, grants.ModeOnly, false, false), nil, 1},

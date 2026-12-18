@@ -35,15 +35,19 @@ const (
 	classMetricsDisabled = "metrics_disabled"
 	classBillingDisabled = "billing_disabled"
 	classDeleteDisabled  = "delete_disabled"
-	classS3ListDisabled  = "s3_list_disabled"
-	classS3GetDisabled   = "s3_get_disabled"
-	classS3WriteDisabled = "s3_write_disabled"
-	classOrganisation    = "organisation"
-	classResource        = "resource"
-	classInvalid         = "invalid_request"
-	classAddonLookup     = "addon_lookup"
-	classUpstreamAuth    = "upstream_auth"
-	classOther           = "other"
+	// classDatabaseDisabled is a database engine's read switch off; the write
+	// switch off is classDatabaseWriteDisabled.
+	classDatabaseDisabled      = "database_disabled"
+	classDatabaseWriteDisabled = "database_write_disabled"
+	classS3ListDisabled        = "s3_list_disabled"
+	classS3GetDisabled         = "s3_get_disabled"
+	classS3WriteDisabled       = "s3_write_disabled"
+	classOrganisation          = "organisation"
+	classResource              = "resource"
+	classInvalid               = "invalid_request"
+	classAddonLookup           = "addon_lookup"
+	classUpstreamAuth          = "upstream_auth"
+	classOther                 = "other"
 )
 
 var opGetAddon = mustOp("get_addon")
@@ -70,11 +74,11 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 		return a, checkLookup(op, a)
 	}
 
-	if op.OrgParam == "" {
+	if op.OrgParam == "" && !op.OrgArg {
 		return a, checkAccountLevel(op, g)
 	}
 
-	org := a.params[op.OrgParam]
+	org := orgOf(op, a)
 	orgRef := grants.Ref{Kind: grants.KindOrg, ID: org}
 
 	if op.ResourceParam == "" && !op.ResourceArg {
@@ -91,8 +95,8 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 	// The class and the organisation are checked before any lookup: a refusal there
 	// costs no request. An organisation-level write is refused by a resource
 	// selection (ErrResourceNotGranted), which is the resource check's job below.
-	if err := g.Allows(op.Class, orgRef); err != nil && !errors.Is(err, grants.ErrResourceNotGranted) {
-		return a, err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	if err := allowedBeforeLookup(g, op, orgRef); err != nil {
+		return a, err
 	}
 
 	kind, id, err := resourceOf(op, a)
@@ -112,6 +116,27 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 	return a, g.Allows(op.Class, grants.Ref{Org: org, Kind: kind, ID: id}) //nolint:wrapcheck // callers match the grants errors with errors.Is.
 }
 
+// allowedBeforeLookup checks the class and the organisation of a call before any
+// lookup: a refusal there costs no request. A resource selection's refusal of an
+// organisation-level reference is left to the resource check.
+func allowedBeforeLookup(g *grants.Grant, op Op, orgRef grants.Ref) error {
+	if err := g.Allows(op.Class, orgRef); err != nil && !errors.Is(err, grants.ErrResourceNotGranted) {
+		return err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	}
+
+	return nil
+}
+
+// orgOf returns the organisation a call names: from the route, or from the call's
+// organisation argument for an Op.OrgArg operation.
+func orgOf(op Op, a callArgs) string {
+	if op.OrgArg {
+		return a.org
+	}
+
+	return a.params[op.OrgParam]
+}
+
 // orgLevelCall reports whether a call of an OrgLevelArg operation names the
 // organisation kind and no resource.
 func orgLevelCall(op Op, a callArgs) bool {
@@ -128,6 +153,12 @@ func resourceOf(op Op, a callArgs) (grants.Kind, string, error) {
 	}
 
 	if a.resourceKind != grants.KindApp && a.resourceKind != grants.KindAddon && a.resourceKind != "" {
+		return "", "", grants.ErrInvalidRequest
+	}
+
+	// An operation that fixes its kind (the add-on provider routes) takes no other:
+	// the id checked must be an id of the kind the route acts on.
+	if op.ResourceKind != "" && a.resourceKind != op.ResourceKind {
 		return "", "", grants.ErrInvalidRequest
 	}
 
@@ -278,6 +309,8 @@ var wallClassByError = []struct {
 	{grants.ErrMetricsDisabled, classMetricsDisabled},
 	{grants.ErrBillingDisabled, classBillingDisabled},
 	{grants.ErrDeleteDisabled, classDeleteDisabled},
+	{grants.ErrDatabaseDisabled, classDatabaseDisabled},
+	{grants.ErrDatabaseWriteDisabled, classDatabaseWriteDisabled},
 	{grants.ErrS3ListDisabled, classS3ListDisabled},
 	{grants.ErrS3GetDisabled, classS3GetDisabled},
 	{grants.ErrS3WriteDisabled, classS3WriteDisabled},
