@@ -93,8 +93,8 @@ export const TOOLS: readonly Tool[] = [
   { name: 'list_env', summary: 'The environment variable names of one application, with secret-looking values masked.', group: 'diagnose' },
   { name: 'compare_environments', summary: 'The variable names of two applications compared: only in one, only in the other, in both. Never values.', group: 'diagnose' },
   { name: 'health_report', summary: 'Up to 10 applications of one organisation checked at once, with the ones that have a problem.', group: 'diagnose' },
-  { name: 'list_metrics', summary: 'The metrics query_metrics can answer, with units, ranges, steps and example PromQL queries, when the connection allows metrics.', group: 'diagnose' },
-  { name: 'query_metrics', summary: 'CPU, memory, disk or network of an application or add-on over 1 hour to 7 days, or any PromQL query limited to that resource, when the connection allows metrics.', group: 'diagnose' },
+  { name: 'list_metrics', summary: 'The metric names of an organisation or of one application or add-on, with type and help, plus ranges, steps and example PromQL queries, when the connection allows metrics.', group: 'diagnose' },
+  { name: 'query_metrics', summary: 'A PromQL query limited to one application or add-on, a value now or a trend of up to 7 days, over the names of list_metrics, when the connection allows metrics.', group: 'diagnose' },
 
   // What changes something: read-write connections only.
   { name: 'redeploy_applications', summary: 'Rebuild up to 10 applications from scratch on their current commit, without the build cache.', group: 'change' },

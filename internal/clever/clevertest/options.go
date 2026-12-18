@@ -8,6 +8,7 @@ type Option func(*config)
 type config struct {
 	endlessLogs   bool
 	foreignSeries bool
+	metricNames   []string
 	authorizeUser string
 	status        map[string]int
 	methodStatus  map[string]int
@@ -41,6 +42,12 @@ func newConfig(opts []Option) config {
 // WithEndlessLogs makes every log stream keep producing lines until the client
 // disconnects, instead of ending with END_OF_STREAM.
 func WithEndlessLogs() Option { return func(c *config) { c.endlessLogs = true } }
+
+// WithMetricNames sets the metric names the fake proxy lists (default
+// DefaultMetricNames).
+func WithMetricNames(names ...string) Option {
+	return func(c *config) { c.metricNames = append([]string{}, names...) }
+}
 
 // WithForeignSeries makes every metrics answer carry one more series, for an
 // application that is not in the query's selectors (ForeignAppID), so a caller

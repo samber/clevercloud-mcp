@@ -165,6 +165,71 @@ func (s *Server) handlePromQL(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// DefaultMetricNames are the names the fake proxy lists unless WithMetricNames
+// says otherwise.
+func DefaultMetricNames() []string {
+	return []string{"cpu_usage_percent", "disk_used_percent", "mem_used_percent", "net_rx_bytes_rate", "net_tx_bytes_rate"}
+}
+
+// UnlistedMetricName is a name the metadata route knows and the name listing
+// does not: a client must never show it.
+const UnlistedMetricName = "unlisted_metric"
+
+// metricsToken checks the stats token of a proxy request, answering 401 itself
+// when it is missing, unknown or expired.
+func (s *Server) metricsToken(w http.ResponseWriter, r *http.Request) bool {
+	_, token, ok := r.BasicAuth()
+
+	s.mu.Lock()
+	state, known := s.metricsTokens[token]
+	s.mu.Unlock()
+
+	if !ok || !known || time.Now().After(state.expires) {
+		writeError(w, http.StatusUnauthorized, "invalid or expired metrics token")
+
+		return false
+	}
+
+	return true
+}
+
+// handleMetricNames is GET /promql/api/v1/label/__name__/values. It lists the
+// configured names whatever match[] says, like a proxy that ignores the
+// selector, so a test sees what the client does about it.
+func (s *Server) handleMetricNames(w http.ResponseWriter, r *http.Request) {
+	if !s.metricsToken(w, r) {
+		return
+	}
+
+	names := s.cfg.metricNames
+	if names == nil {
+		names = DefaultMetricNames()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{keyStatus: "success", "data": names})
+}
+
+// handleMetricMetadata is GET /promql/api/v1/metadata: a gauge entry with a help
+// text for every configured name and for UnlistedMetricName.
+func (s *Server) handleMetricMetadata(w http.ResponseWriter, r *http.Request) {
+	if !s.metricsToken(w, r) {
+		return
+	}
+
+	names := s.cfg.metricNames
+	if names == nil {
+		names = DefaultMetricNames()
+	}
+
+	data := map[string]any{}
+
+	for _, n := range append([]string{UnlistedMetricName}, names...) {
+		data[n] = []any{map[string]any{keyType: "gauge", "help": "help of " + n, "unit": ""}}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{keyStatus: "success", "data": data})
+}
+
 // selectedLabels reads the app_id and owner_id selectors of a query. An owner
 // selector wins over the token's organisation; a regex selector with
 // alternatives ("a|b") names several applications.

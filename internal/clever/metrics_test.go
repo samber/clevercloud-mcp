@@ -1,15 +1,18 @@
 package clever_test
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
+
+// quoteInjection is an organisation id that tries to close a quote in a selector.
+const quoteInjection = `o",x="`
 
 func metricsClient(t *testing.T, g grants.Grant, opts ...clevertest.Option) (*clever.UserClient, *clevertest.Server) {
 	t.Helper()
@@ -40,13 +43,19 @@ func countOps(srv *clevertest.Server, op string) int {
 	return n
 }
 
+// queryCPU is the cheapest call that mints a stats token and reads the proxy: an
+// instant query over one series name.
+func queryCPU(ctx context.Context, u *clever.UserClient, org, id string) (clever.MetricsResult, error) {
+	return u.QueryPromQL(ctx, org, grants.KindApp, id, clever.PromQuery{Query: cpuSeries})
+}
+
 func TestMetrics_TokenIsReusedPerOrgAndResource(t *testing.T) {
 	t.Parallel()
 
 	u, srv := metricsClient(t, metricsGrant())
 
 	for range 3 {
-		if _, err := u.Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); err != nil {
+		if _, err := queryCPU(t.Context(), u, orgA, appOne); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,7 +64,7 @@ func TestMetrics_TokenIsReusedPerOrgAndResource(t *testing.T) {
 		t.Errorf("%d token requests for 3 queries, want 1", n)
 	}
 
-	if _, err := u.Metrics(t.Context(), orgB, appForgn, clever.MetricCPU, time.Hour); err != nil {
+	if _, err := queryCPU(t.Context(), u, orgB, appForgn); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,17 +87,12 @@ func TestMetrics_RefusalsSendNothing(t *testing.T) {
 		grant grants.Grant
 		org   string
 		id    string
-		m     clever.Metric
-		rng   time.Duration
 		want  error
 	}{
-		{"metrics off", off, orgA, appOne, clever.MetricCPU, time.Hour, grants.ErrMetricsDisabled},
-		{"resource selection", only, orgA, appOne, clever.MetricCPU, time.Hour, grants.ErrResourceNotGranted},
-		{"quote in id", metricsGrant(), orgA, `a"} or {x="1`, clever.MetricCPU, time.Hour, grants.ErrInvalidRequest},
-		{"quote in org", metricsGrant(), `o",x="`, appOne, clever.MetricCPU, time.Hour, grants.ErrInvalidRequest},
-		{"unknown metric", metricsGrant(), orgA, appOne, "gpu", time.Hour, grants.ErrInvalidRequest},
-		{"no range", metricsGrant(), orgA, appOne, clever.MetricCPU, 0, grants.ErrInvalidRequest},
-		{"range too long", metricsGrant(), orgA, appOne, clever.MetricCPU, clever.MaxMetricsRange + time.Second, grants.ErrInvalidRequest},
+		{"metrics off", off, orgA, appOne, grants.ErrMetricsDisabled},
+		{"resource selection", only, orgA, appOne, grants.ErrResourceNotGranted},
+		{"quote in id", metricsGrant(), orgA, `a"} or {x="1`, clever.ErrInvalidQuery},
+		{"quote in org", metricsGrant(), quoteInjection, appOne, clever.ErrInvalidQuery},
 	}
 
 	for _, tc := range cases {
@@ -97,7 +101,7 @@ func TestMetrics_RefusalsSendNothing(t *testing.T) {
 
 			u, srv := metricsClient(t, tc.grant)
 
-			if _, err := u.Metrics(t.Context(), tc.org, tc.id, tc.m, tc.rng); !errors.Is(err, tc.want) {
+			if _, err := queryCPU(t.Context(), u, tc.org, tc.id); !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
 
@@ -116,7 +120,7 @@ func TestMetrics_GrantedResourceUnderASelectionIsServed(t *testing.T) {
 
 	u, srv := metricsClient(t, g, clevertest.WithForeignSeries())
 
-	res, err := u.ResourceMetrics(t.Context(), orgA, grants.KindApp, appOne, clever.MetricCPU, time.Hour)
+	res, err := queryCPU(t.Context(), u, orgA, appOne)
 	if err != nil || len(res.Series) != 1 || res.Dropped != 1 {
 		t.Fatalf("result %+v, err %v", res, err)
 	}
@@ -131,31 +135,12 @@ func TestMetrics_SeriesOutsideTheRequestAreDropped(t *testing.T) {
 
 	u, _ := metricsClient(t, metricsGrant(), clevertest.WithForeignSeries())
 
-	res, err := u.ResourceMetrics(t.Context(), orgA, grants.KindApp, appOne, clever.MetricMemory, time.Hour)
+	res, err := queryCPU(t.Context(), u, orgA, appOne)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if len(res.Series) != 1 || res.Series[0].AppID != appOne || res.Dropped != 1 || len(res.Series[0].Points) != 1 {
 		t.Errorf("result = %+v", res)
-	}
-}
-
-func TestMetrics_NamesAreFixed(t *testing.T) {
-	t.Parallel()
-
-	names := clever.MetricNames()
-	if len(names) != 5 {
-		t.Fatalf("names = %v", names)
-	}
-
-	for _, n := range names {
-		if m, ok := clever.ParseMetric(string(n)); !ok || m != n {
-			t.Errorf("ParseMetric(%q) = %q, %v", n, m, ok)
-		}
-	}
-
-	if _, ok := clever.ParseMetric("cpu{x}"); ok {
-		t.Error("an unlisted name parsed")
 	}
 }

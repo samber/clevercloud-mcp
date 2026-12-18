@@ -8,24 +8,24 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
 const (
-	argMetric = "metric"
-	argRange  = "range"
+	argRange = "range"
 
-	metricCPU = "cpu"
+	// cpuSeriesName is a metric name the fake proxy lists.
+	cpuSeriesName = "cpu_usage_percent"
 
 	opPromQL     = "promql_query"
 	opStatsToken = "stats_token"
 )
 
 func metricArgs(extra obj) obj {
-	args := obj{argOrg: orgA, argApp: appOne, argMetric: metricCPU, argRange: "1h"}
+	args := obj{argOrg: orgA, argApp: appOne, argQuery: cpuSeriesName}
 	maps.Copy(args, extra)
 
 	return args
@@ -49,7 +49,7 @@ func promQueries(t *testing.T, h *harness) []string {
 	return out
 }
 
-func TestQueryMetrics_TemplatesUseGrantIDs(t *testing.T) {
+func TestQueryMetrics_QueriesUseGrantIDs(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t, withOnlyTools(toolQueryMetrics))
@@ -60,9 +60,8 @@ func TestQueryMetrics_TemplatesUseGrantIDs(t *testing.T) {
 
 	queries := promQueries(t, h)
 
-	const want = `avg_over_time(cpu_usage_percent{owner_id="orga_1",app_id="app_1"}[3600s])`
-	if len(queries) != 1 || queries[0] != want {
-		t.Fatalf("queries = %q, want [%q]", queries, want)
+	if len(queries) != 1 || !strings.Contains(queries[0], `owner_id="orga_1"`) || !strings.Contains(queries[0], `app_id="app_1"`) {
+		t.Fatalf("queries = %q, want one pinned to orga_1 and app_1", queries)
 	}
 
 	if series := list(t, out, "series"); len(series) != 1 {
@@ -73,7 +72,7 @@ func TestQueryMetrics_TemplatesUseGrantIDs(t *testing.T) {
 	for name, args := range map[string]obj{
 		"quote in the app id": metricArgs(obj{argApp: `app_1"} or {owner_id=~".+"`}),
 		"selector in the org": metricArgs(obj{argOrg: `orga_1",app_id=~".*`}),
-		"free metric":         metricArgs(obj{argMetric: `up{app_id=~".+"}`}),
+		"free metric":         metricArgs(obj{argQuery: `up{app_id=~".+"}`}),
 		"free range":          metricArgs(obj{argRange: "1h] or vector(1) #"}),
 	} {
 		h.failText(toolQueryMetrics, args)
@@ -89,7 +88,7 @@ func TestQueryMetrics_AddonUsesItsPublicID(t *testing.T) {
 
 	h := newHarness(t, withOnlyTools(toolQueryMetrics))
 
-	h.ok(toolQueryMetrics, obj{argOrg: orgA, argAddon: realAddonID, argMetric: "memory"}, nil)
+	h.ok(toolQueryMetrics, obj{argOrg: orgA, argAddon: realAddonID, argQuery: "mem_used_percent"}, nil)
 
 	queries := promQueries(t, h)
 	if len(queries) != 1 || !strings.Contains(queries[0], `app_id="`+addonOne+`"`) || strings.Contains(queries[0], "real_1") {
@@ -145,7 +144,7 @@ func TestQueryMetrics_DisabledMintsNoToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := uc.Metrics(context.Background(), orgA, appOne, "cpu", time.Hour); err == nil {
+	if _, err := uc.QueryPromQL(context.Background(), orgA, grants.KindApp, appOne, clever.PromQuery{Query: cpuSeriesName}); err == nil {
 		t.Error("the client served metrics with metrics off")
 	}
 
@@ -161,7 +160,7 @@ func TestQueryMetrics_TokenNotSharedAcrossOrgs(t *testing.T) {
 	h := newHarness(t, withOnlyTools(toolQueryMetrics), withFixture(orgs))
 
 	h.ok(toolQueryMetrics, metricArgs(nil), nil)
-	h.ok(toolQueryMetrics, obj{argOrg: orgB, argApp: appForgn, argMetric: metricCPU}, nil)
+	h.ok(toolQueryMetrics, obj{argOrg: orgB, argApp: appForgn, argQuery: cpuSeriesName}, nil)
 
 	mints := fakeOps(h, opStatsToken)
 	if len(mints) != 2 || mints[0].Path == mints[1].Path {
@@ -169,7 +168,7 @@ func TestQueryMetrics_TokenNotSharedAcrossOrgs(t *testing.T) {
 	}
 
 	// The same organisation and resource again reuses its token.
-	h.ok(toolQueryMetrics, metricArgs(obj{argMetric: "disk"}), nil)
+	h.ok(toolQueryMetrics, metricArgs(obj{argQuery: "disk_used_percent"}), nil)
 
 	if n := len(fakeOps(h, opStatsToken)); n != 2 {
 		t.Errorf("%d token requests after a repeat, want 2", n)
@@ -180,24 +179,29 @@ func TestQueryMetrics_TokenNotSharedAcrossOrgs(t *testing.T) {
 	}
 }
 
-func TestQueryMetrics_UnknownMetricRefused(t *testing.T) {
+func TestQueryMetrics_BadInputRefused(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t, withOnlyTools(toolQueryMetrics))
 
-	text := h.failText(toolQueryMetrics, metricArgs(obj{argMetric: "gpu"}))
+	text := h.failText(toolQueryMetrics, obj{argOrg: orgA, argApp: appOne})
 	if text != msgBadMetricsInput() {
 		t.Errorf("refusal = %q", text)
 	}
 
-	for _, name := range []string{"cpu", "memory", "disk", "network_in", "network_out", "1h", "7d", "example"} {
-		if !strings.Contains(text, name) {
-			t.Errorf("refusal does not name %q: %s", name, text)
+	for _, want := range []string{strings.Join(metricStepNames(), ", "), strings.Join(metricRangeNames(), ", "), "example", toolListMetrics} {
+		if !strings.Contains(text, want) {
+			t.Errorf("refusal does not name %q: %s", want, text)
 		}
 	}
 
-	if got := h.failText(toolQueryMetrics, obj{argOrg: orgA, argApp: appOne, argAddon: addonOne, argMetric: metricCPU}); got != msgBadMetricsInput() {
+	if got := h.failText(toolQueryMetrics, obj{argOrg: orgA, argApp: appOne, argAddon: addonOne, argQuery: cpuSeriesName}); got != msgBadMetricsInput() {
 		t.Errorf("both ids: %q", got)
+	}
+
+	// The removed simple mode is refused by the schema, not run.
+	if res := h.call(toolQueryMetrics, obj{argOrg: orgA, argApp: appOne, "metric": "cpu"}); !res.IsError {
+		t.Error("the removed metric argument was accepted")
 	}
 
 	if n := len(fakeOps(h, opStatsToken)) + len(fakeOps(h, opPromQL)); n != 0 {
@@ -238,7 +242,7 @@ func TestQueryMetrics_ResourceSelection(t *testing.T) {
 
 		h := newHarness(t, withOnlyTools(toolQueryMetrics), withGrant(selection()))
 
-		h.ok(toolQueryMetrics, obj{argOrg: orgA, argAddon: realAddonID, argMetric: metricCPU}, nil)
+		h.ok(toolQueryMetrics, obj{argOrg: orgA, argAddon: realAddonID, argQuery: cpuSeriesName}, nil)
 	})
 
 	t.Run("an ungranted application is refused with no mint", func(t *testing.T) {

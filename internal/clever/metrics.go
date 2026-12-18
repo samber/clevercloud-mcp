@@ -5,15 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"log/slog"
 	"math"
 	"net/http"
-	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -27,22 +22,10 @@ import (
 //   - defaultMetricsPath, promQLQueryPath: where the PromQL proxy lives.
 //   - metricsBasicUser: the basic-auth user (the stats token is the password).
 //   - mintRequest: the body of the token request.
-//   - metricQueries: the metric names behind each Metric.
+//   - the metric names: none is written down, listMetricNames reads them from the proxy.
 //   - the answer shapes (mintAnswer, promAnswer).
 //
 // The fake (clevertest/metrics.go) models the same guesses.
-
-// Metric is one entry of the fixed metric list query_metrics offers.
-type Metric string
-
-// The metrics, in the order tools list them.
-const (
-	MetricCPU        Metric = "cpu"
-	MetricMemory     Metric = "memory"
-	MetricDisk       Metric = "disk"
-	MetricNetworkIn  Metric = "network_in"
-	MetricNetworkOut Metric = "network_out"
-)
 
 // GUESS block.
 const (
@@ -60,21 +43,7 @@ const (
 	mintTTLSeconds = 15 * 60
 )
 
-// metricQueries maps each Metric to its PromQL selector. The only placeholders
-// are the owner and app ids; the server fills them from the grant-checked ids,
-// never from tool arguments. Metric names are GUESSES.
-var metricQueries = map[Metric]string{
-	MetricCPU:        `cpu_usage_percent{owner_id="` + placeholderOwner + `",app_id="` + placeholderApp + `"}`,
-	MetricMemory:     `mem_used_percent{owner_id="` + placeholderOwner + `",app_id="` + placeholderApp + `"}`,
-	MetricDisk:       `disk_used_percent{owner_id="` + placeholderOwner + `",app_id="` + placeholderApp + `"}`,
-	MetricNetworkIn:  `net_rx_bytes_rate{owner_id="` + placeholderOwner + `",app_id="` + placeholderApp + `"}`,
-	MetricNetworkOut: `net_tx_bytes_rate{owner_id="` + placeholderOwner + `",app_id="` + placeholderApp + `"}`,
-}
-
 const (
-	placeholderOwner = "{{owner_id}}"
-	placeholderApp   = "{{app_id}}"
-
 	labelApp   = "app_id"
 	labelOwner = "owner_id"
 	labelName  = "__name__"
@@ -103,34 +72,6 @@ const (
 // underscores, and anything else could close the quote and change the query.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
-// MetricNames lists the valid metrics, in a fixed order.
-func MetricNames() []Metric {
-	names := make([]Metric, 0, len(metricQueries))
-	for m := range metricQueries {
-		names = append(names, m)
-	}
-
-	slices.Sort(names)
-
-	return names
-}
-
-// MetricSeriesName is the PromQL metric name behind m, with no matcher: the name
-// a free-form query uses to read it.
-func MetricSeriesName(m Metric) string {
-	name, _, _ := strings.Cut(metricQueries[m], "{")
-
-	return name
-}
-
-// ParseMetric returns the metric named s.
-func ParseMetric(s string) (Metric, bool) {
-	m := Metric(s)
-	_, ok := metricQueries[m]
-
-	return m, ok
-}
-
 // Point is one sample of a series.
 type Point struct {
 	Time  time.Time
@@ -154,61 +95,6 @@ type MetricsResult struct {
 	Dropped int
 	// Truncated is true when more than maxMetricSeries series were left.
 	Truncated bool
-}
-
-// Metrics returns the series of metric m for an application over the last rng.
-func (u *UserClient) Metrics(ctx context.Context, org, resourceID string, m Metric, rng time.Duration) ([]Series, error) {
-	res, err := u.ResourceMetrics(ctx, org, grants.KindApp, resourceID, m, rng)
-	if err != nil {
-		return nil, err
-	}
-
-	return res.Series, nil
-}
-
-// ResourceMetrics returns the series of metric m for an application or add-on over
-// the last rng, average per series. Order of checks, none after a request: the
-// metrics class and the organisation (so a switched-off grant costs no request),
-// the id's shape, the resource against the grant, then the token and the query.
-// Series whose labels are not exactly the granted organisation and resource are
-// dropped (fail closed on a missing label): the token may see the whole
-// organisation, so the server is the filter.
-func (u *UserClient) ResourceMetrics(ctx context.Context, org string, kind grants.Kind, resourceID string, m Metric, rng time.Duration) (MetricsResult, error) {
-	template, ok := metricQueries[m]
-	if !ok || rng <= 0 || rng > MaxMetricsRange {
-		return MetricsResult{}, grants.ErrInvalidRequest
-	}
-
-	id, err := u.checkMetricsTarget(ctx, org, kind, resourceID)
-	if err != nil {
-		return MetricsResult{}, err
-	}
-
-	token, err := u.statsToken(ctx, org, kind, id)
-	if err != nil {
-		return MetricsResult{}, err
-	}
-
-	selector := strings.NewReplacer(placeholderOwner, org, placeholderApp, id).Replace(template)
-	query := fmt.Sprintf("avg_over_time(%s[%ds])", selector, int64(rng/time.Second))
-
-	raw, err := u.c.sendMetrics(ctx, token, promQLQueryPath, url.Values{"query": {query}, "time": {strconv.FormatInt(u.c.now().Unix(), 10)}})
-	if err != nil {
-		return MetricsResult{}, err
-	}
-
-	series, err := parseSeries(raw)
-	if err != nil {
-		return MetricsResult{}, err
-	}
-
-	res := u.filterSeries(ctx, series, org, kind, id)
-
-	if len(res.Series) > maxMetricSeries {
-		res.Series, res.Truncated = res.Series[:maxMetricSeries], true
-	}
-
-	return res, nil
 }
 
 // checkMetricsTarget runs every check that needs no request or only the add-on
@@ -248,31 +134,6 @@ func (u *UserClient) checkMetricsTarget(ctx context.Context, org string, kind gr
 	}
 
 	return id, nil
-}
-
-// filterSeries keeps the series whose labels are exactly the requested
-// organisation and resource and are allowed by the grant; a missing label drops
-// the series (fail closed). It logs the count of drops, never their labels.
-func (u *UserClient) filterSeries(ctx context.Context, series []parsedSeries, org string, kind grants.Kind, id string) MetricsResult {
-	res := MetricsResult{}
-
-	for _, s := range series {
-		if s.AppID == "" || s.owner == "" || s.owner != org || s.AppID != id ||
-			u.grant.Allows(grants.ClassMetrics, grants.Ref{Org: s.owner, Kind: kind, ID: s.AppID}) != nil {
-			res.Dropped++
-
-			continue
-		}
-
-		res.Series = append(res.Series, s.Series)
-	}
-
-	if res.Dropped > 0 {
-		// Counts only: label values name other organisations' resources.
-		u.c.log.WarnContext(ctx, "clever metrics series dropped", slog.Int("dropped_series", res.Dropped))
-	}
-
-	return res
 }
 
 type parsedSeries struct {
@@ -446,6 +307,24 @@ func (u *UserClient) statsToken(ctx context.Context, org string, kind grants.Kin
 	return u.mintToken(ctx, opStatsToken, grants.ClassMetrics, purposeMetrics, org, kind, resource)
 }
 
+// tokenRef is the grant reference a token request is checked as: the resource
+// when it names one, the organisation itself for an organisation-level token
+// (kind grants.KindOrg, no resource), which a resource selection refuses.
+func tokenRef(org string, kind grants.Kind, resource string) grants.Ref {
+	if kind == grants.KindOrg {
+		return grants.Ref{Kind: grants.KindOrg, ID: org}
+	}
+
+	return grants.Ref{Org: org, Kind: kind, ID: resource}
+}
+
+// orgStatsToken returns a read token for the whole organisation, minting one when
+// none is cached. It is checked as an organisation-level metrics read, so a
+// selection of listed applications and add-ons refuses it.
+func (u *UserClient) orgStatsToken(ctx context.Context, org string) (string, error) {
+	return u.mintToken(ctx, opStatsToken, grants.ClassMetrics, purposeMetrics, org, grants.KindOrg, "")
+}
+
 // mintToken is statsToken for any purpose: op is the mint route as the purpose's
 // class checks it, and class is the grant check made before the cache is read.
 func (u *UserClient) mintToken(ctx context.Context, op Op, class grants.Class, purpose, org string, kind grants.Kind, resource string) (string, error) {
@@ -453,7 +332,7 @@ func (u *UserClient) mintToken(ctx context.Context, op Op, class grants.Class, p
 		return "", ErrNoGrant
 	}
 
-	if err := u.grant.Allows(class, grants.Ref{Org: org, Kind: kind, ID: resource}); err != nil {
+	if err := u.grant.Allows(class, tokenRef(org, kind, resource)); err != nil {
 		return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
 	}
 
@@ -481,7 +360,14 @@ func (u *UserClient) mintToken(ctx context.Context, op Op, class grants.Class, p
 
 // mintRemote asks Clever Cloud for a stats token and caches it under key.
 func (u *UserClient) mintRemote(ctx context.Context, op Op, key statsTokenKey, org string, kind grants.Kind, resource string) (string, error) {
-	body, err := json.Marshal(mintRequest{Applications: []string{resource}, TTLSeconds: mintTTLSeconds})
+	// An organisation-level token names no application: the guess is that an empty
+	// list means the whole organisation.
+	applications := []string{}
+	if kind != grants.KindOrg {
+		applications = append(applications, resource)
+	}
+
+	body, err := json.Marshal(mintRequest{Applications: applications, TTLSeconds: mintTTLSeconds})
 	if err != nil {
 		return "", &Error{Kind: KindNotAllowed, Cause: err}
 	}

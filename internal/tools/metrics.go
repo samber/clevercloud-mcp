@@ -62,7 +62,7 @@ func metricStepNames() []string {
 
 // metricsExampleQuery is the PromQL example shown in errors and descriptions: a
 // name from the metric list, with no owner_id or app_id matcher (the server adds them).
-const metricsExampleQuery = "avg(cpu_usage_percent)"
+const metricsExampleQuery = "avg(metric_name_from_list_metrics)"
 
 // msgBadQuery explains a refused PromQL query: the reason (from the client, with
 // untrusted text cleaned), the rules and an example.
@@ -95,32 +95,20 @@ func cmpDuration(a, b time.Duration) int {
 	return 0
 }
 
-func metricNameList() string {
-	names := clever.MetricNames()
-	parts := make([]string, len(names))
-
-	for i, n := range names {
-		parts[i] = string(n)
-	}
-
-	return strings.Join(parts, ", ")
-}
-
-// msgBadMetricsInput lists the valid metrics and ranges, with an example.
+// msgBadMetricsInput lists the valid ranges and steps, with an example.
 func msgBadMetricsInput() string {
-	return fmt.Sprintf(`invalid input: give exactly one of application_id or addon_id, and either a metric among %s with a range among %s (default %s), `+
-		`or a PromQL query (see list_metrics; add step for a range query); `+
-		`example: {"organisation_id":"orga_...","application_id":"app_...","metric":"cpu","range":"1h"}`,
-		metricNameList(), strings.Join(metricRangeNames(), ", "), defaultMetricRange)
+	return fmt.Sprintf(`invalid input: give exactly one of application_id or addon_id and a PromQL query written over the metric names of list_metrics; `+
+		`add step (%s) and range (%s, default %s) for a range query; `+
+		`example: {"organisation_id":"orga_...","application_id":"app_...","query":"%s"}`,
+		strings.Join(metricStepNames(), ", "), strings.Join(metricRangeNames(), ", "), defaultMetricRange, metricsExampleQuery)
 }
 
 type queryMetricsInput struct {
 	orgArg
 	ApplicationID string `json:"application_id,omitempty" jsonschema:"application id from list_applications; give this or addon_id"`
 	AddonID       string `json:"addon_id,omitempty" jsonschema:"add-on id from list_addons; give this or application_id"`
-	Metric        string `json:"metric,omitempty" jsonschema:"one of: cpu, memory, disk, network_in, network_out; give this or query"`
-	Range         string `json:"range,omitempty" jsonschema:"1h (default), 6h, 24h or 7d: with metric the average is taken over this range; with query and step it is the window of the range query"`
-	Query         string `json:"query,omitempty" jsonschema:"PromQL query instead of metric; use the metric names of list_metrics and no owner_id or app_id matcher, the server limits every selector to the resource"`
+	Range         string `json:"range,omitempty" jsonschema:"with step: the window of the range query, 1h (default), 6h, 24h or 7d; an instant query takes no range"`
+	Query         string `json:"query,omitempty" jsonschema:"PromQL query over the metric names of list_metrics; no owner_id or app_id matcher, the server limits every selector to the resource"`
 	Step          string `json:"step,omitempty" jsonschema:"with query: makes it a range query over range, one point per step: 1m, 5m, 15m, 1h or 6h; leave out for an instant query"`
 }
 
@@ -137,7 +125,6 @@ type metricSeriesItem struct {
 type metricsOutput struct {
 	OrganisationID string             `json:"organisation_id"`
 	ResourceID     string             `json:"resource_id"`
-	Metric         string             `json:"metric,omitempty"`
 	Query          string             `json:"query,omitempty" jsonschema:"the PromQL query as you sent it; the server added the resource matchers"`
 	Range          string             `json:"range,omitempty"`
 	Step           string             `json:"step,omitempty"`
@@ -152,21 +139,17 @@ func (o metricsOutput) resultCount() int { return o.Count }
 
 const queryNote = "PromQL answer: one series per label set. An instant query has one point per series, a range query one point per step. Every selector was limited to this resource by the server."
 
-const metricsNote = "Each point is the average over the range, one per series; the values are percentages for cpu, memory and disk and bytes per second for network_in and network_out."
-
 func registerMetrics(s *Server) {
 	registerListMetrics(s)
 
 	register(s, Spec{
 		Name:  toolQueryMetrics,
 		Title: "Query metrics",
-		Description: "Reads the metrics of one application or add-on, in one of two ways. " +
-			"Simple: metric (cpu, memory, disk, network_in or network_out), averaged over a range of 1h, 6h, 24h or 7d. " +
-			"PromQL: query, for anything else, such as a trend over time, one instance, a maximum or a rate; add step for a range query, one point per step. " +
+		Description: "Reads the metrics of one application or add-on with a PromQL query: a current value, a trend over time, one instance, a maximum or a rate; add step for a range query, one point per step. " +
 			"Use it for \"is my app under load\" or \"is the disk filling up\". Give exactly one of application_id or addon_id. " +
 			"In a PromQL query never write owner_id or app_id matchers: the server limits every selector to the resource. " +
 			"Only available when the owner allowed metrics for this connection. " +
-			"Call list_metrics first to see the metric names, units, ranges, steps and example queries. " +
+			"Call list_metrics first to see the metric names, ranges, steps and example queries. " +
 			"Take organisation_id from list_organisations, application_id from list_applications and addon_id from list_addons.",
 		Access: Read,
 		Class:  grants.ClassMetrics,
@@ -189,19 +172,12 @@ func registerMetrics(s *Server) {
 
 		out := metricsOutput{OrganisationID: clean(in.OrganisationID), ResourceID: clean(req.id), Range: req.rangeName}
 
-		var res clever.MetricsResult
-
-		if req.query != "" {
-			res, err = c.QueryPromQL(ctx, in.OrganisationID, req.kind, req.id, clever.PromQuery{Query: req.query, Range: metricRanges[req.rangeName], Step: metricSteps[req.stepName]})
-			if errors.Is(err, clever.ErrInvalidQuery) {
-				return metricsOutput{}, newToolError(msgBadQuery(strings.TrimPrefix(err.Error(), clever.ErrInvalidQuery.Error()+": ")))
-			}
-
-			out.Query, out.Step, out.Note = clean(req.query), req.stepName, queryNote
-		} else {
-			res, err = c.ResourceMetrics(ctx, in.OrganisationID, req.kind, req.id, req.metric, metricRanges[req.rangeName])
-			out.Metric, out.Note = string(req.metric), metricsNote
+		res, err := c.QueryPromQL(ctx, in.OrganisationID, req.kind, req.id, clever.PromQuery{Query: req.query, Range: metricRanges[req.rangeName], Step: metricSteps[req.stepName]})
+		if errors.Is(err, clever.ErrInvalidQuery) {
+			return metricsOutput{}, newToolError(msgBadQuery(strings.TrimPrefix(err.Error(), clever.ErrInvalidQuery.Error()+": ")))
 		}
+
+		out.Query, out.Step, out.Note = clean(req.query), req.stepName, queryNote
 
 		if err != nil {
 			return metricsOutput{}, err
@@ -222,15 +198,13 @@ func registerMetrics(s *Server) {
 	})
 }
 
-// metricsRequest is a validated query_metrics call: a templated metric, or a
-// PromQL query with its optional step.
+// metricsRequest is a validated query_metrics call: a PromQL query with its
+// optional step.
 type metricsRequest struct {
-	kind grants.Kind
-	id   string
-	// metric is set for a templated call, query for a PromQL one; never both.
-	metric clever.Metric
-	query  string
-	// rangeName is always set; stepName only for a PromQL range query.
+	kind  grants.Kind
+	id    string
+	query string
+	// rangeName is set for a range query only; stepName likewise.
 	rangeName string
 	stepName  string
 }
@@ -255,37 +229,13 @@ func parseMetricsInput(in queryMetricsInput) (metricsRequest, error) {
 		return req, newToolError(msgBadMetricsInput())
 	}
 
-	// Exactly one of metric and query.
-	if (in.Metric == "") == (strings.TrimSpace(in.Query) == "") {
+	if strings.TrimSpace(in.Query) == "" {
 		return req, newToolError(msgBadMetricsInput())
 	}
 
 	req.rangeName = in.Range
 
-	if in.Query != "" {
-		return parsePromQLInput(in, req)
-	}
-
-	if in.Step != "" {
-		return req, newToolError(msgBadMetricsInput())
-	}
-
-	metric, ok := clever.ParseMetric(in.Metric)
-	if !ok {
-		return req, newToolError(msgBadMetricsInput())
-	}
-
-	req.metric = metric
-
-	if req.rangeName == "" {
-		req.rangeName = defaultMetricRange
-	}
-
-	if _, ok := metricRanges[req.rangeName]; !ok {
-		return req, newToolError(msgBadMetricsInput())
-	}
-
-	return req, nil
+	return parsePromQLInput(in, req)
 }
 
 // parsePromQLInput validates the time arguments of a PromQL call. The query

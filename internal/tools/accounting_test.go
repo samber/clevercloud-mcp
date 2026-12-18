@@ -54,8 +54,8 @@ func TestFanOutReads_PayEveryUpstreamCall(t *testing.T) {
 		{"list_env with linked add-ons", readAll(), toolListEnv, obj{argOrg: orgA, argApp: appOne, argLinked: true}, 2},
 		{"list_env alone", readAll(), toolListEnv, obj{argOrg: orgA, argApp: appOne}, 1},
 		{"get_addon: lookup and read", readAll(), toolGetAddon, obj{argOrg: orgA, argAddon: addonOne}, 2},
-		{"query_metrics app: mint and query", metrics, toolQueryMetrics, obj{argOrg: orgA, argApp: appOne, "metric": metricCPU}, 2},
-		{"query_metrics add-on: lookup, mint and query", metrics, toolQueryMetrics, obj{argOrg: orgA, argAddon: addonOne, "metric": metricCPU}, 3},
+		{"query_metrics app: mint and query", metrics, toolQueryMetrics, obj{argOrg: orgA, argApp: appOne, argQuery: cpuSeriesName}, 2},
+		{"query_metrics add-on: lookup, mint and query", metrics, toolQueryMetrics, obj{argOrg: orgA, argAddon: addonOne, argQuery: cpuSeriesName}, 3},
 	}
 
 	for _, tc := range cases {
@@ -108,7 +108,7 @@ func TestTools_RefuseMalformedIDs(t *testing.T) {
 		"slash in app":        {toolGetApplication, obj{argOrg: orgA, argApp: "app/../x"}},
 		"space in add-on":     {toolGetAddon, obj{argOrg: orgA, argAddon: "addon 1"}},
 		"quote in logs app":   {toolGetLogs, obj{argOrg: orgA, argApp: `a"b`}},
-		"long metrics add-on": {toolQueryMetrics, obj{argOrg: orgA, argAddon: long, "metric": metricCPU}},
+		"long metrics add-on": {toolQueryMetrics, obj{argOrg: orgA, argAddon: long, argQuery: cpuSeriesName}},
 	}
 
 	for name, tc := range cases {

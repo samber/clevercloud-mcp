@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -112,7 +113,7 @@ func moreCatalogCases() []moreCase {
 }
 
 func allMoreCases() []moreCase {
-	return slices.Concat(moreAppCases(), moreCatalogCases(), []moreCase{{toolListMetrics, obj{}, ""}})
+	return slices.Concat(moreAppCases(), moreCatalogCases(), []moreCase{{toolListMetrics, obj{argOrg: orgA}, ""}})
 }
 
 func TestMoreTools_HappyPathWithReadOnlyGrant(t *testing.T) {
@@ -325,7 +326,7 @@ func TestMoreTools_PayEveryUpstreamCall(t *testing.T) {
 		{moreCase{toolListSSHAccess, appArgs(nil), ""}, 1},
 		{moreCase{toolListAddonProviders, obj{}, ""}, 1},
 		{moreCase{toolGetZoneInfo, obj{}, ""}, 1},
-		{moreCase{toolListMetrics, obj{}, ""}, 1},
+		{moreCase{toolListMetrics, obj{argOrg: orgA}, ""}, 3},
 	}
 
 	for _, tc := range cases {
@@ -1068,34 +1069,54 @@ func TestGetZoneInfo_CappedAndClean(t *testing.T) {
 func TestListMetrics(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withOnlyTools(toolListMetrics))
+	for name, tc := range map[string]struct {
+		args  obj
+		scope string
+	}{
+		"application":  {obj{argOrg: orgA, argApp: appOne}, scopeResource},
+		"add-on":       {obj{argOrg: orgA, argAddon: realAddonID}, scopeResource},
+		"organisation": {obj{argOrg: orgA}, scopeOrganisation},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	var out obj
+			h := newHarness(t, withOnlyTools(toolListMetrics))
 
-	h.ok(toolListMetrics, obj{}, &out)
+			var out obj
 
-	var got []string
+			h.ok(toolListMetrics, tc.args, &out)
 
-	for _, m := range list(t, out, "metrics") {
-		got = append(got, asString(m["name"]))
+			if out["scope"] != tc.scope {
+				t.Errorf("scope = %v, want %v", out["scope"], tc.scope)
+			}
 
-		if m["unit"] == "" || m["meaning"] == "" {
-			t.Errorf("metric %v lacks a unit or a meaning", m)
-		}
+			var got []string
 
-		kinds, _ := m["resource_kinds"].([]any)
-		if len(kinds) != 2 {
-			t.Errorf("metric %v: resource kinds %v, want application and add-on", m["name"], kinds)
-		}
+			for _, m := range list(t, out, "metrics") {
+				got = append(got, asString(m["name"]))
+
+				if m["type"] != "gauge" || m["help"] != "help of "+asString(m["name"]) {
+					t.Errorf("metric %v lacks its type or help", m)
+				}
+			}
+
+			if want := clevertest.DefaultMetricNames(); !slices.Equal(got, want) {
+				t.Errorf("metrics = %v, want %v", got, want)
+			}
+
+			checkListedLimits(t, out, len(got))
+			checkListRequests(t, h)
+		})
 	}
+}
 
-	var want []string
-	for _, m := range clever.MetricNames() {
-		want = append(want, string(m))
-	}
+// checkListedLimits checks the count, the ranges and the absence of the note of
+// the removed simple mode in a list_metrics answer.
+func checkListedLimits(t *testing.T, out obj, listed int) {
+	t.Helper()
 
-	if !slices.Equal(got, want) {
-		t.Errorf("metrics = %v, want the ones query_metrics accepts: %v", got, want)
+	if got := asFloat(t, out["count"]); int(got) != listed || out["truncated"] != false {
+		t.Errorf("count/truncated = %v/%v, want %d/false", out["count"], out["truncated"], listed)
 	}
 
 	ranges, _ := out["ranges"].([]any)
@@ -1103,29 +1124,187 @@ func TestListMetrics(t *testing.T) {
 		t.Errorf("ranges = %v, max %v, default %v", ranges, out["max_range"], out["default_range"])
 	}
 
-	if out["grouping"] != groupingNote {
-		t.Errorf("grouping = %v", out["grouping"])
-	}
-
-	if n := len(h.fake.Requests()); n != 0 {
-		t.Errorf("%d request(s) reached Clever Cloud: list_metrics reads nothing", n)
+	if _, has := out["grouping"]; has {
+		t.Errorf("list_metrics still carries the grouping note of the removed simple mode")
 	}
 }
 
-// Every metric query_metrics accepts is documented, and every range it accepts
-// is listed, so list_metrics cannot drift from it.
-func TestListMetrics_CoversEveryMetricAndRange(t *testing.T) {
-	t.Parallel()
+// checkListRequests expects one mint, one name listing and one metadata read.
+func checkListRequests(t *testing.T, h *harness) {
+	t.Helper()
 
-	for _, m := range clever.MetricNames() {
-		if d, ok := metricDescriptions[m]; !ok || d.unit == "" || d.meaning == "" {
-			t.Errorf("metric %q has no description", m)
+	for op, want := range map[string]int{opStatsToken: 1, "promql_names": 1, "promql_metadata": 1} {
+		if n := len(fakeOps(h, op)); n != want {
+			t.Errorf("%d %s request(s), want %d", n, op, want)
 		}
 	}
+}
 
-	if len(metricDescriptions) != len(clever.MetricNames()) {
-		t.Errorf("%d descriptions for %d metrics", len(metricDescriptions), len(clever.MetricNames()))
+func TestListMetrics_ExamplesUseAListedName(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withOnlyTools(toolListMetrics), withFake(clevertest.WithMetricNames("zz_custom_metric", "aa_custom_metric")))
+
+	var out obj
+
+	h.ok(toolListMetrics, obj{argOrg: orgA, argApp: appOne}, &out)
+
+	examples := list(t, out, "example_queries")
+	if len(examples) == 0 {
+		t.Fatal("no example")
 	}
+
+	for _, ex := range examples {
+		if !strings.Contains(asString(ex["query"]), "aa_custom_metric") {
+			t.Errorf("example %v does not use the first listed name", ex)
+		}
+	}
+}
+
+func TestListMetrics_NoNamesGivesNoExamples(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withOnlyTools(toolListMetrics), withFake(clevertest.WithMetricNames()))
+
+	var out obj
+
+	h.ok(toolListMetrics, obj{argOrg: orgA, argApp: appOne}, &out)
+
+	if asFloat(t, out["count"]) != 0 || len(list(t, out, "metrics")) != 0 {
+		t.Errorf("output = %v", out)
+	}
+
+	if _, has := out["example_queries"]; has && len(list(t, out, "example_queries")) != 0 {
+		t.Errorf("examples without a name: %v", out["example_queries"])
+	}
+}
+
+func TestListMetrics_NoteWhenMetadataIsMissing(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withOnlyTools(toolListMetrics), withFake(clevertest.WithStatus("/promql/api/v1/metadata", http.StatusInternalServerError)))
+
+	var out obj
+
+	h.ok(toolListMetrics, obj{argOrg: orgA, argApp: appOne}, &out)
+
+	if out["note"] != noHelpNote {
+		t.Errorf("note = %v, want %q", out["note"], noHelpNote)
+	}
+
+	for _, m := range list(t, out, "metrics") {
+		if _, has := m["help"]; has {
+			t.Errorf("a metric kept a help text: %v", m)
+		}
+	}
+}
+
+// Help text comes from the metrics store: control characters never reach the assistant.
+func TestListMetrics_HelpTextIsCleaned(t *testing.T) {
+	t.Parallel()
+
+	raw, err := json.Marshal(map[string]any{"status": "success", "data": map[string]any{
+		"cpu_usage_percent": []map[string]string{{"type": "gauge", "help": "line one\nline two\x07 end"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarness(t, withOnlyTools(toolListMetrics), withFake(clevertest.WithMetricNames("cpu_usage_percent"), clevertest.WithBody("/promql/api/v1/metadata", string(raw))))
+
+	var out obj
+
+	h.ok(toolListMetrics, obj{argOrg: orgA, argApp: appOne}, &out)
+
+	help := asString(list(t, out, "metrics")[0]["help"])
+	if help == "" || strings.ContainsAny(help, "\n\r\x07") {
+		t.Errorf("help = %q, want text with no control character", help)
+	}
+}
+
+func TestListMetrics_BadInputIsRefusedWithNoRequest(t *testing.T) {
+	t.Parallel()
+
+	for name, args := range map[string]obj{
+		"both ids":            {argOrg: orgA, argApp: appOne, argAddon: addonOne},
+		"quote in the app id": {argOrg: orgA, argApp: `app_1"} or {owner_id=~".+"`},
+		"quote in the org":    {argOrg: `orga_1",app_id=~".*`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t, withOnlyTools(toolListMetrics))
+
+			h.failText(toolListMetrics, args)
+
+			if n := len(h.fake.Requests()); n != 0 {
+				t.Errorf("%d request(s) reached Clever Cloud for a refused call", n)
+			}
+		})
+	}
+}
+
+func TestListMetrics_SelectionRules(t *testing.T) {
+	t.Parallel()
+
+	g := onlyGrant([]string{appOne}, []string{addonOne})
+	g.MetricsEnabled = true
+
+	t.Run("a listed application is served", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t, withOnlyTools(toolListMetrics), withGrant(g))
+
+		h.ok(toolListMetrics, obj{argOrg: orgA, argApp: appOne}, nil)
+	})
+
+	t.Run("the whole organisation is refused with a way out, and no mint", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t, withOnlyTools(toolListMetrics), withGrant(g))
+
+		if got := h.failText(toolListMetrics, obj{argOrg: orgA}); got != msgListNeedsResource() {
+			t.Errorf("refusal = %q, want %q", got, msgListNeedsResource())
+		}
+
+		if n := len(fakeOps(h, opStatsToken)); n != 0 {
+			t.Errorf("%d mints", n)
+		}
+	})
+
+	t.Run("an unlisted application is refused", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t, withOnlyTools(toolListMetrics), withGrant(g))
+
+		if got := h.failText(toolListMetrics, obj{argOrg: orgA, argApp: appTwo}); got != msgNotGrantedResource {
+			t.Errorf("refusal = %q, want %q", got, msgNotGrantedResource)
+		}
+	})
+}
+
+func TestListMetrics_StatsTokenNeverInOutputOrLogs(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withOnlyTools(toolListMetrics), withLogLevel(slog.LevelDebug))
+
+	res := h.ok(toolListMetrics, obj{argOrg: orgA}, nil)
+
+	tokens := h.fake.IssuedMetricsTokens()
+	if len(tokens) != 1 {
+		t.Fatalf("%d tokens issued", len(tokens))
+	}
+
+	for _, haystack := range []string{resultText(res), h.logs.String()} {
+		if strings.Contains(haystack, tokens[0]) {
+			t.Fatalf("the stats token appears in:\n%s", haystack)
+		}
+	}
+}
+
+// The longest range list_metrics advertises is the longest the client accepts.
+func TestListMetrics_MaxRangeMatchesTheClient(t *testing.T) {
+	t.Parallel()
 
 	if longest := metricRanges[longestRangeName()]; longest != clever.MaxMetricsRange {
 		t.Errorf("max range %v, want clever.MaxMetricsRange %v", longest, clever.MaxMetricsRange)
@@ -1145,7 +1324,7 @@ func TestListMetrics_HiddenWhenMetricsAreOff(t *testing.T) {
 		t.Fatalf("tools = %v, want no metrics tool", names)
 	}
 
-	if got := h.failText(toolListMetrics, obj{}); got != msgNotAvailable {
+	if got := h.failText(toolListMetrics, obj{argOrg: orgA}); got != msgNotAvailable {
 		t.Errorf("call = %q, want %q", got, msgNotAvailable)
 	}
 }

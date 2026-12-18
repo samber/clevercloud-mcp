@@ -84,7 +84,7 @@ func TestToolDescriptionsNameWhereIdsComeFrom(t *testing.T) {
 	srv := NewServer(offlineDeps())
 
 	// Catalog tools take no organisation: the others must say where its id comes from.
-	noOrganisation := []string{toolListRuntimes, toolListOrganisations, toolListAddonProviders, toolGetZoneInfo, toolListMetrics}
+	noOrganisation := []string{toolListRuntimes, toolListOrganisations, toolListAddonProviders, toolGetZoneInfo}
 
 	for _, spec := range srv.Specs() {
 		if slices.Contains(noOrganisation, spec.Name) {

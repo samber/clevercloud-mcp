@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
@@ -17,9 +16,10 @@ type statsObserver struct {
 	results map[string]int
 }
 
-func (o *statsObserver) WallRefused(string)         {}
-func (o *statsObserver) AddonLookup(string)         {}
-func (o *statsObserver) PromQLQuery(string, string) {}
+func (o *statsObserver) WallRefused(string)              {}
+func (o *statsObserver) AddonLookup(string)              {}
+func (o *statsObserver) PromQLQuery(string, string)      {}
+func (o *statsObserver) MetricsDiscovery(string, string) {}
 
 func (o *statsObserver) StatsToken(result string) {
 	o.mu.Lock()
@@ -35,6 +35,35 @@ func (o *statsObserver) count(result string) int {
 	return o.results[result]
 }
 
+// discoveryObserver counts the metric listings by scope and result.
+type discoveryObserver struct {
+	mu      sync.Mutex
+	results map[string]int
+}
+
+func newDiscoveryObserver() *discoveryObserver {
+	return &discoveryObserver{results: map[string]int{}}
+}
+
+func (o *discoveryObserver) WallRefused(string)         {}
+func (o *discoveryObserver) AddonLookup(string)         {}
+func (o *discoveryObserver) StatsToken(string)          {}
+func (o *discoveryObserver) PromQLQuery(string, string) {}
+
+func (o *discoveryObserver) MetricsDiscovery(scope, result string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.results[scope+"/"+result]++
+}
+
+func (o *discoveryObserver) count(key string) int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.results[key]
+}
+
 func TestObserver_StatsTokenMintThenCacheHit(t *testing.T) {
 	t.Parallel()
 
@@ -48,7 +77,7 @@ func TestObserver_StatsTokenMintThenCacheHit(t *testing.T) {
 	u := c.For(cred, metricsGrant())
 
 	for range 2 {
-		if _, err := u.Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); err != nil {
+		if _, err := queryCPU(t.Context(), u, orgA, appOne); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,8 +102,8 @@ func TestObserver_StatsTokenMintFailure(t *testing.T) {
 		Log: slog.New(slog.DiscardHandler), Observer: obs,
 	})
 
-	if _, err := c.For(cred, metricsGrant()).Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); err == nil {
-		t.Fatal("Metrics succeeded although the mint failed")
+	if _, err := queryCPU(t.Context(), c.For(cred, metricsGrant()), orgA, appOne); err == nil {
+		t.Fatal("the query succeeded although the mint failed")
 	}
 
 	if got := obs.count(clever.StatsTokenFailed); got != 1 {

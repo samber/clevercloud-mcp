@@ -78,6 +78,13 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 		return a, g.Allows(op.Class, orgRef) //nolint:wrapcheck // callers match the grants errors with errors.Is.
 	}
 
+	// An organisation-level call of a ResourceArg operation names no resource: it is
+	// the organisation-level reference, checked as such. A resource id with the
+	// organisation kind stays refused by resourceOf below.
+	if orgLevelCall(op, a) {
+		return a, g.Allows(op.Class, orgRef) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	}
+
 	// The class and the organisation are checked before any lookup: a refusal there
 	// costs no request. An organisation-level write is refused by a resource
 	// selection (ErrResourceNotGranted), which is the resource check's job below.
@@ -100,6 +107,12 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 	}
 
 	return a, g.Allows(op.Class, grants.Ref{Org: org, Kind: kind, ID: id}) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+}
+
+// orgLevelCall reports whether a call of an OrgLevelArg operation names the
+// organisation kind and no resource.
+func orgLevelCall(op Op, a callArgs) bool {
+	return op.ResourceArg && op.OrgLevelArg && a.resourceKind == grants.KindOrg && a.resource == ""
 }
 
 // resourceOf returns the resource a call names: from the route, or from the

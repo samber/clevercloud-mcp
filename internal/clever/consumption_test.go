@@ -286,7 +286,7 @@ func TestConsumption_TokenIsNotSharedWithMetrics(t *testing.T) {
 	u := h.user(consumptionGrant())
 	from, to := window()
 
-	if _, err := u.Metrics(context.Background(), orgA, appOne, clever.MetricCPU, time.Hour); err != nil {
+	if _, err := queryCPU(context.Background(), u, orgA, appOne); err != nil {
 		t.Fatal(err)
 	}
 

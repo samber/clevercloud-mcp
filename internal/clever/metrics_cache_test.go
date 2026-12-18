@@ -36,7 +36,7 @@ func TestStatsToken_CacheHitStillChecksTheGrant(t *testing.T) {
 	c, cred, srv := statsFixture(t, nil)
 
 	wide := metricsGrant()
-	if _, err := c.For(cred, wide).Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); err != nil {
+	if _, err := queryCPU(t.Context(), c.For(cred, wide), orgA, appOne); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,8 +58,8 @@ func TestStatsToken_CacheHitStillChecksTheGrant(t *testing.T) {
 		before := len(srv.Requests())
 		u := c.For(cred, tc.g)
 
-		if _, err := u.Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); !errors.Is(err, tc.want) {
-			t.Errorf("%s: Metrics err = %v, want %v", name, err, tc.want)
+		if _, err := queryCPU(t.Context(), u, orgA, appOne); !errors.Is(err, tc.want) {
+			t.Errorf("%s: query err = %v, want %v", name, err, tc.want)
 		}
 
 		if _, err := u.StatsToken(t.Context(), orgA, grants.KindApp, appOne); !errors.Is(err, tc.want) {
@@ -84,13 +84,13 @@ func TestStatsToken_CacheLifetimeIsMinutes(t *testing.T) {
 	c, cred, srv := statsFixture(t, now.get)
 	u := c.For(cred, metricsGrant())
 
-	if _, err := u.Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); err != nil {
+	if _, err := queryCPU(t.Context(), u, orgA, appOne); err != nil {
 		t.Fatal(err)
 	}
 
 	now.set(now.get().Add(clever.StatsTokenCacheTTL - time.Second))
 
-	if _, err := u.Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); err != nil {
+	if _, err := queryCPU(t.Context(), u, orgA, appOne); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,7 +100,7 @@ func TestStatsToken_CacheLifetimeIsMinutes(t *testing.T) {
 
 	now.set(now.get().Add(2 * time.Second))
 
-	if _, err := u.Metrics(t.Context(), orgA, appOne, clever.MetricCPU, time.Hour); err != nil {
+	if _, err := queryCPU(t.Context(), u, orgA, appOne); err != nil {
 		t.Fatal(err)
 	}
 

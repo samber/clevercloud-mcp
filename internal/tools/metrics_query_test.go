@@ -119,10 +119,8 @@ func TestQueryMetrics_PromQLRefusalsSendNothing(t *testing.T) {
 		{"unknown range", queryArgs("cpu_usage_percent", obj{argStep: "5m", argRange: "3h"}), nil},
 		{"too many points", queryArgs("cpu_usage_percent", obj{argStep: "1m", argRange: "1h"}), nil},
 		{"too long", queryArgs(strings.Repeat("cpu_usage_percent + ", 200)+"cpu_usage_percent", nil), nil},
-		{"metric and query", queryArgs("cpu_usage_percent", obj{argMetric: metricCPU}), msgBadMetricsInput},
 		{"neither", obj{argOrg: orgA, argApp: appOne}, msgBadMetricsInput},
 		{"blank query", queryArgs("   ", nil), msgBadMetricsInput},
-		{"step with metric", metricArgs(obj{argStep: "5m"}), msgBadMetricsInput},
 		{"quote in the app id", queryArgs("cpu_usage_percent", obj{argApp: `app_1"} or {owner_id=~".+"`}), msgBadMetricsInput},
 	}
 
@@ -213,10 +211,10 @@ func TestListMetrics_TeachesPromQL(t *testing.T) {
 
 	var out obj
 
-	res := h.ok(toolListMetrics, obj{}, &out)
+	res := h.ok(toolListMetrics, obj{argOrg: orgA, argApp: appOne}, &out)
 	text := resultText(res)
 
-	for _, want := range []string{"promql_name", "cpu_usage_percent", "steps", "15m", "query_rules", "example_queries", "owner_id"} {
+	for _, want := range []string{"cpu_usage_percent", "steps", "15m", "query_rules", "example_queries", "owner_id"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("list_metrics does not mention %q: %s", want, text)
 		}
@@ -224,10 +222,6 @@ func TestListMetrics_TeachesPromQL(t *testing.T) {
 
 	if examples, ok := out["example_queries"].([]any); !ok || len(examples) == 0 {
 		t.Errorf("example_queries = %v", out["example_queries"])
-	}
-
-	if strings.Contains(text, "No grouping or aggregation option exists") {
-		t.Error("list_metrics still says no aggregation exists")
 	}
 }
 
@@ -238,7 +232,7 @@ func TestListMetrics_ExamplesAreValidCalls(t *testing.T) {
 
 	h := newHarness(t, withOnlyTools(toolQueryMetrics))
 
-	examples := promQLExamples()
+	examples := promQLExamples(cpuSeriesName)
 	if len(examples) == 0 {
 		t.Fatal("no example")
 	}

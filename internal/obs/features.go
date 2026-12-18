@@ -136,6 +136,7 @@ type featureMetrics struct {
 	addonLookups *prometheus.CounterVec
 	statsTokens  *prometheus.CounterVec
 	promQL       *prometheus.CounterVec
+	discovery    *prometheus.CounterVec
 
 	toolsInFlight prometheus.Gauge
 	batchItems    *prometheus.CounterVec
@@ -177,6 +178,7 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		addonLookups: counter("addon_lookups_total", "Add-on id resolutions of the wall, by result (cache_hit, resolved, failed).", labelResult),
 		statsTokens:  counter("stats_token_requests_total", "Metrics read-token requests, by result (cache_hit, minted, failed).", labelResult),
 		promQL:       counter("promql_queries_total", "Free-form PromQL query calls, by mode (instant, range) and result (ok, refused, failed).", labelMode, labelResult),
+		discovery:    counter("metric_discovery_total", "Metric name listings, by scope (organisation, resource) and result (ok, refused, failed).", labelScope, labelResult),
 
 		healthChecks: counter("health_checks_total", "Requests to the health endpoint, by result (ok, locked, timeout, error, unauthorized).", labelResult),
 
@@ -214,7 +216,7 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		purged:  counter("purged_total", "Rows the daily purge deleted, by kind (users, clients, grants).", labelKind),
 	}
 
-	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.promQL, f.toolsInFlight, f.batchItems,
+	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.promQL, f.discovery, f.toolsInFlight, f.batchItems,
 		f.logReadsInFlight, f.logReadsRefused, f.logLinesSkipped, f.scrubEntries, f.retiredValues,
 		f.healthChecks, f.signIns, f.selections, f.grantsSaved, f.grantSwitches,
 		f.users, f.connections, f.clients, f.activeUsers, f.jobRuns, f.purged)
@@ -265,6 +267,15 @@ func (m *Metrics) PromQLQuery(mode, result string) {
 	}
 
 	m.f.promQL.WithLabelValues(mode, result).Inc()
+}
+
+// MetricsDiscovery implements clever.Observer.
+func (m *Metrics) MetricsDiscovery(scope, result string) {
+	if m == nil {
+		return
+	}
+
+	m.f.discovery.WithLabelValues(scope, result).Inc()
 }
 
 // ToolStart counts one more tool call running.
