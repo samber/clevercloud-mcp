@@ -11,15 +11,15 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
-// The four tools that name objects: head_objects, get_object_urls,
-// put_object_urls and delete_objects. They share one runner: validate every
+// The four tools that name objects: cellar_head_objects, cellar_get_object_urls,
+// cellar_put_object_urls and cellar_delete_objects. They share one runner: validate every
 // item, check the grant, charge every request, read the add-on's key once, then
 // run the items in order and answer one result per item.
 
 // objectRef names one object of the add-on's buckets.
 type objectRef struct {
-	Bucket string `json:"bucket" jsonschema:"bucket name from list_buckets"`
-	Key    string `json:"key" jsonschema:"object key, the file's path in the bucket, from list_objects"`
+	Bucket string `json:"bucket" jsonschema:"bucket name from cellar_list_buckets"`
+	Key    string `json:"key" jsonschema:"object key, the file's path in the bucket, from cellar_list_objects"`
 }
 
 func (o objectRef) valid() bool { return cellar.ValidBucket(o.Bucket) && cellar.ValidKey(o.Key) }
@@ -42,14 +42,14 @@ type objectResult struct {
 	Status string `json:"status" jsonschema:"ok or error"`
 	Bucket string `json:"bucket"`
 	Key    string `json:"key"`
-	// head_objects.
-	Size         *int64            `json:"size,omitempty" jsonschema:"size in bytes (head_objects)"`
-	ContentType  string            `json:"content_type,omitempty" jsonschema:"media type the object was stored with (head_objects)"`
-	ETag         string            `json:"etag,omitempty" jsonschema:"entity tag (head_objects)"`
-	LastModified string            `json:"last_modified,omitempty" jsonschema:"last change, RFC 3339 (head_objects)"`
-	Metadata     map[string]string `json:"metadata,omitempty" jsonschema:"user metadata the object carries, untrusted text (head_objects)"`
-	// get_object_urls and put_object_urls.
-	URL       string            `json:"url,omitempty" jsonschema:"presigned link (get_object_urls, put_object_urls)"`
+	// cellar_head_objects.
+	Size         *int64            `json:"size,omitempty" jsonschema:"size in bytes (cellar_head_objects)"`
+	ContentType  string            `json:"content_type,omitempty" jsonschema:"media type the object was stored with (cellar_head_objects)"`
+	ETag         string            `json:"etag,omitempty" jsonschema:"entity tag (cellar_head_objects)"`
+	LastModified string            `json:"last_modified,omitempty" jsonschema:"last change, RFC 3339 (cellar_head_objects)"`
+	Metadata     map[string]string `json:"metadata,omitempty" jsonschema:"user metadata the object carries, untrusted text (cellar_head_objects)"`
+	// cellar_get_object_urls and cellar_put_object_urls.
+	URL       string            `json:"url,omitempty" jsonschema:"presigned link (cellar_get_object_urls, cellar_put_object_urls)"`
 	Method    string            `json:"method,omitempty" jsonschema:"HTTP method the link takes: GET to download, PUT to upload"`
 	Headers   map[string]string `json:"headers,omitempty" jsonschema:"headers the request to the link must send, when any"`
 	ExpiresAt string            `json:"expires_at,omitempty" jsonschema:"when the link stops working, RFC 3339"`
@@ -95,7 +95,7 @@ type objectBatch[I any] struct {
 
 // badObjects is the refusal of a call whose items do not fit the tool.
 func badObjects(maxItems int) string {
-	return fmt.Sprintf(`invalid input: give %d to %d items, each with a bucket name from list_buckets and an object key from list_objects (no empty key, no . or .. segment, no control character); `+
+	return fmt.Sprintf(`invalid input: give %d to %d items, each with a bucket name from cellar_list_buckets and an object key from cellar_list_objects (no empty key, no . or .. segment, no control character); `+
 		`example: {"organisation_id":"orga_...","addon_id":"addon_...","items":[{"bucket":"my-bucket","key":"dir/file.txt"}]}`, minBatchItems, maxItems)
 }
 
@@ -234,7 +234,7 @@ func linkSeconds(v int) (time.Duration, error) {
 	return time.Duration(v) * time.Second, nil
 }
 
-// ---------------------------------------------------------- head_objects
+// ---------------------------------------------------------- cellar_head_objects
 
 type headObjectsInput struct {
 	cellarArg
@@ -256,8 +256,8 @@ func registerHeadObjects(s *Server) {
 		Name:  toolHeadObjects,
 		Title: "Describe Cellar objects",
 		Description: "Shows what Cellar knows about files, without reading them: size, media type, last change, entity tag and user metadata. " +
-			"Use it to check that a file exists or how big it is before get_object_urls. " +
-			"Take organisation_id from list_organisations, addon_id from list_addons, bucket from list_buckets and key from list_objects. One result per item; the call is not atomic. " +
+			"Use it to check that a file exists or how big it is before cellar_get_object_urls. " +
+			"Take organisation_id from list_organisations, addon_id from list_addons, bucket from cellar_list_buckets and key from cellar_list_objects. One result per item; the call is not atomic. " +
 			"Only available when the owner allowed reading Cellar objects for this connection.",
 		Access:    Read,
 		Class:     grants.ClassS3Get,
@@ -291,7 +291,7 @@ func registerHeadObjects(s *Server) {
 	})
 }
 
-// ------------------------------------------------------- get_object_urls
+// ------------------------------------------------------- cellar_get_object_urls
 
 type getObjectURLsInput struct {
 	cellarArg
@@ -305,9 +305,9 @@ func registerGetObjectURLs(s *Server) {
 		Title: "Get download links for Cellar objects",
 		Description: "Makes temporary download links (presigned URLs) for files in a Cellar bucket. " +
 			"The file never goes through this server or this conversation: the user's device or a tool with network access downloads it with an HTTP GET of the link. " +
-			"Take organisation_id from list_organisations, addon_id from list_addons, bucket from list_buckets and key from list_objects. " +
+			"Take organisation_id from list_organisations, addon_id from list_addons, bucket from cellar_list_buckets and key from cellar_list_objects. " +
 			"expires_in_seconds is how long the links work. A link gives anyone who holds it the file until it expires. " +
-			"The link is made without checking that the file exists; call head_objects to check. One result per item. " +
+			"The link is made without checking that the file exists; call cellar_head_objects to check. One result per item. " +
 			"Only available when the owner allowed reading Cellar objects for this connection.",
 		Access:          Read,
 		Class:           grants.ClassS3Get,
@@ -348,7 +348,7 @@ func (s *Server) presign(creds cellar.Credentials, res *objectResult, in cellar.
 	return nil
 }
 
-// ------------------------------------------------------- put_object_urls
+// ------------------------------------------------------- cellar_put_object_urls
 
 type putObjectURLsInput struct {
 	cellarArg
@@ -362,8 +362,8 @@ func registerPutObjectURLs(s *Server) {
 		Title: "Get upload links for Cellar objects",
 		Description: "Makes temporary upload links (presigned URLs) to put files into a Cellar bucket. " +
 			"The file never goes through this server or this conversation: the user's device or a tool with network access uploads it with an HTTP PUT of the raw file bytes to the link, with the headers the result lists, if any. " +
-			"Uploading to a key that exists replaces that file: say so and wait for the user's go-ahead when the key may exist (list_objects or head_objects tell). " +
-			"Take organisation_id from list_organisations, addon_id from list_addons and bucket from list_buckets; key is the new file's path. " +
+			"Uploading to a key that exists replaces that file: say so and wait for the user's go-ahead when the key may exist (cellar_list_objects or cellar_head_objects tell). " +
+			"Take organisation_id from list_organisations, addon_id from list_addons and bucket from cellar_list_buckets; key is the new file's path. " +
 			"Set content_type to sign the file's media type: the upload must then send the same Content-Type header. " +
 			"expires_in_seconds is how long the links work. A link lets anyone who holds it write that key until it expires. One result per item. " +
 			"Only available when the owner allowed uploading and deleting Cellar objects for this connection, with read-write access.",
@@ -395,7 +395,7 @@ func registerPutObjectURLs(s *Server) {
 	})
 }
 
-// ------------------------------------------------------- delete_objects
+// ------------------------------------------------------- cellar_delete_objects
 
 type deleteObjectsInput struct {
 	cellarArg
@@ -418,7 +418,7 @@ func registerDeleteObjects(s *Server) {
 		Name:  toolDeleteObjects,
 		Title: "Delete Cellar objects",
 		Description: "Deletes files from a Cellar bucket for good. Use it only when the user asks to delete or remove files. " +
-			"This cannot be undone: name every file you will delete, with its bucket and key from list_objects, and wait for the user's explicit go-ahead before calling. " +
+			"This cannot be undone: name every file you will delete, with its bucket and key from cellar_list_objects, and wait for the user's explicit go-ahead before calling. " +
 			"One result per item; the call is not atomic, and deleting a key that does not exist also succeeds. Take organisation_id from list_organisations and addon_id from list_addons. " +
 			"Only available when the owner allowed uploading and deleting Cellar objects for this connection, with read-write access.",
 		Access:    Destroy,

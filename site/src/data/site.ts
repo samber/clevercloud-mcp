@@ -82,10 +82,10 @@ export const TOOLS: readonly Tool[] = [
   { name: 'get_credits', summary: 'The prepaid and free credit of up to 5 organisations. Only when you allow billing.', group: 'browse' },
   { name: 'list_invoices', summary: 'The most recent invoices of one organisation: number, status, date and totals. Only when you allow billing.', group: 'browse' },
   { name: 'get_consumption', summary: 'How long up to 5 applications or add-ons ran, with an estimated cost. Only when you allow billing and metrics.', group: 'browse' },
-  { name: 'list_buckets', summary: 'The buckets of one Cellar add-on. Only when you allow listing buckets.', group: 'browse' },
-  { name: 'list_objects', summary: 'The files of one Cellar bucket, by prefix and folder level. Only when you allow listing buckets.', group: 'browse' },
-  { name: 'head_objects', summary: 'Size, type, date and metadata of up to 30 Cellar files, without their content. Only when you allow downloads.', group: 'browse' },
-  { name: 'get_object_urls', summary: 'Presigned download links for up to 50 Cellar files, valid for a duration you choose. The file never passes through the server. Only when you allow downloads.', group: 'browse' },
+  { name: 'cellar_list_buckets', summary: 'The buckets of one Cellar add-on. Only when you allow listing buckets.', group: 'browse' },
+  { name: 'cellar_list_objects', summary: 'The files of one Cellar bucket, by prefix and folder level. Only when you allow listing buckets.', group: 'browse' },
+  { name: 'cellar_head_objects', summary: 'Size, type, date and metadata of up to 30 Cellar files, without their content. Only when you allow downloads.', group: 'browse' },
+  { name: 'cellar_get_object_urls', summary: 'Presigned download links for up to 50 Cellar files, valid for a duration you choose. The file never passes through the server. Only when you allow downloads.', group: 'browse' },
 
   // Why something fails or is slow.
   { name: 'list_deployments', summary: 'The deployments of one application, newest first, with state and commit.', group: 'diagnose' },
@@ -116,8 +116,8 @@ export const TOOLS: readonly Tool[] = [
   { name: 'create_addons', summary: 'Create up to 5 add-ons, such as a database. Above 100 EUR per month it needs your go-ahead.', group: 'change' },
   { name: 'delete_applications', summary: 'Delete up to 5 applications for good. Only when you allow deletions.', group: 'change' },
   { name: 'delete_addons', summary: 'Delete up to 5 add-ons for good, with their data. Only when you allow deletions.', group: 'change' },
-  { name: 'put_object_urls', summary: 'Presigned upload links for up to 50 Cellar files, which can overwrite a file. The file never passes through the server. Only when you allow uploads and deletions of files.', group: 'change' },
-  { name: 'delete_objects', summary: 'Delete up to 8 Cellar files for good. Only when you allow uploads and deletions of files.', group: 'change' },
+  { name: 'cellar_put_object_urls', summary: 'Presigned upload links for up to 50 Cellar files, which can overwrite a file. The file never passes through the server. Only when you allow uploads and deletions of files.', group: 'change' },
+  { name: 'cellar_delete_objects', summary: 'Delete up to 8 Cellar files for good. Only when you allow uploads and deletions of files.', group: 'change' },
 ];
 
 export const TOOL_GROUPS: readonly { group: ToolGroup; title: string; description: string }[] = [

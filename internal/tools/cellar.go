@@ -16,25 +16,25 @@ import (
 // storage). Four rules shape them:
 //
 //   - A file never goes through this server. Reads and uploads are presigned
-//     links (get_object_urls, put_object_urls): the server signs them locally and
+//     links (cellar_get_object_urls, cellar_put_object_urls): the server signs them locally and
 //     the user's device or tools talk to Cellar. The only requests the server
 //     sends are the small ones: listings, a metadata read, a deletion.
 //   - The add-on's endpoint and key are read from its environment at every call
 //     and never kept, so a key the owner rotated stops working at once.
 //   - Three switches of the selection page decide what a connection may do: list
-//     (list_buckets, list_objects), get (head_objects, get_object_urls) and put
-//     and delete (put_object_urls, delete_objects, which also needs read-write).
+//     (cellar_list_buckets, cellar_list_objects), get (cellar_head_objects, cellar_get_object_urls) and put
+//     and delete (cellar_put_object_urls, cellar_delete_objects, which also needs read-write).
 //   - Bucket names and object keys are text chosen by whoever uploaded the files.
 //     They are shown as they are, because the other tools need them back
 //     unchanged, and the descriptions call them data.
 
 const (
-	toolListBuckets   = "list_buckets"
-	toolListObjects   = "list_objects"
-	toolHeadObjects   = "head_objects"
-	toolGetObjectURLs = "get_object_urls"
-	toolPutObjectURLs = "put_object_urls"
-	toolDeleteObjects = "delete_objects"
+	toolListBuckets   = "cellar_list_buckets"
+	toolListObjects   = "cellar_list_objects"
+	toolHeadObjects   = "cellar_head_objects"
+	toolGetObjectURLs = "cellar_get_object_urls"
+	toolPutObjectURLs = "cellar_put_object_urls"
+	toolDeleteObjects = "cellar_delete_objects"
 
 	// cellarSetupCalls is what getting an add-on's key costs: the wall's add-on id
 	// lookup, then the add-on's environment. Charged before either starts.
@@ -51,14 +51,14 @@ const (
 	// maxLinkItems caps the links of one call: signing costs no request, so the cap
 	// only bounds the size of the answer (about 500 bytes per link).
 	maxLinkItems = 50
-	// maxHeadItems caps the objects of one head_objects call: each is one request.
+	// maxHeadItems caps the objects of one cellar_head_objects call: each is one request.
 	maxHeadItems = 30
-	// maxDeleteObjectItems caps one delete_objects call: each item is final, and the
+	// maxDeleteObjectItems caps one cellar_delete_objects call: each item is final, and the
 	// call's requests (the two of the setup and one per object) must fit the write
 	// budget of one call (maxBatchTokens).
 	maxDeleteObjectItems = maxBatchTokens - cellarSetupCalls
 
-	// defaultObjectsLimit and maxObjectsLimit bound one page of list_objects.
+	// defaultObjectsLimit and maxObjectsLimit bound one page of cellar_list_objects.
 	defaultObjectsLimit = 100
 	maxObjectsLimit     = 200
 
@@ -135,7 +135,7 @@ func (a cellarArg) credentials(ctx context.Context, c *clever.UserClient, class 
 	return c.CellarCredentials(ctx, a.OrganisationID, a.AddonID, class)
 }
 
-// ----------------------------------------------------------- list_buckets
+// ----------------------------------------------------------- cellar_list_buckets
 
 type listBucketsInput struct {
 	cellarArg
@@ -162,7 +162,7 @@ func registerListBuckets(s *Server) {
 		Name:  toolListBuckets,
 		Title: "List Cellar buckets",
 		Description: "Lists the buckets of one Cellar add-on (Clever Cloud's S3-compatible object storage). " +
-			"Use it for \"which buckets do I have\" and before list_objects. " +
+			"Use it for \"which buckets do I have\" and before cellar_list_objects. " +
 			"Take organisation_id from list_organisations and addon_id from list_addons, a Cellar add-on (provider cellar-addon). " +
 			"Only available when the owner allowed listing Cellar buckets for this connection.",
 		Access: Read,
@@ -197,12 +197,12 @@ func registerListBuckets(s *Server) {
 	})
 }
 
-// ----------------------------------------------------------- list_objects
+// ----------------------------------------------------------- cellar_list_objects
 
 type listObjectsInput struct {
 	cellarArg
 	formatArg
-	Bucket    string `json:"bucket" jsonschema:"bucket name from list_buckets"`
+	Bucket    string `json:"bucket" jsonschema:"bucket name from cellar_list_buckets"`
 	Prefix    string `json:"prefix,omitempty" jsonschema:"only keys that start with this text, for example photos/2025/"`
 	Delimiter string `json:"delimiter,omitempty" jsonschema:"set to / to list one folder level: deeper keys are grouped into prefixes"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"keys per page, 1 to 200, default 100"`
@@ -238,8 +238,8 @@ func registerListObjects(s *Server) {
 		Title: "List Cellar objects",
 		Description: "Lists the files (objects) of one bucket of a Cellar add-on, one page at a time, with their size. " +
 			"Use prefix to filter by path, and delimiter \"/\" to see one folder level at a time. " +
-			"Take organisation_id from list_organisations, addon_id from list_addons and bucket from list_buckets. When next_cursor is set, call again with it as cursor. " +
-			"It shows names and sizes, never the content: to read a file call get_object_urls. " +
+			"Take organisation_id from list_organisations, addon_id from list_addons and bucket from cellar_list_buckets. When next_cursor is set, call again with it as cursor. " +
+			"It shows names and sizes, never the content: to read a file call cellar_get_object_urls. " +
 			"Only available when the owner allowed listing Cellar buckets for this connection.",
 		Access: Read,
 		Class:  grants.ClassS3List,
@@ -274,7 +274,7 @@ func registerListObjects(s *Server) {
 	})
 }
 
-// objectsView builds the answer of list_objects from one page of Cellar.
+// objectsView builds the answer of cellar_list_objects from one page of Cellar.
 func objectsView(in listObjectsInput, page cellar.ListPage, detailed bool) objectsOutput {
 	out := objectsOutput{
 		Bucket: in.Bucket, Prefix: in.Prefix, Objects: make([]objectItem, 0, len(page.Objects)),

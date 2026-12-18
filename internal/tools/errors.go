@@ -40,7 +40,7 @@ const (
 
 	// The Cellar messages never carry a bucket, a key or a host: tool errors are
 	// logged and shown to the user.
-	msgCellarNotFound = "not found: check the bucket name and the object key with list_buckets and list_objects"
+	msgCellarNotFound = "not found: check the bucket name and the object key with cellar_list_buckets and cellar_list_objects"
 	// msgCellarForbidden is a 403: the add-on's own key may not do this, which
 	// reconnecting does not change.
 	msgCellarForbidden = "Cellar refused this request: the add-on's access key may not do this on that bucket or object"
@@ -50,7 +50,7 @@ const (
 	msgCellarUpstream    = "Cellar returned an error; retry later"
 	msgCellarUnreachable = "Cellar is unreachable, retry later"
 	// msgCellarBadInput shows a correct call.
-	msgCellarBadInput = `invalid input: give organisation_id from list_organisations, addon_id of a Cellar add-on from list_addons, a bucket name from list_buckets and an object key from list_objects; example: {"organisation_id":"orga_...","addon_id":"addon_...","items":[{"bucket":"my-bucket","key":"dir/file.txt"}]}`
+	msgCellarBadInput = `invalid input: give organisation_id from list_organisations, addon_id of a Cellar add-on from list_addons, a bucket name from cellar_list_buckets and an object key from cellar_list_objects; example: {"organisation_id":"orga_...","addon_id":"addon_...","items":[{"bucket":"my-bucket","key":"dir/file.txt"}]}`
 	msgNotCellar      = "this add-on is not a Cellar object storage add-on: take addon_id from list_addons, one whose provider is cellar-addon"
 	// msgCellarHost refuses an endpoint outside Clever Cloud's domains.
 	msgCellarHost = "this add-on's endpoint is not a Clever Cloud host, so nothing was sent to it"
