@@ -31,6 +31,8 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 		m.StatsToken(r)
 	}
 
+	exerciseHealth(m)
+
 	for _, mode := range clever.PromQLModes {
 		for _, r := range clever.PromQLResults {
 			m.PromQLQuery(mode, r)
@@ -183,6 +185,13 @@ func TestFeatureMetrics_OffSwitchAndZeroPurgeRecordNothing(t *testing.T) {
 	}
 }
 
+// exerciseHealth records every value of the health result label.
+func exerciseHealth(m *Metrics) {
+	for _, r := range HealthResults {
+		m.HealthCheck(r)
+	}
+}
+
 // A nil *Metrics drops every event: metrics stay optional for callers.
 func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 	t.Parallel()
@@ -191,6 +200,7 @@ func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 
 	m.WallRefused("x")
 	m.AddonLookup("x")
+	m.HealthCheck("x")
 	m.StatsToken("x")
 	m.PromQLQuery("x", "x")
 	m.ToolStart()

@@ -358,7 +358,8 @@ func newApp(d appDeps) (*app, error) {
 	selection := web.Route{Pattern: "POST " + selectPath, Handler: http.HandlerFunc(signIn.HandleSelection)}
 
 	return &app{
-		handler:  web.New(d.cfg, authSrv, toolServer.Handler(), d.metricsHandler, selection),
+		handler: web.WithHealth(d.cfg, healthCheck(d.st), d.metrics.HealthCheck,
+			web.New(d.cfg, authSrv, toolServer.Handler(), d.metricsHandler, selection)),
 		clever:   cc,
 		limiter:  lim,
 		tools:    toolServer,
