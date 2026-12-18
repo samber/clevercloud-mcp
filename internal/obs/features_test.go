@@ -39,6 +39,8 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 		}
 	}
 
+	exerciseDiscovery(m)
+
 	m.ToolStart()
 	m.ToolEnd()
 	m.BatchItems("some_tool", 1, 1, 1)
@@ -192,6 +194,15 @@ func exerciseHealth(m *Metrics) {
 	}
 }
 
+// exerciseDiscovery records every scope and result of a metric name listing.
+func exerciseDiscovery(m *Metrics) {
+	for _, scope := range clever.DiscoveryScopes {
+		for _, r := range clever.PromQLResults {
+			m.MetricsDiscovery(scope, r)
+		}
+	}
+}
+
 // A nil *Metrics drops every event: metrics stay optional for callers.
 func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 	t.Parallel()
@@ -203,6 +214,7 @@ func TestFeatureMetrics_NilIsNoop(t *testing.T) {
 	m.HealthCheck("x")
 	m.StatsToken("x")
 	m.PromQLQuery("x", "x")
+	m.MetricsDiscovery("x", "x")
 	m.ToolStart()
 	m.ToolEnd()
 	m.BatchItems("t", 1, 1, 1)

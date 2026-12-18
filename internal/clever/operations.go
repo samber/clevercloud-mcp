@@ -46,6 +46,11 @@ type Op struct {
 	// They are methods of Client, never reachable from a grant-bound call, and
 	// the grant check skips them.
 	PreGrant bool
+	// OrgLevelArg lets a ResourceArg operation also be called for a whole
+	// organisation, by naming the kind grants.KindOrg and no resource. The wall then
+	// checks it as an organisation-level reference, which a resource selection
+	// refuses for every class but read, create and billing.
+	OrgLevelArg bool
 	// NotInSpec marks an operation Clever Cloud's OpenAPI file does not describe
 	// (hand-written client). It is left out of endpoints.txt and of codegen.
 	NotInSpec bool
@@ -144,7 +149,7 @@ var Operations = []Op{
 	{Name: "list_invoices", Method: http.MethodGet, PathTemplate: billingOrgPath + "/invoices", Class: grants.ClassBilling, OrgParam: orgParamV4, NotInSpec: true},
 
 	// The v4 stats API that mints Warp 10 read tokens is not in Clever Cloud's OpenAPI file.
-	{Name: "stats_token", Method: http.MethodPost, PathTemplate: statsOrgPath + "/tokens/read", Class: grants.ClassMetrics, OrgParam: orgParamV4, ResourceArg: true, NotInSpec: true},
+	{Name: "stats_token", Method: http.MethodPost, PathTemplate: statsOrgPath + "/tokens/read", Class: grants.ClassMetrics, OrgParam: orgParamV4, ResourceArg: true, OrgLevelArg: true, NotInSpec: true},
 
 	// Sign-in operations: used before any grant exists.
 	{Name: opNameFirstLeg, Method: http.MethodPost, PathTemplate: oauthBasePath + "/request_token", PreGrant: true},

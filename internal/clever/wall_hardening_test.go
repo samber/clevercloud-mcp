@@ -33,6 +33,72 @@ func TestWall_ResourceArgRefusesOtherKinds(t *testing.T) {
 	}
 }
 
+// An organisation-level call of the stats token names the organisation kind and no
+// resource. It is checked as an organisation-level metrics read: allowed with all
+// resources selected, refused under a selection of listed ones, and a resource id
+// with the organisation kind stays refused.
+func TestWall_OrganisationLevelStatsToken(t *testing.T) {
+	t.Parallel()
+
+	elsewhere := &grants.Grant{Access: grants.AccessRead, OrgMode: grants.ModeOnly, Orgs: []string{"orga_elsewhere"}, ResourceMode: grants.ModeAll, MetricsEnabled: true}
+
+	tests := []struct {
+		name     string
+		grant    *grants.Grant
+		resource string
+		want     error
+		hits     int32
+	}{
+		{"all resources", grantOf(grants.AccessRead, true, grants.ModeAll), "", nil, 1},
+		{"listed resources", grantOf(grants.AccessRead, true, grants.ModeOnly), "", grants.ErrResourceNotGranted, 0},
+		{"metrics off", grantOf(grants.AccessRead, false, grants.ModeAll), "", grants.ErrMetricsDisabled, 0},
+		{"no grant", nil, "", ErrNoGrant, 0},
+		{"organisation not selected", elsewhere, "", grants.ErrOrgNotGranted, 0},
+		{"a resource id with the organisation kind", grantOf(grants.AccessRead, true, grants.ModeAll), testOrgID, grants.ErrInvalidRequest, 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			hits, err := orgStatsTokenCall(t, tc.grant, tc.resource)
+			if (tc.want == nil) != (err == nil) || (err != nil && !errors.Is(err, tc.want)) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+
+			if hits != tc.hits {
+				t.Fatalf("hits = %d, want %d", hits, tc.hits)
+			}
+		})
+	}
+}
+
+// orgStatsTokenCall sends the stats token operation with the organisation kind and
+// the given resource id, and returns the number of requests that reached the
+// server and the error.
+func orgStatsTokenCall(t *testing.T, g *grants.Grant, resource string) (int32, error) {
+	t.Helper()
+
+	c, hits, _ := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) })
+	args := callArgs{cred: testCred, grant: g, params: map[string]string{orgParamV4: testOrgID}, resourceKind: grants.KindOrg, resource: resource}
+
+	err := callDo(t, c, opByName(t, "stats_token"), args)
+
+	return hits.Load(), err
+}
+
+// Only the stats token may be called for a whole organisation: every other
+// ResourceArg operation keeps naming one resource.
+func TestOperations_OnlyTheStatsTokenTakesAnOrganisationLevelArg(t *testing.T) {
+	t.Parallel()
+
+	for _, op := range Operations {
+		if op.OrgLevelArg && (op.Name != "stats_token" || !op.ResourceArg || op.Class != grants.ClassMetrics) {
+			t.Errorf("%s: OrgLevelArg is for the metrics stats token only", op.Name)
+		}
+	}
+}
+
 // Under a resource selection an add-on id outside the grant is refused with
 // the resource refusal before any lookup: no upstream call, and the same answer
 // whether the add-on exists or not.

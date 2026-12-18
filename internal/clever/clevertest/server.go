@@ -46,6 +46,10 @@ const (
 	// clever.Operations: the console's authorize page and the metrics endpoint.
 	operationAuthorize = "oauth_authorize"
 	operationPromQL    = "promql_query"
+	// operationPromQLNames and operationPromQLMetadata name the metric name
+	// listing and metadata routes of the same proxy.
+	operationPromQLNames    = "promql_names"
+	operationPromQLMetadata = "promql_metadata"
 	// operationWarp names the WarpScript route of the metrics stack.
 	operationWarp = "warp_exec"
 
@@ -53,6 +57,8 @@ const (
 	promQLPrefix  = "/promql"
 	promQLQuery   = promQLPrefix + "/api/v1/query"
 	promQLRange   = promQLPrefix + "/api/v1/query_range"
+	promQLNames   = promQLPrefix + "/api/v1/label/__name__/values"
+	promQLMeta    = promQLPrefix + "/api/v1/metadata"
 	warpExecRoute = promQLPrefix + "/api/v0/exec"
 
 	jsonType = "application/json"
@@ -426,6 +432,10 @@ func (s *Server) routeUnsigned(w *statusWriter, r *http.Request, body []byte, id
 		operation, serve = operationWarp, func() { s.handleWarpExec(w, body) }
 	case (r.URL.Path == promQLQuery || r.URL.Path == promQLRange) && r.Method == http.MethodGet:
 		operation, serve = operationPromQL, func() { s.handlePromQL(w, r) }
+	case r.URL.Path == promQLNames && r.Method == http.MethodGet:
+		operation, serve = operationPromQLNames, func() { s.handleMetricNames(w, r) }
+	case r.URL.Path == promQLMeta && r.Method == http.MethodGet:
+		operation, serve = operationPromQLMetadata, func() { s.handleMetricMetadata(w, r) }
 	default:
 		return false
 	}

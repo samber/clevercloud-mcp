@@ -14,6 +14,9 @@ type Observer interface {
 	// PromQLQuery reports a free-form PromQL query call; mode is one of
 	// PromQLModes and result one of PromQLResults.
 	PromQLQuery(mode, result string)
+	// MetricsDiscovery reports a metric name listing; scope is one of
+	// DiscoveryScopes and result one of PromQLResults.
+	MetricsDiscovery(scope, result string)
 }
 
 // Results of an add-on id resolution.
@@ -55,6 +58,17 @@ const (
 	PromQLFailed = "failed"
 )
 
+// Scopes of a metric name listing.
+const (
+	// DiscoveryOrganisation lists the names of a whole organisation.
+	DiscoveryOrganisation = "organisation"
+	// DiscoveryResource lists the names of one application or add-on.
+	DiscoveryResource = "resource"
+)
+
+// DiscoveryScopes lists the values of the scope of MetricsDiscovery.
+var DiscoveryScopes = []string{DiscoveryOrganisation, DiscoveryResource}
+
 // PromQLModes lists the values of the mode of PromQLQuery.
 var PromQLModes = []string{PromQLInstant, PromQLRange}
 
@@ -77,7 +91,8 @@ var StatsTokenResults = []string{StatsTokenCacheHit, StatsTokenMinted, StatsToke
 // noObserver drops every event.
 type noObserver struct{}
 
-func (noObserver) WallRefused(string)         {}
-func (noObserver) AddonLookup(string)         {}
-func (noObserver) StatsToken(string)          {}
-func (noObserver) PromQLQuery(string, string) {}
+func (noObserver) WallRefused(string)              {}
+func (noObserver) AddonLookup(string)              {}
+func (noObserver) StatsToken(string)               {}
+func (noObserver) PromQLQuery(string, string)      {}
+func (noObserver) MetricsDiscovery(string, string) {}

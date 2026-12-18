@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "clevercloud-mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "See your Clever Cloud applications, add-ons, deployments, environment variable names, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables), from ChatGPT or Codex. Hosted MCP server with OAuth sign-in through your Clever Cloud account. Unofficial, not affiliated with Clever Cloud.",
   "author": {
     "name": "Samuel Berthe",
@@ -60,8 +60,8 @@
             {
               "description": "Read resource usage of an application.",
               "prompt": "How much CPU and memory has demo-app used over the last 24 hours?",
-              "tools_triggered": "list_organisations, list_applications, query_metrics",
-              "expected_behavior": "Queries the cpu and memory metrics over 24h and reports the values. Makes no change."
+              "tools_triggered": "list_organisations, list_applications, list_metrics, query_metrics",
+              "expected_behavior": "Lists the metric names, then queries cpu and memory over 24h with PromQL and reports the values. Makes no change."
             },
             {
               "description": "Redeploy an application after confirmation.",
