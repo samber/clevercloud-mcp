@@ -33,6 +33,9 @@ const (
 	msgNotGrantedMetrics  = "metrics are turned off for this connection; this can only be changed by reconnecting the connector"
 	msgNotGrantedBilling  = "credits and billing are turned off for this connection; this can only be changed by reconnecting the connector"
 	msgNotGrantedDelete   = "deleting applications and add-ons is turned off for this connection; this can only be changed by reconnecting the connector"
+	// The database messages: reading is the engine's first switch, writing its second.
+	msgNotGrantedDatabase      = "queries on this kind of database are turned off for this connection; this can only be changed by reconnecting the connector"
+	msgNotGrantedDatabaseWrite = "writing to this kind of database is turned off for this connection (read mode still works); this can only be changed by reconnecting the connector"
 
 	// msgNotFound also covers an id that exists in another organisation: Clever
 	// Cloud answers 404 for both.
@@ -100,6 +103,12 @@ const (
 	// errorClassScrubOverflow marks a log read refused because the values to hide
 	// outnumbered what the scrubber holds.
 	errorClassScrubOverflow = "scrub_overflow"
+	// Database tool classes: the database refused the login, could not be reached,
+	// ran out of time, or the provider gave no read-only user.
+	errorClassDBAuth        = "db_auth"
+	errorClassDBUnreachable = "db_unreachable"
+	errorClassDBTimeout     = "db_timeout"
+	errorClassDBReadOnly    = "db_no_read_only_user"
 	// Unreachable classes, from the network cause.
 	errorClassTimeout     = "timeout"
 	errorClassDNS         = "dns"
@@ -193,21 +202,13 @@ func mapError(err error, writes bool) error {
 		return fromCleverError(ce, writes)
 	}
 
+	if msg, ok := refusalMessage(err); ok {
+		return refusal(msg)
+	}
+
 	switch {
 	case errors.Is(err, clever.ErrUpstreamAuth):
 		return newToolError(msgReconnect)
-	case errors.Is(err, grants.ErrReadOnly):
-		return refusal(msgNotGrantedReadOnly)
-	case errors.Is(err, grants.ErrMetricsDisabled):
-		return refusal(msgNotGrantedMetrics)
-	case errors.Is(err, grants.ErrBillingDisabled):
-		return refusal(msgNotGrantedBilling)
-	case errors.Is(err, grants.ErrDeleteDisabled):
-		return refusal(msgNotGrantedDelete)
-	case errors.Is(err, grants.ErrOrgNotGranted):
-		return refusal(msgNotGrantedOrg)
-	case errors.Is(err, grants.ErrResourceNotGranted):
-		return refusal(msgNotGrantedResource)
 	case errors.Is(err, grants.ErrInvalidRequest):
 		// A request the client refuses to build (an id with odd characters, a
 		// kind or size it does not serve).
@@ -219,6 +220,33 @@ func mapError(err error, writes bool) error {
 	}
 
 	return internalError(err)
+}
+
+// grantRefusals maps the grant's refusals to the message that names the part of
+// the selection behind each.
+var grantRefusals = []struct {
+	err error
+	msg string
+}{
+	{grants.ErrReadOnly, msgNotGrantedReadOnly},
+	{grants.ErrMetricsDisabled, msgNotGrantedMetrics},
+	{grants.ErrBillingDisabled, msgNotGrantedBilling},
+	{grants.ErrDeleteDisabled, msgNotGrantedDelete},
+	{grants.ErrDatabaseDisabled, msgNotGrantedDatabase},
+	{grants.ErrDatabaseWriteDisabled, msgNotGrantedDatabaseWrite},
+	{grants.ErrOrgNotGranted, msgNotGrantedOrg},
+	{grants.ErrResourceNotGranted, msgNotGrantedResource},
+}
+
+// refusalMessage returns the message of the grant refusal behind err, if any.
+func refusalMessage(err error) (string, bool) {
+	for _, r := range grantRefusals {
+		if errors.Is(err, r.err) {
+			return r.msg, true
+		}
+	}
+
+	return "", false
 }
 
 func unreachableMessage(writes bool) string {

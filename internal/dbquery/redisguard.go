@@ -146,7 +146,7 @@ func checkRedis(args []string, mode Mode) (name string, err error) {
 	case redisReadCommands[name]:
 		return name, nil
 	default:
-		return "", invalid("%s is not a read command, so read mode refuses it; for a change, ask the user, then call again with mode \"write\"", name)
+		return "", invalid("this command is not a read command, so read mode refuses it; for a change, ask the user, then call again with mode \"write\"")
 	}
 }
 

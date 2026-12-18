@@ -84,3 +84,15 @@ func TestWall_ProviderRoutesAreRefusedBeforeAnyRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestWallClassOfDatabaseRefusals(t *testing.T) {
+	t.Parallel()
+
+	if got := wallClass(grants.ErrDatabaseDisabled); got != classDatabaseDisabled {
+		t.Fatalf("database class = %q", got)
+	}
+
+	if got := wallClass(grants.ErrDatabaseWriteDisabled); got != classDatabaseWriteDisabled {
+		t.Fatalf("database write class = %q", got)
+	}
+}

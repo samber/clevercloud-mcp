@@ -78,6 +78,7 @@ type Metrics struct {
 
 	// f holds the metrics of the features behind the tools (features.go).
 	f featureMetrics
+	d databaseMetrics
 }
 
 // NewMetrics creates the metrics and registers them on reg. It panics when a
@@ -154,6 +155,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.upstreamCalls, m.upstreamTime, m.rateLimited,
 		m.grants, m.inFlight, m.maxInFlightRequests, m.refused, m.clientAuth, m.keySetFetches, m.documentsRefused)
 	m.f = newFeatureMetrics(reg)
+	m.d = newDatabaseMetrics(reg)
 
 	return m
 }

@@ -62,20 +62,13 @@ func (Default) Run(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
-// checkRequest refuses a call before any connection: the mode, the limits and the
-// statement or command, which the engine's guard checks.
-func checkRequest(req Request) error {
+// Validate checks what can be checked without a connection: the mode and the
+// statement or command, with the engine's guard. Callers run it before they
+// fetch any credential. It reads only the Engine, Mode, Query, Params and Args of
+// the request.
+func Validate(req Request) error {
 	if !req.Mode.Valid() {
 		return invalid("mode must be \"read\" or \"write\"")
-	}
-
-	lim := req.Limits
-	if lim.MaxRows <= 0 || lim.MaxBytes <= 0 || lim.MaxCellBytes <= 0 || lim.Timeout <= 0 || lim.ConnectTimeout <= 0 {
-		return errors.New("dbquery: limits are not set")
-	}
-
-	if req.Conn.Host == "" || req.Conn.Port == "" {
-		return invalid("the add-on's connection settings are incomplete")
 	}
 
 	switch req.Engine {
@@ -88,6 +81,21 @@ func checkRequest(req Request) error {
 	default:
 		return invalid("unknown database engine")
 	}
+}
+
+// checkRequest refuses a call before any connection: the limits, the settings and
+// what Validate checks.
+func checkRequest(req Request) error {
+	lim := req.Limits
+	if lim.MaxRows <= 0 || lim.MaxBytes <= 0 || lim.MaxCellBytes <= 0 || lim.Timeout <= 0 || lim.ConnectTimeout <= 0 {
+		return errors.New("dbquery: limits are not set")
+	}
+
+	if req.Conn.Host == "" || req.Conn.Port == "" {
+		return invalid("the add-on's connection settings are incomplete")
+	}
+
+	return Validate(req)
 }
 
 // checkSQLRequest is the check of a PostgreSQL or MySQL statement.

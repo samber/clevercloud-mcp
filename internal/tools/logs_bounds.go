@@ -76,24 +76,35 @@ func lineWireSize(item logLineItem) int {
 	return len(data) + 1
 }
 
-// logGate bounds the log calls running at once in the process. A nil gate
-// admits every call (tests that build a bare Server).
-type logGate struct {
+// slotGate bounds a kind of call running at once in the process: the log reads
+// and the database connections. A nil gate admits every call (tests that build a
+// bare Server).
+type slotGate struct {
 	slots chan struct{}
+	// wait is how long a call waits for a slot; busy is the refusal it gets then.
+	wait time.Duration
+	busy string
 	// after returns a channel that fires once d has passed; time.After in
 	// production, a fake in tests so no test sleeps.
 	after func(d time.Duration) <-chan time.Time
 }
 
+// logGate is the gate of the log reads.
+type logGate = slotGate
+
 func newLogGate(n int, after func(time.Duration) <-chan time.Time) *logGate {
-	return &logGate{slots: make(chan struct{}, n), after: after}
+	return newSlotGate(n, logSlotWait, msgLogsBusy, after)
 }
 
-// acquire takes a slot, waiting up to logSlotWait. The returned function frees
-// it and must be called exactly once. It returns msgLogsBusy when no slot freed
-// in time, and the context's error when ctx ended first; no goroutine outlives
-// the call.
-func (g *logGate) acquire(ctx context.Context) (release func(), err error) {
+func newSlotGate(n int, wait time.Duration, busy string, after func(time.Duration) <-chan time.Time) *slotGate {
+	return &slotGate{slots: make(chan struct{}, n), wait: wait, busy: busy, after: after}
+}
+
+// acquire takes a slot, waiting up to the gate's wait. The returned function
+// frees it and must be called exactly once. It returns the gate's busy message
+// when no slot freed in time, and the context's error when ctx ended first; no
+// goroutine outlives the call.
+func (g *slotGate) acquire(ctx context.Context) (release func(), err error) {
 	if g == nil {
 		return func() {}, nil
 	}
@@ -111,12 +122,12 @@ func (g *logGate) acquire(ctx context.Context) (release func(), err error) {
 		return g.release, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-g.after(logSlotWait):
-		return nil, newToolError(msgLogsBusy)
+	case <-g.after(g.wait):
+		return nil, newToolError(g.busy)
 	}
 }
 
-func (g *logGate) release() { <-g.slots }
+func (g *slotGate) release() { <-g.slots }
 
 // acquireLog takes a log gate slot and records the wait's outcome: the slot in
 // use while held, a refusal when no slot freed in time. A caller whose context
