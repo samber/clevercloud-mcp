@@ -332,6 +332,10 @@ func everythingOn() grants.Grant {
 	g := writeAll()
 	g.BillingEnabled, g.DeleteEnabled = true, true
 
+	for _, e := range grants.Engines {
+		g.SetDatabase(e, true, true)
+	}
+
 	return g
 }
 

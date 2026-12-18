@@ -35,12 +35,16 @@ const (
 	classMetricsDisabled = "metrics_disabled"
 	classBillingDisabled = "billing_disabled"
 	classDeleteDisabled  = "delete_disabled"
-	classOrganisation    = "organisation"
-	classResource        = "resource"
-	classInvalid         = "invalid_request"
-	classAddonLookup     = "addon_lookup"
-	classUpstreamAuth    = "upstream_auth"
-	classOther           = "other"
+	// classDatabaseDisabled is a database engine's read switch off; the write
+	// switch off is classDatabaseWriteDisabled.
+	classDatabaseDisabled      = "database_disabled"
+	classDatabaseWriteDisabled = "database_write_disabled"
+	classOrganisation          = "organisation"
+	classResource              = "resource"
+	classInvalid               = "invalid_request"
+	classAddonLookup           = "addon_lookup"
+	classUpstreamAuth          = "upstream_auth"
+	classOther                 = "other"
 )
 
 var opGetAddon = mustOp("get_addon")
@@ -291,33 +295,36 @@ func upstreamAuth(op Op, a callArgs, err error) error {
 	return err
 }
 
+// wallClasses maps the errors of a refused call to the class of the log line and
+// the metric, first match wins.
+var wallClasses = []struct {
+	err   error
+	class string
+}{
+	{ErrNoGrant, classNoGrant},
+	{grants.ErrReadOnly, classReadOnly},
+	{grants.ErrMetricsDisabled, classMetricsDisabled},
+	{grants.ErrBillingDisabled, classBillingDisabled},
+	{grants.ErrDeleteDisabled, classDeleteDisabled},
+	{grants.ErrDatabaseDisabled, classDatabaseDisabled},
+	{grants.ErrDatabaseWriteDisabled, classDatabaseWriteDisabled},
+	{grants.ErrOrgNotGranted, classOrganisation},
+	{grants.ErrResourceNotGranted, classResource},
+	{grants.ErrInvalidRequest, classInvalid},
+	{ErrAddonLookup, classAddonLookup},
+	{ErrUpstreamAuth, classUpstreamAuth},
+}
+
 // wallClass names the part of the grant (or the failure) behind err for a log
 // line. It never includes an id.
 func wallClass(err error) string {
-	switch {
-	case errors.Is(err, ErrNoGrant):
-		return classNoGrant
-	case errors.Is(err, grants.ErrReadOnly):
-		return classReadOnly
-	case errors.Is(err, grants.ErrMetricsDisabled):
-		return classMetricsDisabled
-	case errors.Is(err, grants.ErrBillingDisabled):
-		return classBillingDisabled
-	case errors.Is(err, grants.ErrDeleteDisabled):
-		return classDeleteDisabled
-	case errors.Is(err, grants.ErrOrgNotGranted):
-		return classOrganisation
-	case errors.Is(err, grants.ErrResourceNotGranted):
-		return classResource
-	case errors.Is(err, grants.ErrInvalidRequest):
-		return classInvalid
-	case errors.Is(err, ErrAddonLookup):
-		return classAddonLookup
-	case errors.Is(err, ErrUpstreamAuth):
-		return classUpstreamAuth
-	default:
-		return classOther
+	for _, c := range wallClasses {
+		if errors.Is(err, c.err) {
+			return c.class
+		}
 	}
+
+	return classOther
 }
 
 // addonKey identifies a cached lookup: the organisation is part of it because the

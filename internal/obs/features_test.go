@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -40,6 +41,7 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 	}
 
 	exerciseDiscovery(m)
+	exerciseDatabases(m)
 
 	m.ToolStart()
 	m.ToolEnd()
@@ -77,6 +79,25 @@ func exerciseFeatures(m *Metrics, documented map[string]docMetric) {
 	for _, kind := range PurgeKinds {
 		m.Purged(kind, 1)
 	}
+}
+
+// exerciseDatabases records every documented label value of the database metrics.
+func exerciseDatabases(m *Metrics) {
+	for _, engine := range DBEngines {
+		for _, mode := range DBModes {
+			for _, result := range DBResults {
+				m.DBQuery(engine, mode, result, time.Millisecond)
+			}
+		}
+
+		for _, reason := range DBRefusals {
+			m.DBRefused(engine, reason)
+		}
+	}
+
+	m.DBConnectionStart()
+	m.DBConnectionEnd()
+	m.GrantDatabases(DatabaseSwitches)
 }
 
 // sample returns the value of the series of name whose labels equal want.

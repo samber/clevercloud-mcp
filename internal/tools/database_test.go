@@ -1,0 +1,504 @@
+package tools
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
+	"github.com/samber/clevercloud-mcp/internal/dbquery"
+	"github.com/samber/clevercloud-mcp/internal/grants"
+)
+
+const (
+	addonMySQL = "addon_my"
+	addonRedis = "addon_rd"
+
+	dbOwnerUser     = "owner_user"
+	dbOwnerPassword = "owner-secret-pw"
+	dbReadUser      = "ro_user"
+	dbReadPassword  = "ro-secret-pw" //nolint:gosec // G101: a fake credential the tests assert is never shown
+	dbHost          = "db.internal.example"
+
+	labelEngineName = "engine"
+
+	argSQL     = "sql"
+	argMode    = "mode"
+	argCommand = "command"
+
+	selectOne = "SELECT 1"
+)
+
+// fakeRunner is the dbquery.Runner of the tests: it records the requests and
+// answers a canned result or error.
+type fakeRunner struct {
+	mu       sync.Mutex
+	requests []dbquery.Request
+	result   dbquery.Result
+	err      error
+}
+
+func (f *fakeRunner) Run(_ context.Context, req dbquery.Request) (dbquery.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.requests = append(f.requests, req)
+
+	if f.err != nil {
+		return dbquery.Result{}, f.err
+	}
+
+	res := f.result
+	res.Engine, res.Mode = string(req.Engine), string(req.Mode)
+
+	return res, nil
+}
+
+func (f *fakeRunner) calls() []dbquery.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.requests)
+}
+
+func oneRowResult() dbquery.Result {
+	return dbquery.Result{
+		Columns:  []dbquery.Column{{Name: "n", Type: "int4"}},
+		Rows:     [][]any{{1}},
+		RowCount: 1,
+		Summary:  "1 row",
+		Notices:  []string{},
+	}
+}
+
+// databaseFixture holds one add-on of each engine, with credentials.
+func databaseFixture(roUsers ...clevertest.ReadOnlyUser) []clevertest.Org {
+	return []clevertest.Org{
+		{ID: testUserID, Name: "Me"},
+		{
+			ID: orgA, Name: moreOrgName,
+			Addons: []clevertest.Addon{
+				{
+					ID: addonOne, RealID: "real_1", Name: "db", ReadOnlyUsers: roUsers,
+					Env: map[string]string{
+						"POSTGRESQL_ADDON_HOST": dbHost, "POSTGRESQL_ADDON_PORT": "5432", "POSTGRESQL_ADDON_USER": dbOwnerUser,
+						"POSTGRESQL_ADDON_PASSWORD": dbOwnerPassword, "POSTGRESQL_ADDON_DB": "appdb",
+					},
+				},
+				{
+					ID: addonMySQL, RealID: "real_my", Name: "my", Provider: providerMySQL, ReadOnlyUsers: roUsers,
+					Env: map[string]string{
+						"MYSQL_ADDON_HOST": dbHost, "MYSQL_ADDON_PORT": "3306", "MYSQL_ADDON_USER": dbOwnerUser,
+						"MYSQL_ADDON_PASSWORD": dbOwnerPassword, "MYSQL_ADDON_DB": "appdb",
+					},
+				},
+				{
+					ID: addonRedis, RealID: "real_rd", Name: "redis-cache", Provider: providerRedis,
+					Env: map[string]string{"REDIS_HOST": dbHost, "REDIS_PORT": "6379", "REDIS_PASSWORD": dbOwnerPassword},
+				},
+			},
+		},
+		{ID: orgB, Name: compOrgOther, Addons: []clevertest.Addon{{ID: addonForgn, RealID: "real_x", Name: "foreign-db"}}},
+	}
+}
+
+func readOnlyUsers() []clevertest.ReadOnlyUser {
+	return []clevertest.ReadOnlyUser{{Username: dbReadUser, Password: dbReadPassword}}
+}
+
+// dbGrant is a read-write connection with the given engines' switches.
+func dbGrant(read, write bool) grants.Grant {
+	g := writeAll()
+	for _, e := range grants.Engines {
+		g.SetDatabase(e, read, write)
+	}
+
+	return g
+}
+
+func dbHarness(t *testing.T, g grants.Grant, runner *fakeRunner, opts ...harnessOption) *harness {
+	t.Helper()
+
+	opts = append([]harnessOption{
+		withGrant(g),
+		withFixture(databaseFixture(readOnlyUsers()...)),
+		withOnlyTools(toolQueryPostgreSQL, toolQueryMySQL, toolQueryRedis),
+		func(c *harnessConfig) { c.deps.Databases = DatabaseConfig{Runner: runner} },
+	}, opts...)
+
+	return newHarness(t, opts...)
+}
+
+func sqlArgs(addon, query string, extra obj) obj {
+	args := obj{argOrg: orgA, argAddon: addon, argSQL: query}
+	maps.Copy(args, extra)
+
+	return args
+}
+
+func TestQueryPostgreSQL_ReadRunsAsTheReadOnlyUser(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	var out dbquery.Result
+
+	h.ok(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil), &out)
+
+	require.Len(t, runner.calls(), 1)
+	req := runner.calls()[0]
+
+	assert.Equal(t, grants.EnginePostgreSQL, req.Engine)
+	assert.Equal(t, dbquery.ModeRead, req.Mode)
+	assert.Equal(t, dbReadUser, req.Conn.User)
+	assert.Equal(t, dbReadPassword, req.Conn.Password)
+	assert.Equal(t, dbHost, req.Conn.Host)
+	assert.Equal(t, "appdb", req.Conn.Database)
+	assert.Equal(t, selectOne, req.Query)
+	assert.Equal(t, "postgresql", out.Engine)
+	assert.Equal(t, 1, out.RowCount)
+}
+
+func TestQueryPostgreSQL_WriteRunsAsTheOwner(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, true), runner)
+
+	h.ok(toolQueryPostgreSQL, sqlArgs(addonOne, "DELETE FROM t", obj{argMode: modeWrite}), nil)
+
+	require.Len(t, runner.calls(), 1)
+	req := runner.calls()[0]
+
+	assert.Equal(t, dbquery.ModeWrite, req.Mode)
+	assert.Equal(t, dbOwnerUser, req.Conn.User)
+	assert.Equal(t, dbOwnerPassword, req.Conn.Password)
+
+	for _, r := range h.fake.Requests() {
+		assert.NotContains(t, r.Operation, "readonly", "write mode asks for no read-only user")
+	}
+}
+
+func TestQueryPostgreSQL_WriteIsRefusedWithoutTheWriteSwitch(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	text := h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, "DELETE FROM t", obj{argMode: modeWrite}))
+
+	assert.Equal(t, msgNotGrantedDatabaseWrite, text)
+	assert.Empty(t, runner.calls())
+}
+
+func TestQueryPostgreSQL_WriteIsRefusedOnAReadOnlyConnection(t *testing.T) {
+	t.Parallel()
+
+	g := readAll()
+	g.SetDatabase(grants.EnginePostgreSQL, true, true)
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, g, runner)
+
+	text := h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, "DELETE FROM t", obj{argMode: modeWrite}))
+
+	assert.Equal(t, msgNotGrantedReadOnly, text)
+	assert.Empty(t, runner.calls())
+
+	// Read mode still works on a read-only connection.
+	h.ok(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil), nil)
+	assert.Len(t, runner.calls(), 1)
+}
+
+func TestQueryDatabases_AnEngineSwitchedOffIsHidden(t *testing.T) {
+	t.Parallel()
+
+	g := writeAll()
+	g.SetDatabase(grants.EngineMySQL, true, false)
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, g, runner)
+
+	listed := h.listedTools()
+	assert.Equal(t, []string{toolQueryMySQL}, listed)
+
+	assert.Equal(t, msgNotAvailable, h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil)))
+	assert.Equal(t, msgNotAvailable, h.failText(toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}))
+	assert.Empty(t, runner.calls())
+}
+
+func TestQueryDatabases_AnAddonOfAnotherEngineIsRefused(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	text := h.failText(toolQueryPostgreSQL, sqlArgs(addonRedis, selectOne, nil))
+
+	assert.Contains(t, text, "not a PostgreSQL add-on")
+	assert.Empty(t, runner.calls())
+	assert.InDelta(t, 1, metricValue(t, h.reg, "clevercloud_mcp_db_refused_total", map[string]string{labelEngineName: "postgresql", "reason": "wrong_provider"}), 0)
+}
+
+func TestQueryDatabases_AnAddonOutsideTheSelectionIsRefused(t *testing.T) {
+	t.Parallel()
+
+	g := dbGrant(true, true)
+	g.ResourceMode, g.Addons = grants.ModeOnly, []string{addonMySQL}
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, g, runner)
+
+	assert.Equal(t, msgNotGrantedResource, h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil)))
+	assert.Empty(t, runner.calls())
+
+	h.ok(toolQueryMySQL, sqlArgs(addonMySQL, selectOne, nil), nil)
+	assert.Len(t, runner.calls(), 1)
+}
+
+func TestQueryDatabases_ReadFailsClosedWithoutAReadOnlyUser(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, true), runner,
+		withFixture(databaseFixtureWithoutReadOnlyUsers()),
+	)
+
+	text := h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil))
+
+	assert.Equal(t, msgNoReadOnlyUser, text)
+	assert.Empty(t, runner.calls(), "read mode must never run on the owner's credentials")
+	assert.InDelta(t, 1, metricValue(t, h.reg, "clevercloud_mcp_db_refused_total", map[string]string{labelEngineName: "postgresql", "reason": "no_read_only_user"}), 0)
+}
+
+func databaseFixtureWithoutReadOnlyUsers() []clevertest.Org {
+	orgs := databaseFixture()
+	for i := range orgs[1].Addons {
+		orgs[1].Addons[i].NoReadOnlyUsers = true
+	}
+
+	return orgs
+}
+
+func TestQueryRedis_RunsTheCommandWithoutAReadOnlyUser(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	h.ok(toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"GET", "k"}}, nil)
+
+	require.Len(t, runner.calls(), 1)
+	req := runner.calls()[0]
+
+	assert.Equal(t, []string{"GET", "k"}, req.Args)
+	assert.Equal(t, dbOwnerPassword, req.Conn.Password)
+
+	for _, r := range h.fake.Requests() {
+		assert.NotContains(t, r.Operation, "readonly")
+	}
+}
+
+func TestQueryRedis_AWriteCommandIsRefusedInReadModeBeforeAnyCredential(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, true), runner)
+
+	before := len(h.fake.Requests())
+	text := h.failText(toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"SET", "k", "v"}})
+
+	assert.Contains(t, text, "not a read command")
+	assert.Empty(t, runner.calls())
+
+	for _, r := range h.fake.Requests()[before:] {
+		assert.NotEqual(t, "addon_env", r.Operation, "no credential is fetched for a refused command")
+	}
+}
+
+func TestQueryDatabases_ABadStatementIsRefusedBeforeAnyRequest(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, true), runner)
+
+	before := len(h.fake.Requests())
+
+	text := h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1; DROP TABLE t", nil))
+	assert.Contains(t, text, "one statement")
+
+	text = h.failText(toolQueryMySQL, sqlArgs(addonMySQL, "DELETE FROM t", nil))
+	assert.Contains(t, text, "read mode")
+
+	assert.Empty(t, runner.calls())
+	assert.Len(t, h.fake.Requests(), before, "nothing is sent to Clever Cloud for a refused statement")
+}
+
+func TestQueryDatabases_InputIsChecked(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, true), runner)
+
+	for name, args := range map[string]obj{
+		"bad mode":      sqlArgs(addonOne, selectOne, obj{argMode: "drop"}),
+		"too many rows": sqlArgs(addonOne, selectOne, obj{"max_rows": 5000}),
+		"bad addon id":  sqlArgs("../x", selectOne, nil),
+		"bad org id":    {argOrg: "x y", argAddon: addonOne, argSQL: selectOne},
+		"bad param":     sqlArgs(addonOne, selectOne, obj{"params": []any{[]any{1}}}),
+	} {
+		res := h.call(toolQueryPostgreSQL, args)
+		assert.True(t, res.IsError, name)
+	}
+
+	assert.Empty(t, runner.calls())
+}
+
+func TestQueryDatabases_ParamsReachTheRunnerAsIntegers(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	h.ok(toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT $1, $2, $3, $4", obj{"params": []any{1, "a", true, nil}, "max_rows": 7}), nil)
+
+	require.Len(t, runner.calls(), 1)
+	assert.Equal(t, []any{int64(1), "a", true, nil}, runner.calls()[0].Params)
+	assert.Equal(t, 7, runner.calls()[0].Rows)
+}
+
+func TestQueryDatabases_RunnerErrorsAreMappedWithoutLeaks(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		err  *dbquery.Error
+		want string
+		not  string
+	}{
+		"engine error": {&dbquery.Error{Kind: dbquery.KindEngine, Message: `relation "t" does not exist`, Code: "42P01"}, `PostgreSQL answered an error (code 42P01): relation "t" does not exist`, ""},
+		"auth":         {&dbquery.Error{Kind: dbquery.KindAuth, Message: "the database refused the login", Cause: errors.New(dbOwnerPassword)}, "refused the login", dbOwnerPassword},
+		"unreachable":  {&dbquery.Error{Kind: dbquery.KindUnreachable, Message: "could not be reached", Cause: errors.New(dbHost)}, "could not be reached", dbHost},
+		"timeout":      {&dbquery.Error{Kind: dbquery.KindTimeout, Message: "ran out of time"}, "ran out of time", ""},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			runner := &fakeRunner{err: c.err}
+			h := dbHarness(t, dbGrant(true, false), runner)
+
+			text := h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil))
+
+			assert.Contains(t, text, c.want)
+
+			if c.not != "" {
+				assert.NotContains(t, text, c.not)
+				assert.NotContains(t, h.logs.String(), c.not)
+			}
+		})
+	}
+}
+
+func TestQueryDatabases_CredentialsAndRowsNeverReachTheLogsOrTheOutput(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: dbquery.Result{
+		Columns: []dbquery.Column{{Name: "secret"}}, Rows: [][]any{{"row-value-xyz"}}, RowCount: 1, Notices: []string{},
+	}}
+	h := dbHarness(t, dbGrant(true, true), runner, withLogLevel(slog.LevelDebug))
+
+	res := h.call(toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 'sql-literal-abc'", nil))
+	require.False(t, res.IsError)
+
+	for _, secret := range []string{dbOwnerPassword, dbReadPassword, dbHost} {
+		assert.NotContains(t, resultText(res), secret)
+		assert.NotContains(t, h.logs.String(), secret)
+	}
+
+	assert.NotContains(t, h.logs.String(), "row-value-xyz", "rows are never logged, even at debug")
+	assert.NotContains(t, h.logs.String(), "sql-literal-abc", "statements are never logged, even at debug")
+}
+
+func TestQueryDatabases_BusyWhenNoSlotFrees(t *testing.T) {
+	t.Parallel()
+
+	wait := &fakeWait{expire: true}
+	gate := newSlotGate(1, dbSlotWait, msgDBBusy, wait.after)
+
+	release, err := gate.acquire(context.Background())
+	require.NoError(t, err)
+
+	defer release()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, false), runner, func(c *harnessConfig) { c.deps.dbGate = gate })
+
+	assert.Equal(t, msgDBBusy, h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil)))
+	assert.Empty(t, runner.calls())
+	assert.Equal(t, []string{dbSlotWait.String()}, durations(wait.waits()))
+	assert.InDelta(t, 1, metricValue(t, h.reg, "clevercloud_mcp_db_refused_total", map[string]string{labelEngineName: "postgresql", "reason": "busy"}), 0)
+}
+
+func durations[T interface{ String() string }](in []T) []string {
+	out := make([]string, len(in))
+	for i, d := range in {
+		out[i] = d.String()
+	}
+
+	return out
+}
+
+func TestQueryDatabases_MetricsCountTheCall(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	h := dbHarness(t, dbGrant(true, true), runner)
+
+	h.ok(toolQueryMySQL, sqlArgs(addonMySQL, selectOne, nil), nil)
+
+	assert.InDelta(t, 1, metricValue(t, h.reg, "clevercloud_mcp_db_queries_total", map[string]string{labelEngineName: "mysql", "mode": "read", "result": "ok"}), 0)
+}
+
+func TestQueryDatabases_ToolsAreMarkedSensitive(t *testing.T) {
+	t.Parallel()
+
+	for _, spec := range NewServer(offlineDeps()).Specs() {
+		if !strings.HasPrefix(spec.Name, "query_") || spec.Name == toolQueryMetrics {
+			continue
+		}
+
+		assert.True(t, spec.SensitiveInput, spec.Name)
+		assert.True(t, spec.SensitiveOutput, spec.Name)
+		assert.Equal(t, Destroy, spec.Access, spec.Name)
+	}
+}
+
+// listedTools returns the sorted names of the database tools the connection lists.
+func (h *harness) listedTools() []string {
+	h.t.Helper()
+
+	res, err := h.session.ListTools(context.Background(), nil)
+	require.NoError(h.t, err)
+
+	var names []string
+
+	for _, tool := range res.Tools {
+		if strings.HasPrefix(tool.Name, "query_") && tool.Name != toolQueryMetrics {
+			names = append(names, tool.Name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
+}

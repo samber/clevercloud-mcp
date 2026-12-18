@@ -39,4 +39,7 @@ var catalog = []func(*Server){
 	registerCreateAddons,
 	registerDeleteApplications,
 	registerDeleteAddons,
+	registerQueryPostgreSQL,
+	registerQueryMySQL,
+	registerQueryRedis,
 }
