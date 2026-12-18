@@ -6,7 +6,7 @@ export const SITE_NAME = 'Clever Cloud MCP';
 
 /** One-sentence description of the service, reused by structured data and llms.txt. */
 export const SITE_SUMMARY =
-  'A remote MCP server that lets Claude and ChatGPT inspect your Clever Cloud applications and add-ons, read their logs and metrics, and manage them (redeploy, restart, scale, domains, environment variables), within a selection you choose for each connection.';
+  'A remote MCP server that lets Claude and ChatGPT inspect your Clever Cloud applications and add-ons, read their logs and metrics, query their databases, and manage them (redeploy, restart, scale, domains, environment variables, Cellar files), within a selection you choose for each connection.';
 
 /** Connector URL users paste into Claude or ChatGPT: the MCP server's endpoint. */
 export const MCP_URL = 'https://mcp.clevercloud-mcp.samber.dev/mcp';
