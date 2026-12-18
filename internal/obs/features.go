@@ -3,6 +3,7 @@ package obs
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/samber/clevercloud-mcp/internal/cellar"
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/store"
 )
@@ -109,10 +110,14 @@ const (
 	SwitchMetrics = "metrics"
 	SwitchBilling = "billing"
 	SwitchDelete  = "delete"
+	// The three switches of the Cellar (S3) block of the selection page.
+	SwitchS3List  = "s3_list"
+	SwitchS3Get   = "s3_get"
+	SwitchS3Write = "s3_write"
 )
 
 // GrantSwitches lists the values of the switch label of grant_switches_total.
-var GrantSwitches = []string{SwitchMetrics, SwitchBilling, SwitchDelete}
+var GrantSwitches = []string{SwitchMetrics, SwitchBilling, SwitchDelete, SwitchS3List, SwitchS3Get, SwitchS3Write}
 
 // Values of the result label of health_checks_total: the database probe's
 // state (ok, locked, timeout, error) or unauthorized for a request without the
@@ -138,6 +143,9 @@ type featureMetrics struct {
 	promQL       *prometheus.CounterVec
 	discovery    *prometheus.CounterVec
 
+	cellarRequests  *prometheus.CounterVec
+	cellarPresigned *prometheus.CounterVec
+
 	toolsInFlight prometheus.Gauge
 	batchItems    *prometheus.CounterVec
 
@@ -162,7 +170,10 @@ type featureMetrics struct {
 	purged      *prometheus.CounterVec
 }
 
-var _ clever.Observer = (*Metrics)(nil)
+var (
+	_ clever.Observer = (*Metrics)(nil)
+	_ cellar.Observer = (*Metrics)(nil)
+)
 
 // newFeatureMetrics creates the feature metrics and registers them on reg.
 func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
@@ -180,10 +191,13 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		promQL:       counter("promql_queries_total", "Free-form PromQL query calls, by mode (instant, range) and result (ok, refused, failed).", labelMode, labelResult),
 		discovery:    counter("metric_discovery_total", "Metric name listings, by scope (organisation, resource) and result (ok, refused, failed).", labelScope, labelResult),
 
+		cellarRequests:  counter("cellar_requests_total", "Requests sent to Cellar (S3), by operation and result (ok, not_found, denied, rate_limited, failed).", labelOperation, labelResult),
+		cellarPresigned: counter("cellar_presigned_links_total", "Presigned Cellar links signed (no request is sent for them), by method (GET, PUT).", labelMethod),
+
 		healthChecks: counter("health_checks_total", "Requests to the health endpoint, by result (ok, locked, timeout, error, unauthorized).", labelResult),
 
 		toolsInFlight: gauge("tool_calls_in_flight", "Tool calls running now."),
-		batchItems:    counter("batch_items_total", "Items of write calls by tool and result (ok, failed, remaining).", labelTool, labelResult),
+		batchItems:    counter("batch_items_total", "Items of batch calls by tool and result (ok, failed, remaining).", labelTool, labelResult),
 
 		logReadsInFlight: gauge("log_reads_in_flight", "Log reads holding a slot of the process-wide log gate now."),
 		logReadsRefused: prometheus.NewCounter(prometheus.CounterOpts{
@@ -200,7 +214,7 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		signIns:       counter("sign_ins_total", "Clever Cloud sign-ins by outcome (ok, denied, not_completed, clever_failed, missing_rights, failed).", labelResult),
 		selections:    counter("selections_total", "Selection page submissions by outcome (saved, rerendered, refused, invalid, failed).", labelResult),
 		grantsSaved:   counter("grants_saved_total", "Connections saved, by access level and organisation and resource modes.", labelAccess, labelOrgs, labelResources),
-		grantSwitches: counter("grant_switches_total", "Optional accesses turned on in saved connections (metrics, billing, delete).", labelSwitch),
+		grantSwitches: counter("grant_switches_total", "Optional accesses turned on in saved connections (metrics, billing, delete, S3 list, S3 get, S3 write).", labelSwitch),
 
 		users:       gauge("connected_users", "Users with a stored Clever Cloud token, read at each census."),
 		connections: gauge("connections", "Connections (one per user and MCP client), read at each census."),
@@ -216,7 +230,7 @@ func newFeatureMetrics(reg prometheus.Registerer) featureMetrics {
 		purged:  counter("purged_total", "Rows the daily purge deleted, by kind (users, clients, grants).", labelKind),
 	}
 
-	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.promQL, f.discovery, f.toolsInFlight, f.batchItems,
+	reg.MustRegister(f.wallRefusals, f.addonLookups, f.statsTokens, f.promQL, f.discovery, f.cellarRequests, f.cellarPresigned, f.toolsInFlight, f.batchItems,
 		f.logReadsInFlight, f.logReadsRefused, f.logLinesSkipped, f.scrubEntries, f.retiredValues,
 		f.healthChecks, f.signIns, f.selections, f.grantsSaved, f.grantSwitches,
 		f.users, f.connections, f.clients, f.activeUsers, f.jobRuns, f.purged)
@@ -276,6 +290,24 @@ func (m *Metrics) MetricsDiscovery(scope, result string) {
 	}
 
 	m.f.discovery.WithLabelValues(scope, result).Inc()
+}
+
+// Request implements cellar.Observer.
+func (m *Metrics) Request(operation, result string) {
+	if m == nil {
+		return
+	}
+
+	m.f.cellarRequests.WithLabelValues(operation, result).Inc()
+}
+
+// Presigned implements cellar.Observer.
+func (m *Metrics) Presigned(method string) {
+	if m == nil {
+		return
+	}
+
+	m.f.cellarPresigned.WithLabelValues(method).Inc()
 }
 
 // ToolStart counts one more tool call running.
@@ -374,20 +406,15 @@ func (m *Metrics) Selection(result string) {
 
 // GrantSaved records one saved connection: its access and modes, and each
 // optional switch turned on.
-func (m *Metrics) GrantSaved(access, orgs, resources string, metrics, billing, deletions bool) {
+func (m *Metrics) GrantSaved(access, orgs, resources string, switches ...string) {
 	if m == nil {
 		return
 	}
 
 	m.f.grantsSaved.WithLabelValues(access, orgs, resources).Inc()
 
-	for _, s := range []struct {
-		name string
-		on   bool
-	}{{SwitchMetrics, metrics}, {SwitchBilling, billing}, {SwitchDelete, deletions}} {
-		if s.on {
-			m.f.grantSwitches.WithLabelValues(s.name).Inc()
-		}
+	for _, name := range switches {
+		m.f.grantSwitches.WithLabelValues(name).Inc()
 	}
 }
 

@@ -15,6 +15,12 @@ var (
 	ErrBillingDisabled = errors.New("credits and billing are turned off for this connection; " + reconnectHint)
 	// ErrDeleteDisabled refuses a deletion when the delete switch is off.
 	ErrDeleteDisabled = errors.New("deleting applications and add-ons is turned off for this connection; " + reconnectHint)
+	// ErrS3ListDisabled refuses listing buckets or objects when the S3 list switch is off.
+	ErrS3ListDisabled = errors.New("listing Cellar buckets and objects is turned off for this connection; " + reconnectHint)
+	// ErrS3GetDisabled refuses reading an object when the S3 get switch is off.
+	ErrS3GetDisabled = errors.New("reading Cellar objects is turned off for this connection; " + reconnectHint)
+	// ErrS3WriteDisabled refuses an upload link or an object deletion when the S3 put and delete switch is off.
+	ErrS3WriteDisabled = errors.New("uploading and deleting Cellar objects is turned off for this connection; " + reconnectHint)
 	// ErrOrgNotGranted refuses an organisation outside the selection.
 	ErrOrgNotGranted = errors.New("this organisation is not part of what this connection may access; " + reconnectHint)
 	// ErrResourceNotGranted refuses an application or add-on outside the selection.

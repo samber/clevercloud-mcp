@@ -179,16 +179,17 @@ type Observer interface {
 	SignIn(result string)
 	// Selection reports the outcome of one selection page submission.
 	Selection(result string)
-	// GrantSaved reports one saved connection and the optional switches it turns on.
-	GrantSaved(access, orgs, resources string, metrics, billing, deletions bool)
+	// GrantSaved reports one saved connection and the optional switches it turns
+	// on, each one of obs.GrantSwitches.
+	GrantSaved(access, orgs, resources string, switches ...string)
 }
 
 // noObserver drops every event.
 type noObserver struct{}
 
-func (noObserver) SignIn(string)                                       {}
-func (noObserver) Selection(string)                                    {}
-func (noObserver) GrantSaved(string, string, string, bool, bool, bool) {}
+func (noObserver) SignIn(string)                                {}
+func (noObserver) Selection(string)                             {}
+func (noObserver) GrantSaved(string, string, string, ...string) {}
 
 // Limiter is the part of *limits.Limiter the selection form needs.
 type Limiter interface {

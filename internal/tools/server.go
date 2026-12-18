@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/samber/clevercloud-mcp/internal/cellar"
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/grants"
 	"github.com/samber/clevercloud-mcp/internal/limits"
@@ -67,7 +68,10 @@ type Deps struct {
 	// GrantItems adds a created resource to the connection's selection; optional.
 	GrantItems GrantItemAdder
 	Store      UserToucher
-	Limiter    *limits.Limiter
+	// Cellar sends the Cellar tools' S3 requests and signs their links; nil builds
+	// a client with the default transport.
+	Cellar  *cellar.Client
+	Limiter *limits.Limiter
 	// Verifier checks bearer tokens; (*mcpauth.Server).Verifier() in
 	// production, whose user and client ids mcpauth.UserID and mcpauth.ClientID
 	// read in each call.
@@ -160,6 +164,10 @@ func serverCapabilities() *mcp.ServerCapabilities {
 // newServer builds the MCP server with the given tool groups registered in
 // order; tests add their own groups.
 func newServer(deps Deps, groups []func(*Server)) *Server {
+	if deps.Cellar == nil {
+		deps.Cellar = cellar.New(cellar.Config{})
+	}
+
 	s := &Server{
 		deps:    deps,
 		scrub:   newScrubCache(),

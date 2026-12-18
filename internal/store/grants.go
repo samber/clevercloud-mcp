@@ -92,14 +92,16 @@ func (s *Store) SaveGrant(ctx context.Context, g grants.Grant) (err error) {
 	// created_at is kept on replace: it dates the first connection.
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO grants (user_id, client_id, access, org_mode, resource_mode, metrics_enabled,
-			billing_enabled, delete_enabled, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			billing_enabled, delete_enabled, s3_list_enabled, s3_get_enabled, s3_write_enabled, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, client_id) DO UPDATE SET
 			access = excluded.access, org_mode = excluded.org_mode,
 			resource_mode = excluded.resource_mode, metrics_enabled = excluded.metrics_enabled,
-			billing_enabled = excluded.billing_enabled, delete_enabled = excluded.delete_enabled`,
+			billing_enabled = excluded.billing_enabled, delete_enabled = excluded.delete_enabled,
+			s3_list_enabled = excluded.s3_list_enabled, s3_get_enabled = excluded.s3_get_enabled,
+			s3_write_enabled = excluded.s3_write_enabled`,
 		g.UserID, g.ClientID, string(g.Access), string(g.OrgMode), string(g.ResourceMode), g.MetricsEnabled,
-		g.BillingEnabled, g.DeleteEnabled, now); err != nil {
+		g.BillingEnabled, g.DeleteEnabled, g.S3ListEnabled, g.S3GetEnabled, g.S3WriteEnabled, now); err != nil {
 		return fmt.Errorf("store: save grant: %w", err)
 	}
 
@@ -155,9 +157,11 @@ func grantFor(ctx context.Context, tx *sql.Tx, userID, clientID string) (g grant
 	var access, orgMode, resourceMode string
 
 	err = tx.QueryRowContext(ctx, `
-		SELECT access, org_mode, resource_mode, metrics_enabled, billing_enabled, delete_enabled FROM grants
+		SELECT access, org_mode, resource_mode, metrics_enabled, billing_enabled, delete_enabled,
+			s3_list_enabled, s3_get_enabled, s3_write_enabled FROM grants
 		WHERE user_id = ? AND client_id = ?`, userID, clientID).
-		Scan(&access, &orgMode, &resourceMode, &g.MetricsEnabled, &g.BillingEnabled, &g.DeleteEnabled)
+		Scan(&access, &orgMode, &resourceMode, &g.MetricsEnabled, &g.BillingEnabled, &g.DeleteEnabled,
+			&g.S3ListEnabled, &g.S3GetEnabled, &g.S3WriteEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return grants.Grant{}, ErrNoGrant
 	}

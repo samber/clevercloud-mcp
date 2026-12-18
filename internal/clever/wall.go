@@ -35,6 +35,9 @@ const (
 	classMetricsDisabled = "metrics_disabled"
 	classBillingDisabled = "billing_disabled"
 	classDeleteDisabled  = "delete_disabled"
+	classS3ListDisabled  = "s3_list_disabled"
+	classS3GetDisabled   = "s3_get_disabled"
+	classS3WriteDisabled = "s3_write_disabled"
 	classOrganisation    = "organisation"
 	classResource        = "resource"
 	classInvalid         = "invalid_request"
@@ -264,33 +267,37 @@ func upstreamAuth(op Op, a callArgs, err error) error {
 	return err
 }
 
+// wallClassByError maps each refusal to its name for logs and metrics, in the
+// order wallClass tries them.
+var wallClassByError = []struct {
+	err   error
+	class string
+}{
+	{ErrNoGrant, classNoGrant},
+	{grants.ErrReadOnly, classReadOnly},
+	{grants.ErrMetricsDisabled, classMetricsDisabled},
+	{grants.ErrBillingDisabled, classBillingDisabled},
+	{grants.ErrDeleteDisabled, classDeleteDisabled},
+	{grants.ErrS3ListDisabled, classS3ListDisabled},
+	{grants.ErrS3GetDisabled, classS3GetDisabled},
+	{grants.ErrS3WriteDisabled, classS3WriteDisabled},
+	{grants.ErrOrgNotGranted, classOrganisation},
+	{grants.ErrResourceNotGranted, classResource},
+	{grants.ErrInvalidRequest, classInvalid},
+	{ErrAddonLookup, classAddonLookup},
+	{ErrUpstreamAuth, classUpstreamAuth},
+}
+
 // wallClass names the part of the grant (or the failure) behind err for a log
 // line. It never includes an id.
 func wallClass(err error) string {
-	switch {
-	case errors.Is(err, ErrNoGrant):
-		return classNoGrant
-	case errors.Is(err, grants.ErrReadOnly):
-		return classReadOnly
-	case errors.Is(err, grants.ErrMetricsDisabled):
-		return classMetricsDisabled
-	case errors.Is(err, grants.ErrBillingDisabled):
-		return classBillingDisabled
-	case errors.Is(err, grants.ErrDeleteDisabled):
-		return classDeleteDisabled
-	case errors.Is(err, grants.ErrOrgNotGranted):
-		return classOrganisation
-	case errors.Is(err, grants.ErrResourceNotGranted):
-		return classResource
-	case errors.Is(err, grants.ErrInvalidRequest):
-		return classInvalid
-	case errors.Is(err, ErrAddonLookup):
-		return classAddonLookup
-	case errors.Is(err, ErrUpstreamAuth):
-		return classUpstreamAuth
-	default:
-		return classOther
+	for _, c := range wallClassByError {
+		if errors.Is(err, c.err) {
+			return c.class
+		}
 	}
+
+	return classOther
 }
 
 // addonKey identifies a cached lookup: the organisation is part of it because the

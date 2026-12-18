@@ -56,6 +56,9 @@ const (
 	fieldMetrics      = "metrics"
 	fieldBilling      = "billing"
 	fieldDelete       = "delete"
+	fieldS3List       = "s3_list"
+	fieldS3Get        = "s3_get"
+	fieldS3Write      = "s3_write"
 
 	labelPersonalSpace = "Personal space"
 	labelUnnamed       = "Unnamed"
@@ -114,8 +117,10 @@ type selectView struct {
 	MaxOrgs    int
 	// OrgOnly, ResourceOnly, Write, Metrics, Billing and Delete are the radios
 	// and the boxes as the user left them; a first page has the defaults (all,
-	// all, read, metrics on, billing off, delete off).
+	// all, read, metrics on, billing off, delete off). S3List, S3Get and S3Write
+	// are the boxes of the Cellar block, all off by default.
 	OrgOnly, ResourceOnly, Write, Metrics, Billing, Delete bool
+	S3List, S3Get, S3Write                                 bool
 }
 
 // session is what the page's form carries back, sealed for the one pending
@@ -228,6 +233,7 @@ func (u *Upstream) viewOf(pendingID, sealedSession string, acc account, msg stri
 	v.OrgOnly, v.ResourceOnly = sel.orgMode == grants.ModeOnly, sel.resourceMode == grants.ModeOnly
 	v.Write, v.Metrics = sel.access == grants.AccessWrite, sel.metrics
 	v.Billing, v.Delete = sel.billing, sel.delete
+	v.S3List, v.S3Get, v.S3Write = sel.s3List, sel.s3Get, sel.s3Write
 	v.Orgs = make([]orgView, len(acc.orgs))
 
 	for i, o := range acc.orgs {
@@ -404,14 +410,19 @@ type selection struct {
 	// billing and delete are the opt-in boxes for credits and invoices and for
 	// deleting applications and add-ons. delete only holds on a read-write selection.
 	billing, delete bool
+	// s3List, s3Get and s3Write are the opt-in boxes of the Cellar block: listing
+	// buckets and objects, reading objects, and putting and deleting objects.
+	// s3Write only holds on a read-write selection.
+	s3List, s3Get, s3Write bool
 }
 
 // parseSelection reads the form's fields. A field left out takes the page's
 // default (read-only, all organisations, all resources); a value it cannot
 // take, or a repeated field that is too long, is an error. The metrics,
-// billing and delete boxes are checkboxes: on when the browser sent them, off
-// when it did not. The delete box is dropped on a read-only selection, which
-// cannot delete anyway, so the stored grant never claims a right it cannot use.
+// billing, delete and Cellar boxes are checkboxes: on when the browser sent them,
+// off when it did not. The delete and the put-and-delete boxes are dropped on a
+// read-only selection, which cannot change anything anyway, so the stored grant
+// never claims a right it cannot use.
 func parseSelection(f url.Values) (selection, error) {
 	s := selection{
 		access:       grants.AccessRead,
@@ -422,6 +433,8 @@ func parseSelection(f url.Values) (selection, error) {
 		addons:       f[fieldAddon],
 		metrics:      f.Get(fieldMetrics) != "",
 		billing:      f.Get(fieldBilling) != "",
+		s3List:       f.Get(fieldS3List) != "",
+		s3Get:        f.Get(fieldS3Get) != "",
 	}
 
 	switch v := f.Get(fieldAccess); grants.Access(v) {
@@ -429,6 +442,7 @@ func parseSelection(f url.Values) (selection, error) {
 	case grants.AccessWrite:
 		s.access = grants.AccessWrite
 		s.delete = f.Get(fieldDelete) != ""
+		s.s3Write = f.Get(fieldS3Write) != ""
 	default:
 		return selection{}, errInvalidSelection
 	}
@@ -493,6 +507,7 @@ func (s selection) grant(userID, clientID string, acc account) (grants.Grant, er
 		UserID: userID, ClientID: clientID, Access: s.access,
 		OrgMode: s.orgMode, ResourceMode: s.resourceMode, MetricsEnabled: s.metrics,
 		BillingEnabled: s.billing, DeleteEnabled: s.delete,
+		S3ListEnabled: s.s3List, S3GetEnabled: s.s3Get, S3WriteEnabled: s.s3Write,
 	}
 
 	offeredOrg := map[string]bool{}
@@ -765,13 +780,36 @@ func (u *Upstream) storeGrant(ctx context.Context, appData []byte, sel selection
 	}
 
 	u.observer.Selection(obs.SelectionSaved)
-	u.observer.GrantSaved(string(g.Access), string(g.OrgMode), string(g.ResourceMode),
-		g.MetricsEnabled, g.BillingEnabled, g.DeleteEnabled)
+	u.observer.GrantSaved(string(g.Access), string(g.OrgMode), string(g.ResourceMode), switchesOn(g)...)
 
 	u.log.InfoContext(ctx, "cleverauth: grant saved", slog.String(logKeyUserID, st.UserID),
 		slog.String("access", string(g.Access)), slog.String("org_mode", string(g.OrgMode)),
 		slog.String("resource_mode", string(g.ResourceMode)), slog.Bool("metrics", g.MetricsEnabled),
-		slog.Bool("billing", g.BillingEnabled), slog.Bool("delete", g.DeleteEnabled))
+		slog.Bool("billing", g.BillingEnabled), slog.Bool("delete", g.DeleteEnabled),
+		slog.Bool("s3_list", g.S3ListEnabled), slog.Bool("s3_get", g.S3GetEnabled), slog.Bool("s3_write", g.S3WriteEnabled))
 
 	return st.UserID, nil
+}
+
+// switchesOn lists the optional switches g turns on, as obs.GrantSwitches names them.
+func switchesOn(g grants.Grant) []string {
+	var on []string
+
+	for _, s := range []struct {
+		name    string
+		enabled bool
+	}{
+		{obs.SwitchMetrics, g.MetricsEnabled},
+		{obs.SwitchBilling, g.BillingEnabled},
+		{obs.SwitchDelete, g.DeleteEnabled},
+		{obs.SwitchS3List, g.S3ListEnabled},
+		{obs.SwitchS3Get, g.S3GetEnabled},
+		{obs.SwitchS3Write, g.S3WriteEnabled},
+	} {
+		if s.enabled {
+			on = append(on, s.name)
+		}
+	}
+
+	return on
 }

@@ -33,6 +33,7 @@ func sampleGrant(userID, clientID string) grants.Grant {
 		UserID: userID, ClientID: clientID,
 		Access: grants.AccessWrite, OrgMode: grants.ModeOnly, ResourceMode: grants.ModeOnly,
 		MetricsEnabled: true, BillingEnabled: true, DeleteEnabled: true,
+		S3ListEnabled: true, S3GetEnabled: true, S3WriteEnabled: true,
 		Orgs:   []string{"orga_z", "orga_a"},
 		Apps:   []string{appTwo, appOne},
 		Addons: []string{"addon_9"},
@@ -66,6 +67,55 @@ func TestSaveGrant_BillingAndDeleteSwitchesDefaultOffAndReplace(t *testing.T) {
 
 	if got.BillingEnabled || got.DeleteEnabled {
 		t.Fatalf("switches survived a replace: billing=%v delete=%v", got.BillingEnabled, got.DeleteEnabled)
+	}
+}
+
+// Each S3 switch is stored on its own: turning one off on a replace leaves the others as saved.
+func TestSaveGrant_S3SwitchesAreIndependentAndReplace(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u-s3")
+
+	all := sampleGrant(uid, "c1")
+	if err := s.SaveGrant(ctx, all); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if !got.S3ListEnabled || !got.S3GetEnabled || !got.S3WriteEnabled {
+		t.Fatalf("S3 switches did not round-trip: %+v", got)
+	}
+
+	for _, tc := range []struct {
+		name             string
+		list, get, write bool
+	}{
+		{"list only", true, false, false},
+		{"get only", false, true, false},
+		{"write only", false, false, true},
+		{"none", false, false, false},
+	} {
+		g := sampleGrant(uid, "c1")
+		g.S3ListEnabled, g.S3GetEnabled, g.S3WriteEnabled = tc.list, tc.get, tc.write
+
+		if err := s.SaveGrant(ctx, g); err != nil {
+			t.Fatalf("%s: SaveGrant: %v", tc.name, err)
+		}
+
+		got, err := s.GrantFor(ctx, uid, "c1")
+		if err != nil {
+			t.Fatalf("%s: GrantFor: %v", tc.name, err)
+		}
+
+		if got.S3ListEnabled != tc.list || got.S3GetEnabled != tc.get || got.S3WriteEnabled != tc.write {
+			t.Fatalf("%s: got list=%v get=%v write=%v", tc.name, got.S3ListEnabled, got.S3GetEnabled, got.S3WriteEnabled)
+		}
 	}
 }
 
