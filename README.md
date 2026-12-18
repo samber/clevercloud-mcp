@@ -21,7 +21,9 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 52 tools: 32 that only read, 17 that change applications, add-ons or Cellar files, and 3 that query a database. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
 
-**Read: see what you run**
+Tools are grouped by topic. A connection that is read-only never sees the tools that change something (redeploy, restart, stop, start, cancel, scale, rollback, domains, environment writes, create and delete, `cellar_put_object_urls`, `cellar_delete_objects`). Billing, metrics, Cellar and database tools appear only when you allow them for the connection.
+
+**Organisations and applications**
 
 | Tool                     | What it does                                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -31,71 +33,70 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 | `get_application_status` | Is my application healthy: state, latest deployment, running instances against the configured limits, in one call. |
 | `list_instances`         | The running, starting and stopping instances of one application, with size and deployment.                         |
 | `list_scalers`           | The configured scaling of one application: instance and size limits, and whether it scales on its own.             |
-| `list_domains`           | The domains routing to one application, the free default one and custom ones.                                      |
-| `get_app_exposure`       | Domains, TCP and UDP redirections and exposed variables of one application, values masked.                         |
+| `scale_applications`     | Change the instance and size limits of up to 4 applications. Scaling up costs money.                               |
 | `list_ssh_access`        | The git address to push to, the deployment type and the branch of one application. Never keys.                     |
-| `list_addons`            | The add-ons (databases and other managed services) of one organisation, with provider and plan.                    |
-| `get_addon`              | One add-on: provider and plan, never its credentials.                                                              |
-| `list_addon_providers`   | The kinds of add-on Clever Cloud can create, with their plans.                                                     |
-| `get_zone_info`          | The zones Clever Cloud runs in, optionally filtered by name.                                                       |
+| `get_app_exposure`       | Domains, TCP and UDP redirections and exposed variables of one application, values masked.                         |
 | `list_runtimes`          | The runtimes an application can be created with (Node.js, Python, Docker and so on).                               |
+| `get_zone_info`          | The zones Clever Cloud runs in, optionally filtered by name.                                                       |
+| `create_applications`    | Create up to 5 applications. Above 100 EUR per month it needs your explicit go-ahead.                              |
+| `delete_applications`    | Delete up to 5 applications for good. Only when you allowed deletions for this connection.                         |
 
-**Read: find out why**
+**Deployments and lifecycle**
 
-| Tool                   | What it does                                                                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_deployments`     | The deployments of one application, newest first, with state and commit.                                                                                                    |
-| `get_deployment`       | One deployment: state, action, commit, start time and the recorded cause.                                                                                                   |
-| `diff_deployments`     | Two deployments of one application compared field by field.                                                                                                                 |
-| `get_deployment_logs`  | What one deployment printed, oldest line first, scrubbed of masked values.                                                                                                  |
-| `get_logs`             | A bounded window of the logs of an application or add-on, scrubbed of masked values.                                                                                        |
-| `search_logs`          | A text searched in the logs of one application over a window.                                                                                                               |
-| `list_env`             | The environment variable names of one application, with secret-looking values masked.                                                                                       |
-| `compare_environments` | The variable names of two applications compared: only in one, only in the other, in both. Never values.                                                                     |
-| `health_report`        | Up to 10 applications of one organisation checked at once, with the ones that have a problem.                                                                               |
-| `list_metrics`         | The metric names of an organisation or of one application or add-on, with type and help, plus ranges, steps and example PromQL queries, when the connection allows metrics. |
-| `query_metrics`        | A PromQL query limited to one application or add-on, a value now or a trend of up to 7 days, over the names of `list_metrics`, when the connection allows metrics.          |
+| Tool                    | What it does                                                                                 |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| `list_deployments`      | The deployments of one application, newest first, with state and commit.                     |
+| `get_deployment`        | One deployment: state, action, commit, start time and the recorded cause.                    |
+| `diff_deployments`      | Two deployments of one application compared field by field.                                  |
+| `redeploy_applications` | Rebuild up to 10 applications from scratch on their current commit, without the build cache. |
+| `restart_applications`  | Restart up to 10 applications now, keeping the build cache.                                  |
+| `stop_applications`     | Stop up to 10 applications. They go offline until started.                                   |
+| `start_applications`    | Start up to 5 stopped applications.                                                          |
+| `cancel_deployments`    | Cancel up to 10 deployments still in progress.                                               |
+| `rollback_applications` | Redeploy up to 10 applications at a commit you name.                                         |
 
-**Read: credits and costs, when billing is allowed**
+**Logs and health**
 
-| Tool              | What it does                                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| `get_credits`     | The prepaid and free credit of up to 5 organisations.                                                      |
-| `list_invoices`   | The most recent invoices of one organisation: number, status, date and totals. Never the documents.        |
-| `get_consumption` | How long up to 5 applications or add-ons ran over the last days, with an estimated cost. Needs metrics on. |
+| Tool                  | What it does                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `get_logs`            | A bounded window of the logs of an application or add-on, scrubbed of masked values.          |
+| `search_logs`         | A text searched in the logs of one application over a window.                                 |
+| `get_deployment_logs` | What one deployment printed, oldest line first, scrubbed of masked values.                    |
+| `health_report`       | Up to 10 applications of one organisation checked at once, with the ones that have a problem. |
 
-**Read: Cellar buckets (S3), when the connection allows it**
+**Domains**
 
-| Tool                     | What it does                                                                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `cellar_list_buckets`    | The buckets of one Cellar add-on. Needs "List" on.                                                                                      |
-| `cellar_list_objects`    | The files of one bucket, by prefix, one folder level at a time, with a cursor. Needs "List" on.                                         |
-| `cellar_head_objects`    | Size, type, date and metadata of up to 30 files, without their content. Needs "Get" on.                                                 |
-| `cellar_get_object_urls` | Presigned download links for up to 50 files, valid for a duration you choose (15 minutes by default, 24 hours at most). Needs "Get" on. |
+| Tool             | What it does                                                                  |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `list_domains`   | The domains routing to one application, the free default one and custom ones. |
+| `add_domains`    | Attach up to 10 domains to applications. It does not change DNS.              |
+| `remove_domains` | Detach up to 10 domains from applications.                                    |
 
-Files never pass through this server. The server reads the add-on's Cellar key from Clever Cloud at each call, sends only small S3 requests (list, head, delete), and signs download and upload links on the spot: the assistant hands them to you, and your browser or script talks to Cellar directly. A link is a bearer secret until it expires, and is never logged.
+**Environment variables**
 
-**Write: read-write connections only**
+| Tool                   | What it does                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| `list_env`             | The environment variable names of one application, with secret-looking values masked.                   |
+| `compare_environments` | The variable names of two applications compared: only in one, only in the other, in both. Never values. |
+| `set_env_vars`         | Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned.    |
+| `delete_env_vars`      | Remove up to 5 environment variables by name.                                                           |
 
-| Tool                     | What it does                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `redeploy_applications`  | Rebuild up to 10 applications from scratch on their current commit, without the build cache.         |
-| `restart_applications`   | Restart up to 10 applications now, keeping the build cache.                                          |
-| `stop_applications`      | Stop up to 10 applications. They go offline until started.                                           |
-| `start_applications`     | Start up to 5 stopped applications.                                                                  |
-| `cancel_deployments`     | Cancel up to 10 deployments still in progress.                                                       |
-| `scale_applications`     | Change the instance and size limits of up to 4 applications. Scaling up costs money.                 |
-| `add_domains`            | Attach up to 10 domains to applications. It does not change DNS.                                     |
-| `remove_domains`         | Detach up to 10 domains from applications.                                                           |
-| `set_env_vars`           | Write up to 5 environment variables, replacing existing ones. Values are write-only: never returned. |
-| `delete_env_vars`        | Remove up to 5 environment variables by name.                                                        |
-| `rollback_applications`  | Redeploy up to 10 applications at a commit you name.                                                 |
-| `create_applications`    | Create up to 5 applications. Above 100 EUR per month it needs your explicit go-ahead.                |
-| `create_addons`          | Create up to 5 add-ons, such as a database. Above 100 EUR per month it needs your explicit go-ahead. |
-| `delete_applications`    | Delete up to 5 applications for good. Only when you allowed deletions for this connection.           |
-| `delete_addons`          | Delete up to 5 add-ons for good, with their data. Only when you allowed deletions.                   |
-| `cellar_put_object_urls` | Presigned upload links for up to 50 files, which can overwrite a file. Needs "Put and delete" on.    |
-| `cellar_delete_objects`  | Delete up to 8 files from Cellar buckets for good. Needs "Put and delete" on.                        |
+**Metrics**
+
+| Tool            | What it does                                                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_metrics`  | The metric names of an organisation or of one application or add-on, with type and help, plus ranges, steps and example PromQL queries, when the connection allows metrics. |
+| `query_metrics` | A PromQL query limited to one application or add-on, a value now or a trend of up to 7 days, over the names of `list_metrics`, when the connection allows metrics.          |
+
+**Add-ons**
+
+| Tool                   | What it does                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `list_addons`          | The add-ons (databases and other managed services) of one organisation, with provider and plan.      |
+| `get_addon`            | One add-on: provider and plan, never its credentials.                                                |
+| `list_addon_providers` | The kinds of add-on Clever Cloud can create, with their plans.                                       |
+| `create_addons`        | Create up to 5 add-ons, such as a database. Above 100 EUR per month it needs your explicit go-ahead. |
+| `delete_addons`        | Delete up to 5 add-ons for good, with their data. Only when you allowed deletions.                   |
 
 **Databases: only for the engines you allow**
 
@@ -107,7 +108,28 @@ Files never pass through this server. The server reads the add-on's Cellar key f
 
 Each call fetches the add-on's credentials from Clever Cloud, opens one connection, runs one statement or command and closes the connection. Nothing is pooled, cached or stored. The answer has one shape for the three engines: `columns`, `rows` as arrays, `row_count`, `rows_affected`, `truncated` and a `next_cursor` when a Redis scan continues. A read mode call (the default) never runs on the owner's credentials: if Clever Cloud's read-only user cannot be fetched or created, the call is refused. A `mode` of `write` needs the write permission of that engine and runs as the add-on's owner, so it can change or drop data.
 
-The write tools take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (4 to scale, 5 to start, set or delete variables, 10 for the others). Environment writes first read the application's environment, so that the old value of a replaced secret stays out of earlier logs.
+**Cellar buckets (S3): only when the connection allows it**
+
+| Tool                     | What it does                                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `cellar_list_buckets`    | The buckets of one Cellar add-on. Needs "List" on.                                                                                      |
+| `cellar_list_objects`    | The files of one bucket, by prefix, one folder level at a time, with a cursor. Needs "List" on.                                         |
+| `cellar_head_objects`    | Size, type, date and metadata of up to 30 files, without their content. Needs "Get" on.                                                 |
+| `cellar_get_object_urls` | Presigned download links for up to 50 files, valid for a duration you choose (15 minutes by default, 24 hours at most). Needs "Get" on. |
+| `cellar_put_object_urls` | Presigned upload links for up to 50 files, which can overwrite a file. Needs "Put and delete" on.                                       |
+| `cellar_delete_objects`  | Delete up to 8 files from Cellar buckets for good. Needs "Put and delete" on.                                                           |
+
+Files never pass through this server. The server reads the add-on's Cellar key from Clever Cloud at each call, sends only small S3 requests (list, head, delete), and signs download and upload links on the spot: the assistant hands them to you, and your browser or script talks to Cellar directly. A link is a bearer secret until it expires, and is never logged.
+
+**Credits and costs: only when billing is allowed**
+
+| Tool              | What it does                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `get_credits`     | The prepaid and free credit of up to 5 organisations.                                                      |
+| `list_invoices`   | The most recent invoices of one organisation: number, status, date and totals. Never the documents.        |
+| `get_consumption` | How long up to 5 applications or add-ons ran over the last days, with an estimated cost. Needs metrics on. |
+
+The tools that change something take a list of items, run them one after the other and return one result per item. A call is not atomic: items not started in time come back in `remaining`. Each call spends at most 10 writes from your per-minute budget, which caps its items (4 to scale, 5 to start, set or delete variables, 10 for the others). Environment writes first read the application's environment, so that the old value of a replaced secret stays out of earlier logs.
 
 ## 🎛️ You choose what each connection can reach
 
