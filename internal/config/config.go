@@ -47,6 +47,21 @@ const (
 	// subscriptions/listen streams included: each holds a goroutine and a connection, and the
 	// stop waits for all of them. One instance serves a thousand connected assistants.
 	defaultMaxInFlightRequests = 1000
+	// defaultDBQueryTimeoutSeconds bounds one database call, connection included: the
+	// whole tool call must end inside the MCP client's 60 s request timeout.
+	defaultDBQueryTimeoutSeconds = 15
+	// maxDBQueryTimeoutSeconds is the longest --db-query-timeout-seconds: the call also reads
+	// the add-on's credentials from Clever Cloud first.
+	maxDBQueryTimeoutSeconds = 45
+	// defaultDBMaxRows is the most rows a call may ask for; the answer is held in memory twice.
+	defaultDBMaxRows = 1000
+	// defaultDBMaxResultBytes bounds the rows of one answer, which travel twice (text and structured content).
+	defaultDBMaxResultBytes = 512 << 10
+	// maxDBMaxResultBytes is the largest --db-max-result-bytes.
+	maxDBMaxResultBytes = 2 << 20
+	// defaultDBMaxConnections bounds the database connections open at once in the process:
+	// small add-on plans allow few connections.
+	defaultDBMaxConnections = 20
 	// minMetricsPasswordLen resists online brute force on the basic-auth metrics endpoint.
 	minMetricsPasswordLen = 16
 	// minHealthPasswordLen resists online brute force on the basic-auth health endpoint.
@@ -81,6 +96,11 @@ const (
 	flagRateLimitWrites     = "rate-limit-writes"
 	flagRateLimitGlobal     = "rate-limit-global"
 	flagMaxInFlightRequests = "max-in-flight-requests"
+	flagDBQueryTimeout      = "db-query-timeout-seconds"
+	flagDBMaxRows           = "db-max-rows"
+	flagDBMaxResultBytes    = "db-max-result-bytes"
+	flagDBMaxConnections    = "db-max-connections"
+	flagDBRequireTLS        = "db-require-tls"
 	flagSiteURL             = "site-url"
 	flagOpenAIAppsChallenge = "openai-apps-challenge"
 )
@@ -130,6 +150,16 @@ type Config struct {
 	// MaxInFlightRequests caps the requests the main listener serves at once; the next
 	// one is refused with a 503 until one ends.
 	MaxInFlightRequests int
+	// DBQueryTimeoutSeconds bounds one database tool call, connection included.
+	DBQueryTimeoutSeconds int
+	// DBMaxRows is the most rows a database call may return.
+	DBMaxRows int
+	// DBMaxResultBytes bounds the rows of one database answer.
+	DBMaxResultBytes int
+	// DBMaxConnections caps the database connections open at once in the process.
+	DBMaxConnections int
+	// DBRequireTLS makes every database connection use TLS with a verified certificate.
+	DBRequireTLS bool
 	// SiteURL is where GET / redirects; required by serve, nil for the offline commands.
 	SiteURL *url.URL
 	// OpenAIAppsChallenge is the domain-verification token served at
@@ -193,6 +223,11 @@ func (c Config) logAttrs() []slog.Attr {
 		slog.Int("rate_limit_writes", c.RateLimitWrites),
 		slog.Int("rate_limit_global", c.RateLimitGlobal),
 		slog.Int("max_in_flight_requests", c.MaxInFlightRequests),
+		slog.Int("db_query_timeout_seconds", c.DBQueryTimeoutSeconds),
+		slog.Int("db_max_rows", c.DBMaxRows),
+		slog.Int("db_max_result_bytes", c.DBMaxResultBytes),
+		slog.Int("db_max_connections", c.DBMaxConnections),
+		slog.Bool("db_require_tls", c.DBRequireTLS),
 		slog.String("site_url", printedURL(c.SiteURL)),
 		slog.String("openai_apps_challenge", c.OpenAIAppsChallenge),
 		// A count only: an argument names a user (disconnect).
@@ -222,9 +257,10 @@ type raw struct {
 	metricsPassword, metricsPasswordFile                               string
 	healthUser, healthPassword                                         string
 	siteURL, openAIAppsChallenge                                       string
-	enableDCR, metrics                                                 bool
+	enableDCR, metrics, dbRequireTLS                                   bool
 	rateLimitReads, rateLimitWrites, rateLimitGlobal                   int
 	maxInFlightRequests                                                int
+	dbQueryTimeout, dbMaxRows, dbMaxResultBytes, dbMaxConnections      int
 }
 
 // newFlagSet registers every flag with its default taken from the env var when
@@ -292,6 +328,11 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	integer(&r.rateLimitWrites, flagRateLimitWrites, defaultRateLimitWrites, "per-user writes per minute")
 	integer(&r.rateLimitGlobal, flagRateLimitGlobal, defaultRateLimitGlobal, "requests per minute across all users")
 	integer(&r.maxInFlightRequests, flagMaxInFlightRequests, defaultMaxInFlightRequests, "requests served at once by the main listener")
+	integer(&r.dbQueryTimeout, flagDBQueryTimeout, defaultDBQueryTimeoutSeconds, "seconds one database call may take, connection included")
+	integer(&r.dbMaxRows, flagDBMaxRows, defaultDBMaxRows, "most rows a database call may return")
+	integer(&r.dbMaxResultBytes, flagDBMaxResultBytes, defaultDBMaxResultBytes, "bytes of rows one database answer may hold")
+	integer(&r.dbMaxConnections, flagDBMaxConnections, defaultDBMaxConnections, "database connections open at once in the process")
+	boolean(&r.dbRequireTLS, flagDBRequireTLS, true, "require TLS with a verified certificate on every database connection")
 	str(&r.siteURL, flagSiteURL, "", "website URL that GET / redirects to")
 	str(&r.openAIAppsChallenge, flagOpenAIAppsChallenge, "", "OpenAI domain-verification token served at /.well-known/openai-apps-challenge (empty: 404)")
 
@@ -400,22 +441,27 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 	}
 
 	cfg := Config{
-		Listen:               r.listen,
-		DBPath:               r.dbPath,
-		CleverConsumerKey:    strings.TrimSpace(r.cleverConsumerKey),
-		CleverConsumerSecret: strings.TrimSpace(getenv(envCleverConsumerSecret)),
-		EncryptionKeys:       strings.TrimSpace(getenv(envEncryptionKeys)),
-		EnableDCR:            r.enableDCR,
-		Metrics:              r.metrics,
-		MetricsPath:          r.metricsPath,
-		MetricsListen:        r.metricsListen,
-		MetricsUser:          r.metricsUser,
-		HealthUser:           r.healthUser,
-		HealthPassword:       r.healthPassword,
-		RateLimitReads:       r.rateLimitReads,
-		RateLimitWrites:      r.rateLimitWrites,
-		RateLimitGlobal:      r.rateLimitGlobal,
-		MaxInFlightRequests:  r.maxInFlightRequests,
+		Listen:                r.listen,
+		DBPath:                r.dbPath,
+		CleverConsumerKey:     strings.TrimSpace(r.cleverConsumerKey),
+		CleverConsumerSecret:  strings.TrimSpace(getenv(envCleverConsumerSecret)),
+		EncryptionKeys:        strings.TrimSpace(getenv(envEncryptionKeys)),
+		EnableDCR:             r.enableDCR,
+		Metrics:               r.metrics,
+		MetricsPath:           r.metricsPath,
+		MetricsListen:         r.metricsListen,
+		MetricsUser:           r.metricsUser,
+		HealthUser:            r.healthUser,
+		HealthPassword:        r.healthPassword,
+		RateLimitReads:        r.rateLimitReads,
+		RateLimitWrites:       r.rateLimitWrites,
+		RateLimitGlobal:       r.rateLimitGlobal,
+		MaxInFlightRequests:   r.maxInFlightRequests,
+		DBQueryTimeoutSeconds: r.dbQueryTimeout,
+		DBMaxRows:             r.dbMaxRows,
+		DBMaxResultBytes:      r.dbMaxResultBytes,
+		DBMaxConnections:      r.dbMaxConnections,
+		DBRequireTLS:          r.dbRequireTLS,
 		// Surrounding whitespace, such as a newline from a secret file, is cut.
 		OpenAIAppsChallenge: strings.TrimSpace(r.openAIAppsChallenge),
 		Args:                fs.Args(),
@@ -445,6 +491,7 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 	cfg.LogLevel = level
 
 	errs = append(errs, validateRates(cfg)...)
+	errs = append(errs, validateDatabases(cfg)...)
 
 	if cfg.MaxInFlightRequests <= 0 {
 		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlightRequests, cfg.MaxInFlightRequests))
@@ -543,6 +590,29 @@ func validateRequired(spec commandSpec, r *raw, cfg Config) []error {
 		if values[name] == "" {
 			errs = append(errs, fmt.Errorf("%s is required", name))
 		}
+	}
+
+	return errs
+}
+
+// validateDatabases keeps the database limits inside what a tool call and the process can hold.
+func validateDatabases(cfg Config) []error {
+	var errs []error
+
+	if cfg.DBQueryTimeoutSeconds < 1 || cfg.DBQueryTimeoutSeconds > maxDBQueryTimeoutSeconds {
+		errs = append(errs, fmt.Errorf("--%s must be between 1 and %d, got %d", flagDBQueryTimeout, maxDBQueryTimeoutSeconds, cfg.DBQueryTimeoutSeconds))
+	}
+
+	if cfg.DBMaxRows < 1 || cfg.DBMaxRows > defaultDBMaxRows {
+		errs = append(errs, fmt.Errorf("--%s must be between 1 and %d, got %d", flagDBMaxRows, defaultDBMaxRows, cfg.DBMaxRows))
+	}
+
+	if cfg.DBMaxResultBytes < 1 || cfg.DBMaxResultBytes > maxDBMaxResultBytes {
+		errs = append(errs, fmt.Errorf("--%s must be between 1 and %d, got %d", flagDBMaxResultBytes, maxDBMaxResultBytes, cfg.DBMaxResultBytes))
+	}
+
+	if cfg.DBMaxConnections <= 0 {
+		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagDBMaxConnections, cfg.DBMaxConnections))
 	}
 
 	return errs

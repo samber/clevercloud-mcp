@@ -36,6 +36,11 @@ func TestConfigSettings(t *testing.T) {
 		"rate_limit_writes_per_minute": 12,
 		"rate_limit_global_per_minute": 13,
 		"dcr_enabled":                  0,
+		"db_query_timeout_seconds":     15,
+		"db_max_rows":                  1000,
+		"db_max_result_bytes":          512 << 10,
+		"db_max_connections":           20,
+		"db_require_tls":               1,
 	}
 
 	if len(got) != len(want) {
