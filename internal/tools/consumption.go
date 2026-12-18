@@ -145,7 +145,7 @@ func getConsumption(ctx context.Context, c *clever.UserClient, in consumptionInp
 
 		usage, err := c.Consumption(ctx, it.OrganisationID, kind, it.ResourceID, from, to)
 		if err != nil {
-			res.Status, res.Error = statusItemError, billingError(err)
+			res.Status, res.Error = statusItemError, billingError(ctx, i, err)
 			out.Results = append(out.Results, res)
 
 			continue

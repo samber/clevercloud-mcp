@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -171,7 +173,7 @@ func runObjectItem[I any](ctx context.Context, bt objectBatch[I], creds cellar.C
 	}
 
 	if err := bt.run(ctx, creds, it, &res); err != nil {
-		return objectResult{Index: i, Status: statusItemError, Bucket: obj.Bucket, Key: obj.Key, Error: cellarItemError(err, bt.class == grants.ClassS3Write)}
+		return objectResult{Index: i, Status: statusItemError, Bucket: obj.Bucket, Key: obj.Key, Error: cellarItemError(ctx, i, err, bt.class == grants.ClassS3Write)}
 	}
 
 	res.Status = statusItemOK
@@ -180,8 +182,12 @@ func runObjectItem[I any](ctx context.Context, bt objectBatch[I], creds cellar.C
 }
 
 // cellarItemError is the message of one failed item: the text a failed call
-// would carry, without its log details.
-func cellarItemError(err error, writes bool) string {
+// would carry. The failure is logged with the item index and fixed labels only.
+func cellarItemError(ctx context.Context, index int, err error, writes bool) string {
+	if !errors.Is(err, context.Canceled) {
+		recordItemFailure(ctx, err, slog.Int(keyItem, index))
+	}
+
 	return publicError(mapError(err, writes)).Error()
 }
 

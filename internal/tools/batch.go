@@ -261,7 +261,7 @@ func runBatchItem[I any](ctx context.Context, bt batchTool[I], i int, it I, firs
 	res.Index, res.OrganisationID, res.ApplicationID = i, clean(org), clean(app)
 
 	if err != nil {
-		return batchResult{Index: i, Status: statusItemError, OrganisationID: res.OrganisationID, ApplicationID: res.ApplicationID, Error: bt.hints.text(err)}
+		return batchResult{Index: i, Status: statusItemError, OrganisationID: res.OrganisationID, ApplicationID: res.ApplicationID, Error: bt.hints.text(ctx, i, err)}
 	}
 
 	res.Status = statusItemOK
@@ -270,7 +270,7 @@ func runBatchItem[I any](ctx context.Context, bt batchTool[I], i int, it I, firs
 }
 
 // text is the message of one failed item.
-func (h errorHints) text(err error) string {
+func (h errorHints) text(ctx context.Context, index int, err error) string {
 	if ce, ok := errors.AsType[*clever.Error](err); ok {
 		switch {
 		case ce.Kind == clever.KindNotFound && h.notFound != "":
@@ -280,7 +280,7 @@ func (h errorHints) text(err error) string {
 		}
 	}
 
-	return itemError(err)
+	return itemError(ctx, index, err)
 }
 
 // isRefusalStatus reports whether status is Clever Cloud refusing the request

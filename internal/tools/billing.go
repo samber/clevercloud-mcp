@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
@@ -30,12 +31,14 @@ const (
 const msgBillingRights = "Clever Cloud refused this billing read: reconnect this connector to grant the billing rights, and check that the connected account may see billing in that organisation"
 
 // billingError words a failed billing read: a 403 is about rights, not a generic refusal.
-func billingError(err error) string {
+func billingError(ctx context.Context, index int, err error) string {
 	if ce, ok := errors.AsType[*clever.Error](err); ok && ce.Kind == clever.KindForbidden {
+		recordItemFailure(ctx, err, slog.Int(keyItem, index))
+
 		return msgBillingRights
 	}
 
-	return itemError(err)
+	return itemError(ctx, index, err)
 }
 
 // ---------------------------------------------------------------- credits
@@ -98,12 +101,12 @@ func getCredits(ctx context.Context, c *clever.UserClient, in creditsInput) (cre
 
 	out := creditsOutput{Results: make([]creditsItem, 0, len(ids)), Note: noteCredits}
 
-	for _, id := range ids {
+	for i, id := range ids {
 		item := creditsItem{OrganisationID: clean(id)}
 
 		credits, err := c.Credits(ctx, id)
 		if err != nil {
-			item.Status, item.Error = statusItemError, billingError(err)
+			item.Status, item.Error = statusItemError, billingError(ctx, i, err)
 			out.Results = append(out.Results, item)
 
 			continue

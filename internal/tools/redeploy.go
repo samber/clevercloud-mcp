@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -140,7 +141,7 @@ func redeploy(ctx context.Context, c *clever.UserClient, in redeployInput) (rede
 		} else if ctx.Err() != nil {
 			res.Status, res.Error = statusItemError, msgItemNotAttempted
 		} else if id, err := c.Redeploy(ctx, it.OrganisationID, it.ApplicationID, redeployUseCache); err != nil {
-			res.Status, res.Error = statusItemError, itemError(err)
+			res.Status, res.Error = statusItemError, itemError(ctx, i, err)
 		} else {
 			res.Status, res.DeploymentID = statusItemOK, clean(id)
 		}
@@ -215,10 +216,12 @@ func distinctItems(firstOf []int) []int {
 // itemError is the message of one failed item: the same text a failed call would
 // carry, without its log details. A cancel reaching an item means its POST
 // had started: Clever Cloud may have begun the redeploy.
-func itemError(err error) string {
+func itemError(ctx context.Context, index int, err error) string {
 	if errors.Is(err, context.Canceled) {
 		return msgCanceled + msgMaybeApplied
 	}
+
+	recordItemFailure(ctx, err, slog.Int(keyItem, index))
 
 	return publicError(mapError(err, true)).Error()
 }

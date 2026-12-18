@@ -1,7 +1,7 @@
 {
   "name": "clevercloud-mcp",
   "displayName": "Clever Cloud MCP",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "See your Clever Cloud applications, add-ons, deployments, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables), Cellar buckets (list, presigned links, delete files) and, if you allow it, PostgreSQL, MySQL and Redis add-ons (queries), from Claude. Unofficial, not affiliated with Clever Cloud.",
   "author": {
     "name": "Samuel Berthe",
