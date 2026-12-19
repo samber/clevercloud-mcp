@@ -68,8 +68,10 @@ func (v valueShape) matches(value string) bool {
 }
 
 // portPath recognises a credentialURL "password" that is a port followed by a
-// path (https://host:8080/path@x): a plain URL, not a credential.
-var portPath = regexp.MustCompile(`^[0-9]+(?:/|$)`)
+// path (https://host:8080/path@x): a plain URL, not a credential. The `/` is
+// required: the group runs to the `@`, so digits alone (redis://u:123456@h)
+// are a password, not a port.
+var portPath = regexp.MustCompile(`^[0-9]+/`)
 
 // mayHoldCredentialURL is the substring pre-test of credentialURL: a scheme
 // separator and the `@` ending the password.
@@ -172,7 +174,9 @@ func embeddedSecrets(value string) []string {
 		}
 
 		for _, m := range shape.re.FindAllStringSubmatch(value, -1) {
-			if len(m) < 2 || m[1] == "" || portPath.MatchString(m[1]) {
+			// portPath only tells a URL from a credential URL: the other
+			// shapes hold a password whatever its characters.
+			if len(m) < 2 || m[1] == "" || (shape.re == credentialURL && portPath.MatchString(m[1])) {
 				continue
 			}
 
