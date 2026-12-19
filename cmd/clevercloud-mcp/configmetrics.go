@@ -14,6 +14,8 @@ func configSettings(cfg config.Config) []obs.Setting {
 		{Name: "rate_limit_reads_per_minute", Help: "Reads per minute allowed to each user (--rate-limit-reads).", Value: float64(cfg.RateLimitReads)},
 		{Name: "rate_limit_writes_per_minute", Help: "Writes per minute allowed to each user (--rate-limit-writes).", Value: float64(cfg.RateLimitWrites)},
 		{Name: "rate_limit_global_per_minute", Help: "Requests per minute allowed across all users (--rate-limit-global).", Value: float64(cfg.RateLimitGlobal)},
+		{Name: "max_in_flight_streams", Help: "Listen streams allowed open at once across all users (--max-in-flight-streams).", Value: float64(cfg.MaxInFlightStreams)},
+		{Name: "max_stream_lifetime_seconds", Help: "Seconds after which a listen stream is ended (--max-stream-lifetime).", Value: cfg.MaxStreamLifetime.Seconds()},
 		{Name: "db_query_timeout_seconds", Help: "Seconds one database tool call may take (--db-query-timeout-seconds).", Value: float64(cfg.DBQueryTimeoutSeconds)},
 		{Name: "db_max_rows", Help: "Most rows a database tool call may return (--db-max-rows).", Value: float64(cfg.DBMaxRows)},
 		{Name: "db_max_result_bytes", Help: "Bytes of rows one database answer may hold (--db-max-result-bytes).", Value: float64(cfg.DBMaxResultBytes)},

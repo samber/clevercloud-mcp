@@ -90,6 +90,14 @@ type Deps struct {
 	// on it, while tool calls run on. Nil keeps a stream open until its client
 	// leaves.
 	Draining <-chan struct{}
+	// MaxInFlightStreams caps the subscriptions/listen streams open at once
+	// across all users. Zero (nullable) means no server-wide cap; the
+	// per-account cap always applies.
+	MaxInFlightStreams int
+	// MaxStreamLifetime ends a subscriptions/listen stream this long after it
+	// opened, so a client that never leaves cannot hold a slot for ever. Zero
+	// (nullable) means no bound.
+	MaxStreamLifetime time.Duration
 
 	// Databases tunes the database tools; the zero value means the real runner
 	// and the default limits.
@@ -200,7 +208,7 @@ func newServer(deps Deps, groups []func(*Server)) *Server {
 		s.scrub.now, s.retired.now = deps.scrubNow, deps.scrubNow
 	}
 
-	s.mcp.AddReceivingMiddleware(s.boundWrites, endListenWhenDraining(deps.Draining), s.listToolsFiltered, s.gateCalls)
+	s.mcp.AddReceivingMiddleware(s.boundWrites, limitStreams(deps), endListenWhenDraining(deps.Draining), s.listToolsFiltered, s.gateCalls)
 
 	for _, register := range groups {
 		register(s)
@@ -276,11 +284,13 @@ func (s *Server) Handler() http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp }, &mcp.StreamableHTTPOptions{
 		Stateless: true,
 		Logger:    s.deps.logger(),
+		// Far below go-sdk's 4 MiB default: see maxRequestBodyBytes.
+		MaxRequestBodyBytes: maxRequestBodyBytes,
 	})
 
 	return auth.RequireBearerToken(s.deps.Verifier, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: s.deps.ResourceMetadataURL,
-	})(withRequestContext(h))
+	})(refuseBatches(s.deps.Metrics, withRequestContext(h)))
 }
 
 // requestCtxKey is the context key holding the HTTP request context of a call.

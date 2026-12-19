@@ -36,6 +36,13 @@ const (
 	// never add a label value per id.
 	operationOther = "other"
 
+	// StreamServerCap is the reason of a listen stream refused because the
+	// server-wide cap was reached.
+	StreamServerCap = "server_cap"
+	// StreamUserCap is the reason of a listen stream refused because the
+	// account already holds its maximum.
+	StreamUserCap = "user_cap"
+
 	// Status classes of upstream_calls_total: the HTTP status in hundreds, so
 	// the label set stays at six values. 1xx and anything above 5xx are folded
 	// into statusClassOther.
@@ -58,6 +65,9 @@ var ToolStatuses = []string{"ok", "error", "rate_limited", "canceled", "invalid_
 // read or write budget, the instance's global budget, or an upstream 429.
 var RateKinds = []string{"read", "write", "global", "upstream"}
 
+// StreamRefusals are the values of the reason label of streams_refused_total.
+var StreamRefusals = []string{StreamServerCap, StreamUserCap}
+
 // Metrics records tool calls, Clever Cloud API calls, rate-limit rejections and
 // OAuth grants. Every method is a no-op on a nil *Metrics, so metrics stay
 // optional for callers.
@@ -72,6 +82,11 @@ type Metrics struct {
 	inFlight            prometheus.Gauge
 	maxInFlightRequests prometheus.Gauge
 	refused             prometheus.Counter
+
+	batchRefused   prometheus.Counter
+	streams        prometheus.Gauge
+	streamsRefused *prometheus.CounterVec
+	streamsExpired prometheus.Counter
 
 	clientAuth       *prometheus.CounterVec
 	keySetFetches    *prometheus.CounterVec
@@ -153,8 +168,30 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		Help:      "HTTP requests refused with 503 because --max-in-flight-requests were already running.",
 	})
 
+	m.batchRefused = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "batch_requests_refused_total",
+		Help:      "MCP requests answered 400 because their body was a JSON-RPC batch.",
+	})
+	m.streams = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: namespace,
+		Name:      "streams_in_flight",
+		Help:      "subscriptions/listen streams open now, capped by --max-in-flight-streams.",
+	})
+	m.streamsRefused = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "streams_refused_total",
+		Help:      "subscriptions/listen streams refused, by reason (server_cap, user_cap).",
+	}, []string{labelReason})
+	m.streamsExpired = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: namespace,
+		Name:      "streams_expired_total",
+		Help:      "subscriptions/listen streams ended by --max-stream-lifetime.",
+	})
+
 	reg.MustRegister(m.toolCalls, m.toolDuration, m.upstreamCalls, m.upstreamTime, m.rateLimited,
-		m.grants, m.inFlight, m.maxInFlightRequests, m.refused, m.clientAuth, m.keySetFetches, m.documentsRefused)
+		m.grants, m.inFlight, m.maxInFlightRequests, m.refused, m.clientAuth, m.keySetFetches, m.documentsRefused,
+		m.batchRefused, m.streams, m.streamsRefused, m.streamsExpired)
 	m.f = newFeatureMetrics(reg)
 	m.d = newDatabaseMetrics(reg)
 
@@ -254,6 +291,51 @@ func (m *Metrics) RequestRefused() {
 	}
 
 	m.refused.Inc()
+}
+
+// BatchRefused records one request refused because its body was a JSON-RPC batch.
+func (m *Metrics) BatchRefused() {
+	if m == nil {
+		return
+	}
+
+	m.batchRefused.Inc()
+}
+
+// StreamStarted records one subscriptions/listen stream admitted.
+func (m *Metrics) StreamStarted() {
+	if m == nil {
+		return
+	}
+
+	m.streams.Inc()
+}
+
+// StreamFinished records one admitted stream ending, whatever the cause.
+func (m *Metrics) StreamFinished() {
+	if m == nil {
+		return
+	}
+
+	m.streams.Dec()
+}
+
+// StreamRefused records one stream refused; reason is StreamServerCap or StreamUserCap.
+func (m *Metrics) StreamRefused(reason string) {
+	if m == nil {
+		return
+	}
+
+	m.streamsRefused.WithLabelValues(reason).Inc()
+}
+
+// StreamExpired records one stream ended by the maximum stream lifetime.
+func (m *Metrics) StreamExpired() {
+	if m == nil {
+		return
+	}
+
+	m.streamsExpired.Inc()
 }
 
 // Auth returns the recorder the authorization server reports to,

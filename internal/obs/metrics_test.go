@@ -3,6 +3,7 @@ package obs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -24,6 +25,12 @@ func exercise(m *Metrics) {
 	m.UpstreamCall("list_applications", 200, 20*time.Millisecond)
 	m.RateLimited("write")
 	m.Grant("authorization_code")
+	m.BatchRefused()
+	m.StreamStarted()
+	m.StreamFinished()
+	m.StreamRefused(StreamServerCap)
+	m.StreamRefused(StreamUserCap)
+	m.StreamExpired()
 }
 
 func TestMetrics_NoUserLabels(t *testing.T) {
@@ -41,7 +48,7 @@ func TestMetrics_NoUserLabels(t *testing.T) {
 		t.Fatal("no metric gathered")
 	}
 
-	allowed := map[string]bool{labelTool: true, labelStatus: true, labelOperation: true, labelKind: true}
+	allowed := map[string]bool{labelTool: true, labelStatus: true, labelOperation: true, labelKind: true, labelReason: true}
 
 	for _, f := range families {
 		if !strings.HasPrefix(f.GetName(), metricPrefix) {
@@ -394,4 +401,66 @@ func TestMetrics_HelpAndLabels(t *testing.T) {
 			t.Errorf("metric %s not gathered", name)
 		}
 	}
+}
+
+func TestMetrics_StreamsAndBatches(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	m := NewMetrics(reg)
+
+	m.StreamStarted()
+	m.StreamStarted()
+	m.StreamFinished()
+	m.StreamRefused(StreamServerCap)
+	m.StreamRefused(StreamUserCap)
+	m.StreamRefused(StreamUserCap)
+	m.StreamExpired()
+	m.BatchRefused()
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+
+	got := map[string]float64{}
+
+	for _, f := range families {
+		for _, metric := range f.GetMetric() {
+			var key strings.Builder
+
+			key.WriteString(f.GetName())
+
+			for _, l := range metric.GetLabel() {
+				fmt.Fprintf(&key, "{%s=%s}", l.GetName(), l.GetValue())
+			}
+
+			if g := metric.GetGauge(); g != nil {
+				got[key.String()] = g.GetValue()
+			} else if c := metric.GetCounter(); c != nil {
+				got[key.String()] = c.GetValue()
+			}
+		}
+	}
+
+	want := map[string]float64{
+		metricPrefix + "streams_in_flight":                        1,
+		metricPrefix + "streams_refused_total{reason=server_cap}": 1,
+		metricPrefix + "streams_refused_total{reason=user_cap}":   2,
+		metricPrefix + "streams_expired_total":                    1,
+		metricPrefix + "batch_requests_refused_total":             1,
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %v, want %v", k, got[k], v)
+		}
+	}
+
+	// A nil Metrics (tests that skip metrics) must not panic.
+	var none *Metrics
+	none.BatchRefused()
+	none.StreamStarted()
+	none.StreamFinished()
+	none.StreamRefused(StreamUserCap)
+	none.StreamExpired()
 }
