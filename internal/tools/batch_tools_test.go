@@ -203,7 +203,7 @@ func batchCases() []batchCase {
 			mk: func(org, app string, n int) obj {
 				return obj{argOrg: org, argApp: app, argMaxInst: 2 + n}
 			},
-			failPath: appRoute(appOne), perItem: scaleCallsPerItem, maxItems: maxScaleItems, bad: msgBadScaleInput,
+			failPath: appRoute(appOne), perItem: scaleCallsPerItem, fixed: scaleSharedCalls, maxItems: maxScaleItems, bad: msgBadScaleInput,
 			want404: msgNotFound, want409: msgScaleRefused, run: direct((*Server).scaleApplications),
 			badItems: func() []obj {
 				return []obj{
@@ -1216,7 +1216,8 @@ func TestScale_EchoesTheFinalLimits(t *testing.T) {
 	var out obj
 
 	h.ok(toolScale, items(
-		scaleOne(obj{argMinInst: 1, argMaxInst: 3, argMaxFlavor: "s"}),
+		// 3 instances of S: 438.01 EUR a month, above the guard's threshold, accepted.
+		scaleOne(obj{argMinInst: 1, argMaxInst: 3, argMaxFlavor: "s", argAccept: 438.01}),
 		obj{argOrg: orgA, argApp: appThree, argMinFlavor: "XS"},
 	), &out)
 
@@ -1315,7 +1316,7 @@ func TestScale_UnknownFlavorListsTheValidOnes(t *testing.T) {
 	var out obj
 
 	// XL is in the catalog but not available; XXL is not in it.
-	h.ok(toolScale, items(scaleOne(obj{argMaxFlavor: "XXL"}), obj{argOrg: orgA, argApp: appThree, argMaxFlavor: "XL"}), &out)
+	h.ok(toolScale, items(scaleOne(obj{argMaxFlavor: sizeXXL}), obj{argOrg: orgA, argApp: appThree, argMaxFlavor: "XL"}), &out)
 
 	for _, r := range resultsOf(t, out) {
 		e := asString(r[keyError])
@@ -1336,7 +1337,8 @@ func TestScale_FlavorCatalogFailureOnlyAffectsFlavorItems(t *testing.T) {
 
 	var out obj
 
-	h.ok(toolScale, items(scaleOne(obj{argMaxFlavor: "S"}), obj{argOrg: orgA, argApp: appThree, argMaxInst: 2}), &out)
+	// The second item cannot raise the cost (no size, max_instances unchanged), so it needs no prices.
+	h.ok(toolScale, items(scaleOne(obj{argMaxFlavor: "S"}), obj{argOrg: orgA, argApp: appThree, argMinInst: 1}), &out)
 
 	results := resultsOf(t, out)
 	if results[0][keyError] != msgFlavorsError || results[1][keyStatus] != statusItemOK {
@@ -1367,7 +1369,7 @@ func TestScale_MinAboveMaxAfterMerging(t *testing.T) {
 	}
 }
 
-func TestScale_ChargesTheCatalogReadOnlyWhenAFlavorIsNamed(t *testing.T) {
+func TestScale_ChargesTheCatalogReadOnlyWhenPricesAreNeeded(t *testing.T) {
 	t.Parallel()
 
 	tc := batchCases()[4]
@@ -1377,7 +1379,8 @@ func TestScale_ChargesTheCatalogReadOnlyWhenAFlavorIsNamed(t *testing.T) {
 		args obj
 		want int
 	}{
-		{"instances only", items(tc.item(0), tc.item(1)), 2 * scaleCallsPerItem},
+		{"minimum only: no price needed", items(scaleOne(obj{argMinInst: 1}), obj{argOrg: orgA, argApp: appThree, argMinInst: 1}), 2 * scaleCallsPerItem},
+		{"max_instances: items plus the catalog", items(tc.item(0), tc.item(1)), 2*scaleCallsPerItem + scaleSharedCalls},
 		{"one flavor: items plus the catalog", items(scaleOne(obj{argMaxFlavor: "XS"}), tc.item(1)), 2*scaleCallsPerItem + scaleSharedCalls},
 	}
 
