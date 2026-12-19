@@ -51,6 +51,11 @@ func TestScopeQuery_ParserEdgeCasesAreAcceptedPinned(t *testing.T) {
 		{"with inside a backtick string", "cpu_usage_percent{instance=`with`}", 1},
 		{"with inside a comment", "cpu_usage_percent # with (x = y) x", 1},
 		{"identifier that contains with", "sum_with_x or cpu_usage_percent", 2},
+		{"regexp with an escaped dot", `cpu_usage_percent{instance=~"foo\\.bar"}`, 1},
+		{"escaped quote inside a string", `cpu_usage_percent{instance="a\"b"}`, 1},
+		{"escaped quote inside a single quoted string", `cpu_usage_percent{instance='a\'b'}`, 1},
+		{"escaped backslash then closing quote", `cpu_usage_percent{instance="a\\"}`, 1},
+		{"quote inside a comment", "cpu_usage_percent # it's \"x\" `y`\n+ mem_used_percent", 2},
 		{"deep nesting", strings.Repeat("(", 100) + "cpu_usage_percent" + strings.Repeat(")", 100), 1},
 	}
 
@@ -100,8 +105,19 @@ func TestScopeQuery_ParserEdgeCasesAreRefused(t *testing.T) {
 		{"with bomb", withBomb(40)},
 		{"with after a string", `cpu_usage_percent{instance="a"} or WITH (x = cpu_usage_percent) x`},
 		{"with after an escaped quote", `cpu_usage_percent{instance="a\"b"} or WITH (x = cpu_usage_percent) x`},
+		{"escaped double quote hides a with bomb", escapedBomb(`"`, "WITH")},
+		{"escaped double quote, lower case keyword", escapedBomb(`"`, "with")},
+		{"escaped single quote hides a with bomb", escapedBomb(`'`, "with")},
+		{"escaped backtick hides a with bomb", escapedBomb("`", "with")},
+		{"escaped quote in the middle of an identifier", "ab\\\"c + " + withBomb(escapedBombLevels) + " + d\\\"e"},
+		{"escaped spelling of the keyword", `w\x69th (a0 = cpu_usage_percent, a1 = a0 + a0) a1`},
+		{"escaped spelling hidden behind an escaped quote", escapedBomb(`"`, `w\x69th`)},
+		{"backslash outside a string", `cpu_usage_percent\ + mem_used_percent`},
+		{"backslash escaped identifier", `cpu\_usage_percent`},
+		{"comment then escaped quote bomb", "x # \"\n" + escapedBomb(`"`, "with")},
 		{"nul byte", "cpu_usage_percent\x00"},
 		{"invalid utf-8", "cpu_usage_percent{instance=\"\xff\xfe\"}"},
+		{"backtick string with an escaped backtick is not a string of the parser", "cpu_usage_percent{instance=`a\\`b`}"},
 		{"unterminated string", `cpu_usage_percent{instance="a}`},
 		{"unterminated selector", "cpu_usage_percent{"},
 	}
@@ -134,6 +150,45 @@ func withBomb(n int) string {
 	return b.String()
 }
 
+// escapedBombLevels is the depth of the escaped-quote bombs of the tests: 14
+// doubling levels expand to about 77 MiB, never more, so a regression costs a
+// failing test and not the machine.
+const escapedBombLevels = 14
+
+// escapedBomb is a WITH bomb that the parser reads as code but a lexer that
+// takes every quote for a string start reads as one long string: the opening
+// and closing quotes are escaped, so they belong to identifiers.
+func escapedBomb(quote, keyword string) string {
+	bomb := withBomb(escapedBombLevels)
+	bomb = keyword + strings.TrimPrefix(bomb, "WITH")
+
+	return `a\` + quote + " + " + bomb + ` + b\` + quote
+}
+
+// The escaped-quote bomb is refused before any parsing work: the parser would
+// spend 77 MiB and 0.15 s on it, so a fast answer proves it never ran.
+func TestScopeQuery_EscapedQuoteBombIsRefusedBeforeParsing(t *testing.T) {
+	t.Parallel()
+
+	const budget = 20 * time.Millisecond
+
+	for _, quote := range []string{`"`, `'`, "`"} {
+		query := escapedBomb(quote, "with")
+
+		start := time.Now()
+		scoped, err := clever.ScopeQuery(query, parserOrg, parserApp)
+		elapsed := time.Since(start)
+
+		if !errors.Is(err, clever.ErrInvalidQuery) || scoped != "" {
+			t.Errorf("quote %s: ScopeQuery = %q, %v; want ErrInvalidQuery", quote, scoped, err)
+		}
+
+		if elapsed > budget {
+			t.Errorf("quote %s: refusal took %s, want under %s", quote, elapsed, budget)
+		}
+	}
+}
+
 // Inputs that are expensive for a parser must be refused or answered at once; a
 // hang here would stall the request and a CPU.
 func TestScopeQuery_PathologicalInputsAreFast(t *testing.T) {
@@ -142,10 +197,13 @@ func TestScopeQuery_PathologicalInputsAreFast(t *testing.T) {
 	const budget = 3 * time.Second
 
 	inputs := map[string]string{
-		"with bomb":        withBomb(60),
-		"deep parens":      strings.Repeat("(", 900) + cpuSeries + strings.Repeat(")", 900),
-		"long chain":       strings.Repeat(cpuSeries+" + ", 90) + cpuSeries,
-		"nested functions": strings.Repeat("abs(", 400) + cpuSeries + strings.Repeat(")", 400),
+		"with bomb":                 withBomb(60),
+		"escaped quote bomb":        escapedBomb(`"`, "with"),
+		"escaped single quote bomb": escapedBomb("'", "with"),
+		"escaped backtick bomb":     escapedBomb("`", "with"),
+		"deep parens":               strings.Repeat("(", 900) + cpuSeries + strings.Repeat(")", 900),
+		"long chain":                strings.Repeat(cpuSeries+" + ", 90) + cpuSeries,
+		"nested functions":          strings.Repeat("abs(", 400) + cpuSeries + strings.Repeat(")", 400),
 		"nested subqueries": strings.Repeat("max_over_time(", 100) + cpuSeries +
 			strings.Repeat("[1h:1m])", 100),
 		"many or groups": "{" + strings.Repeat(`__name__="cpu_usage_percent",instance="a" or `, 40) + `__name__="x"}`,
@@ -255,6 +313,8 @@ func FuzzScopeQuery(f *testing.F) {
 		"", cpuSeries, "{}", `{__name__=~".+"}`, "sum(rate(x[5m]))", `x{app_id="app_2"}`, `x{app_id=~".+"}`,
 		"x or y", "x offset 1h", "max_over_time(x[1h:5m])", "WITH (a = x) a + a", withBomb(30), "1 + 1", "x{", "\x00", "(((x)))",
 		`label_set(x, "app_id", "app_2")`, `{"app_id"="app_2"}`, "x # comment", "x @ 100",
+		escapedBomb(`"`, "with"), escapedBomb("'", "WITH"), escapedBomb("`", "with"), `w\x69th (a = x) a`, `a\" + x + b\"`,
+		`x{l="a\"b"}`, "x{l=`a\\`b`}", `x # "` + "\nx", `\"`, `a\`,
 	} {
 		f.Add(seed)
 	}
