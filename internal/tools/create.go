@@ -25,6 +25,9 @@ const (
 	// createCatalogCalls is the one catalog read a create call makes for all its items.
 	createCatalogCalls = 1
 
+	// createdVerb words the cost-guard refusals of the create tools.
+	createdVerb = "created"
+
 	// costRule is the sentence every create description carries: the guard the
 	// server enforces, worded for the assistant.
 	costRule = "Creating costs money. Ask the user for permission before creating anything whose estimated cost is above 100 EUR per month: tell them the estimate, " +
@@ -118,7 +121,7 @@ type createApplicationItem struct {
 	RuntimeType          string   `json:"runtime_type" jsonschema:"runtime_type from list_runtimes, for example node"`
 	RuntimeVariant       string   `json:"runtime_variant" jsonschema:"runtime_variant from list_runtimes"`
 	MinFlavor            string   `json:"min_flavor" jsonschema:"smallest instance size, a name from list_scalers, for example XS"`
-	MaxFlavor            string   `json:"max_flavor" jsonschema:"largest instance size, a name from list_scalers; the cost estimate uses it"`
+	MaxFlavor            string   `json:"max_flavor" jsonschema:"largest instance size, a name from list_scalers; the cost estimate uses the dearer of the two sizes"`
 	MinInstances         int      `json:"min_instances" jsonschema:"fewest instances, at least 1"`
 	MaxInstances         int      `json:"max_instances" jsonschema:"most instances, at most 40; the cost estimate uses it"`
 	AcceptMonthlyCostEUR *float64 `json:"accept_monthly_cost_eur,omitempty" jsonschema:"the monthly cost in EUR the user agreed to; needed only when the estimate is above 100"`
@@ -173,7 +176,7 @@ func registerCreateApplications(s *Server) {
 		Description: "Creates applications now, each with a runtime, a zone and scaling limits. The new application is empty: it needs code pushed to it before it runs. " +
 			"Use it for \"create an app\" or \"set up a Node.js application\". To change an existing application's limits call scale_applications; to remove one call delete_applications. " +
 			costRule +
-			"The estimate is the price of max_flavor times max_instances for a month; if the price of a size cannot be found, the item is refused. " +
+			"The estimate is the price of the dearer of min_flavor and max_flavor times max_instances for a month; a min_flavor dearer than max_flavor, or a size whose price cannot be found, is refused. " +
 			"It runs immediately: tell the user what you will create and wait for their go-ahead. One result per item, with the new id; the call is not atomic. " +
 			"Take organisation_id from list_organisations, runtime_type and runtime_variant from list_runtimes, zone from get_zone_info, and sizes with their prices from list_scalers.",
 		Access:    Write,
@@ -191,12 +194,21 @@ func (s *Server) createApplications(ctx context.Context, c *clever.UserClient, i
 			return batchResult{}, err
 		}
 
-		flavor, found := flavorByName(flavors, it.MaxFlavor)
+		maxFlavor, found := flavorByName(flavors, it.MaxFlavor)
 		if !found {
-			return batchResult{}, newToolError(fmt.Sprintf(msgPriceUnknown, "the size "+clean(it.MaxFlavor), "check the size names with list_scalers"))
+			return batchResult{}, newToolError(fmt.Sprintf(msgPriceUnknown, createdVerb, "the size "+clean(it.MaxFlavor), "check the size names with list_scalers"))
 		}
 
-		if d := guardCost(monthlyApplicationCost(flavor, it.MaxInstances), it.AcceptMonthlyCostEUR); d.refusal != "" {
+		minFlavor, found := flavorByName(flavors, it.MinFlavor)
+		if !found {
+			return batchResult{}, newToolError(fmt.Sprintf(msgPriceUnknown, createdVerb, "the size "+clean(it.MinFlavor), "check the size names with list_scalers"))
+		}
+
+		if !flavorsInOrder(minFlavor, maxFlavor) {
+			return batchResult{}, newToolError(fmt.Sprintf(msgFlavorOrder, createdVerb, clean(it.MinFlavor), clean(it.MaxFlavor)))
+		}
+
+		if d := guardCost(createdVerb, monthlyApplicationCost(minFlavor, maxFlavor, it.MaxInstances), it.AcceptMonthlyCostEUR); d.refusal != "" {
 			return batchResult{}, newToolError(d.refusal)
 		}
 
@@ -303,10 +315,10 @@ func (s *Server) createAddons(ctx context.Context, c *clever.UserClient, in crea
 
 		price, found := planPrice(providers, it.ProviderID, it.Plan)
 		if !found {
-			return batchResult{}, newToolError(fmt.Sprintf(msgPriceUnknown, "this plan", "check provider_id and plan with list_addon_providers"))
+			return batchResult{}, newToolError(fmt.Sprintf(msgPriceUnknown, createdVerb, "this plan", "check provider_id and plan with list_addon_providers"))
 		}
 
-		if d := guardCost(roundUpCents(price), it.AcceptMonthlyCostEUR); d.refusal != "" {
+		if d := guardCost(createdVerb, roundUpCents(price), it.AcceptMonthlyCostEUR); d.refusal != "" {
 			return batchResult{}, newToolError(d.refusal)
 		}
 

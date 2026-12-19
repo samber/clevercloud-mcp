@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "clevercloud-mcp",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "See your Clever Cloud applications, add-ons, deployments, environment variable names, logs and metrics, and manage applications (redeploy, restart, scale, domains, environment variables) Cellar buckets (list, presigned links, delete files) and, if you allow it, PostgreSQL, MySQL and Redis add-ons (queries), from ChatGPT or Codex. Hosted MCP server with OAuth sign-in through your Clever Cloud account. Unofficial, not affiliated with Clever Cloud.",
   "author": {
     "name": "Samuel Berthe",

@@ -26,7 +26,7 @@ const (
 func newApp(extra obj) obj {
 	it := obj{
 		argOrg: orgA, "name": "fresh", "zone": testZoneID, "runtime_type": "node", "runtime_variant": "variant_node",
-		"min_flavor": "XS", "max_flavor": "XS", "min_instances": 1, "max_instances": 2,
+		argMinFlavor: "XS", argMaxFlavor: "XS", "min_instances": 1, "max_instances": 2,
 	}
 	maps.Copy(it, extra)
 
@@ -99,7 +99,7 @@ func TestCreateApplications_UnknownPriceRefuses(t *testing.T) {
 
 	var out obj
 
-	h.ok(toolCreateApplications, items(newApp(obj{"max_flavor": "NOPE"})), &out)
+	h.ok(toolCreateApplications, items(newApp(obj{argMaxFlavor: "NOPE"})), &out)
 
 	if n := len(fakeOps(h, opCreateApp)); n != 0 {
 		t.Fatalf("%d create requests, want none when the price is unknown", n)
@@ -292,5 +292,59 @@ func TestGetConsumption_ReportsHoursAndNeedsBothSwitches(t *testing.T) {
 		if r := resultsOf(t, out2)[0]; r[keyStatus] != statusItemError {
 			t.Fatalf("consumption with metrics off = %v, want an error", r)
 		}
+	}
+}
+
+// A minimum size dearer than the maximum is refused before any request, and the
+// estimate is made on the dearer of the two.
+func TestCreateApplications_MinFlavorAboveMaxFlavorRefuses(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withGrant(everythingOn()), withOnlyTools(toolCreateApplications), withFake(clevertest.WithBody(flavorsPath, costCatalog)))
+
+	var out obj
+
+	// XXL (730 EUR a month) as the minimum, XS as the maximum: cheap by max_flavor alone.
+	h.ok(toolCreateApplications, items(newApp(obj{argMinFlavor: sizeXXL, argMaxFlavor: "XS"})), &out)
+
+	if n := len(fakeOps(h, opCreateApp)); n != 0 {
+		t.Fatalf("%d create requests, want none", n)
+	}
+
+	if msg := asString(resultsOf(t, out)[0][keyError]); !strings.Contains(msg, "min_flavor") || !strings.Contains(msg, "example:") {
+		t.Errorf("error = %q, want the min above max refusal with an example", msg)
+	}
+}
+
+func TestCreateApplications_UnknownMinFlavorPriceRefuses(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withGrant(everythingOn()), withOnlyTools(toolCreateApplications), withFake(clevertest.WithBody(flavorsPath, costCatalog)))
+
+	var out obj
+
+	h.ok(toolCreateApplications, items(newApp(obj{argMinFlavor: "NOPE", argMaxFlavor: "XS"})), &out)
+
+	if n := len(fakeOps(h, opCreateApp)); n != 0 {
+		t.Fatalf("%d create requests, want none", n)
+	}
+
+	if msg := asString(resultsOf(t, out)[0][keyError]); !strings.Contains(msg, "could not be found") {
+		t.Errorf("error = %q, want the unknown price refusal", msg)
+	}
+}
+
+// Equal prices are fine: the estimate is the same either way.
+func TestCreateApplications_EqualFlavorPricesGoThrough(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withGrant(everythingOn()), withOnlyTools(toolCreateApplications), withFake(clevertest.WithBody(flavorsPath, costCatalog)))
+
+	var out obj
+
+	h.ok(toolCreateApplications, items(newApp(obj{argMinFlavor: "XS", argMaxFlavor: "XS"})), &out)
+
+	if n := len(fakeOps(h, opCreateApp)); n != 1 {
+		t.Fatalf("%d create requests, want 1; %v", n, out)
 	}
 }
