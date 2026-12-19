@@ -27,9 +27,9 @@ const (
 	// token before it lists the MCP server in its plugin directory.
 	patternOpenAIChallenge = "GET /.well-known/openai-apps-challenge"
 
-	// oauthPrefix is where the authorization server sets the cookie that binds a
-	// sign-in to its browser (mcpauth's cookiePath): a route that reads it must
-	// sit under this prefix, or the browser never sends it.
+	// oauthPrefix holds the authorization server's routes (mcpauth's
+	// routePrefix). A route that reads the cookie binding a sign-in to its
+	// browser sits under it with them.
 	oauthPrefix = "/oauth/"
 
 	// authHeaderChallenge names the protection space of the metrics 401 answer.
@@ -78,7 +78,7 @@ func New(cfg config.Config, authSrv AuthServer, mcpHandler, metricsHandler http.
 
 	for _, r := range extra {
 		if !strings.HasPrefix(r.path(), oauthPrefix) {
-			panic(fmt.Sprintf("web.New: route %q must have a method and sit under %s: the sign-in's binding cookie is sent there only", r.Pattern, oauthPrefix))
+			panic(fmt.Sprintf("web.New: route %q must have a method and sit under %s, with the authorization server's routes", r.Pattern, oauthPrefix))
 		}
 
 		mux.Handle(r.Pattern, r.Handler)
