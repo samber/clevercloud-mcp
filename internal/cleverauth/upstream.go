@@ -78,7 +78,8 @@ const (
 	// bindingCookieName is the cookie mcpauth binds an MCP sign-in to its browser
 	// with (mcpauth/pending.go, csrfCookieName). The callback arrives in that
 	// browser, so Finish reads it, and the selection POST must present it again.
-	bindingCookieName = "mcpauth_csrf"
+	// The two names must stay equal: the end-to-end tests fail when they differ.
+	bindingCookieName = "__Host-mcpauth_csrf"
 	// bindingLabel is the HKDF label of the key that digests the binding cookie.
 	bindingLabel = "cleverauth/binding"
 
