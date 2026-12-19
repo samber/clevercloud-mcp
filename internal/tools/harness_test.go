@@ -725,3 +725,34 @@ var errBoom = errors.New("boom")
 func withDraining(ch <-chan struct{}) harnessOption {
 	return func(c *harnessConfig) { c.deps.Draining = ch }
 }
+
+// unlabeledMetricValue returns the value of the counter or gauge named name
+// that has no label, or 0 when it is not registered.
+func unlabeledMetricValue(t *testing.T, reg *prometheus.Registry, name string) float64 {
+	t.Helper()
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("Gather: %v", err)
+	}
+
+	for _, f := range families {
+		if f.GetName() != name {
+			continue
+		}
+
+		for _, metric := range f.GetMetric() {
+			if len(metric.GetLabel()) > 0 {
+				continue
+			}
+
+			if g := metric.GetGauge(); g != nil {
+				return g.GetValue()
+			}
+
+			return metric.GetCounter().GetValue()
+		}
+	}
+
+	return 0
+}

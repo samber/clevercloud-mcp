@@ -14,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -47,6 +48,12 @@ const (
 	// subscriptions/listen streams included: each holds a goroutine and a connection, and the
 	// stop waits for all of them. One instance serves a thousand connected assistants.
 	defaultMaxInFlightRequests = 1000
+	// defaultMaxInFlightStreams bounds the long-lived subscriptions/listen streams: they count in the request cap and never end on their own, so unbounded they could fill it.
+	defaultMaxInFlightStreams = 100
+	// defaultMaxStreamLifetime ends a listen stream after an hour so an abandoned one frees its slot; clients reconnect on their own.
+	defaultMaxStreamLifetime = time.Hour
+	// minStreamLifetime keeps a shorter lifetime from making every client reconnect in a loop.
+	minStreamLifetime = time.Minute
 	// defaultDBQueryTimeoutSeconds bounds one database call, connection included: the
 	// whole tool call must end inside the MCP client's 60 s request timeout.
 	defaultDBQueryTimeoutSeconds = 15
@@ -96,6 +103,8 @@ const (
 	flagRateLimitWrites     = "rate-limit-writes"
 	flagRateLimitGlobal     = "rate-limit-global"
 	flagMaxInFlightRequests = "max-in-flight-requests"
+	flagMaxInFlightStreams  = "max-in-flight-streams"
+	flagMaxStreamLifetime   = "max-stream-lifetime"
 	flagDBQueryTimeout      = "db-query-timeout-seconds"
 	flagDBMaxRows           = "db-max-rows"
 	flagDBMaxResultBytes    = "db-max-result-bytes"
@@ -150,6 +159,11 @@ type Config struct {
 	// MaxInFlightRequests caps the requests the main listener serves at once; the next
 	// one is refused with a 503 until one ends.
 	MaxInFlightRequests int
+	// MaxInFlightStreams caps the subscriptions/listen streams open at once;
+	// it stays below MaxInFlightRequests, which counts them too.
+	MaxInFlightStreams int
+	// MaxStreamLifetime ends a listen stream this long after it opened.
+	MaxStreamLifetime time.Duration
 	// DBQueryTimeoutSeconds bounds one database tool call, connection included.
 	DBQueryTimeoutSeconds int
 	// DBMaxRows is the most rows a database call may return.
@@ -223,6 +237,8 @@ func (c Config) logAttrs() []slog.Attr {
 		slog.Int("rate_limit_writes", c.RateLimitWrites),
 		slog.Int("rate_limit_global", c.RateLimitGlobal),
 		slog.Int("max_in_flight_requests", c.MaxInFlightRequests),
+		slog.Int("max_in_flight_streams", c.MaxInFlightStreams),
+		slog.Duration("max_stream_lifetime", c.MaxStreamLifetime),
 		slog.Int("db_query_timeout_seconds", c.DBQueryTimeoutSeconds),
 		slog.Int("db_max_rows", c.DBMaxRows),
 		slog.Int("db_max_result_bytes", c.DBMaxResultBytes),
@@ -260,6 +276,8 @@ type raw struct {
 	enableDCR, metrics, dbRequireTLS                                   bool
 	rateLimitReads, rateLimitWrites, rateLimitGlobal                   int
 	maxInFlightRequests                                                int
+	maxInFlightStreams                                                 int
+	maxStreamLifetime                                                  time.Duration
 	dbQueryTimeout, dbMaxRows, dbMaxResultBytes, dbMaxConnections      int
 }
 
@@ -304,6 +322,19 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 		fs.IntVar(p, name, def, usage)
 	}
 
+	duration := func(p *time.Duration, name string, def time.Duration, usage string) {
+		if v := getenv(EnvName(name)); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: invalid duration %q", EnvName(name), v))
+			} else {
+				def = d
+			}
+		}
+
+		fs.DurationVar(p, name, def, usage)
+	}
+
 	listenDefault := defaultListen
 	if port := getenv(envPort); port != "" {
 		listenDefault = net.JoinHostPort(portListenHost, port)
@@ -328,6 +359,8 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	integer(&r.rateLimitWrites, flagRateLimitWrites, defaultRateLimitWrites, "per-user writes per minute")
 	integer(&r.rateLimitGlobal, flagRateLimitGlobal, defaultRateLimitGlobal, "requests per minute across all users")
 	integer(&r.maxInFlightRequests, flagMaxInFlightRequests, defaultMaxInFlightRequests, "requests served at once by the main listener")
+	integer(&r.maxInFlightStreams, flagMaxInFlightStreams, defaultMaxInFlightStreams, "subscriptions/listen streams open at once across all users; below --max-in-flight-requests")
+	duration(&r.maxStreamLifetime, flagMaxStreamLifetime, defaultMaxStreamLifetime, "time after which a subscriptions/listen stream is ended, 1m or more (1h, 30m)")
 	integer(&r.dbQueryTimeout, flagDBQueryTimeout, defaultDBQueryTimeoutSeconds, "seconds one database call may take, connection included")
 	integer(&r.dbMaxRows, flagDBMaxRows, defaultDBMaxRows, "most rows a database call may return")
 	integer(&r.dbMaxResultBytes, flagDBMaxResultBytes, defaultDBMaxResultBytes, "bytes of rows one database answer may hold")
@@ -457,6 +490,8 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 		RateLimitWrites:       r.rateLimitWrites,
 		RateLimitGlobal:       r.rateLimitGlobal,
 		MaxInFlightRequests:   r.maxInFlightRequests,
+		MaxInFlightStreams:    r.maxInFlightStreams,
+		MaxStreamLifetime:     r.maxStreamLifetime,
 		DBQueryTimeoutSeconds: r.dbQueryTimeout,
 		DBMaxRows:             r.dbMaxRows,
 		DBMaxResultBytes:      r.dbMaxResultBytes,
@@ -492,6 +527,7 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 
 	errs = append(errs, validateRates(cfg)...)
 	errs = append(errs, validateDatabases(cfg)...)
+	errs = append(errs, validateStreams(cfg)...)
 
 	if cfg.MaxInFlightRequests <= 0 {
 		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlightRequests, cfg.MaxInFlightRequests))
@@ -619,6 +655,24 @@ func validateDatabases(cfg Config) []error {
 }
 
 // validateRates requires every rate limit to be positive.
+// validateStreams checks the listen stream bounds against each other and the request cap.
+func validateStreams(cfg Config) []error {
+	var errs []error
+
+	if cfg.MaxInFlightStreams <= 0 {
+		errs = append(errs, fmt.Errorf("--%s must be positive, got %d", flagMaxInFlightStreams, cfg.MaxInFlightStreams))
+	} else if cfg.MaxInFlightRequests > 0 && cfg.MaxInFlightStreams >= cfg.MaxInFlightRequests {
+		// Streams count in the request cap: equal values let streams take every slot.
+		errs = append(errs, fmt.Errorf("--%s (%d) must be lower than --%s (%d)", flagMaxInFlightStreams, cfg.MaxInFlightStreams, flagMaxInFlightRequests, cfg.MaxInFlightRequests))
+	}
+
+	if cfg.MaxStreamLifetime < minStreamLifetime {
+		errs = append(errs, fmt.Errorf("--%s must be at least %s, got %s", flagMaxStreamLifetime, minStreamLifetime, cfg.MaxStreamLifetime))
+	}
+
+	return errs
+}
+
 func validateRates(cfg Config) []error {
 	var errs []error
 

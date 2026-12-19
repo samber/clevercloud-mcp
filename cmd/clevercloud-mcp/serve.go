@@ -363,6 +363,8 @@ func newApp(d appDeps) (*app, error) {
 		Logger:              d.log,
 		Metrics:             d.metrics,
 		Draining:            d.draining,
+		MaxInFlightStreams:  d.cfg.MaxInFlightStreams,
+		MaxStreamLifetime:   d.cfg.MaxStreamLifetime,
 		Databases:           databaseConfig(d.cfg),
 	})
 
