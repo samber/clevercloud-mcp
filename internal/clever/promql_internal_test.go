@@ -2,7 +2,10 @@ package clever
 
 import (
 	"errors"
+	"strings"
 	"testing"
+
+	"github.com/VictoriaMetrics/metricsql"
 )
 
 // verifyScoped is the second layer behind pinSelector: it must refuse on its
@@ -48,5 +51,31 @@ func TestVerifyScoped(t *testing.T) {
 				t.Errorf("verifyScoped(%q) = %v, want ErrInvalidQuery", tc.scoped, err)
 			}
 		})
+	}
+}
+
+// checkParsedSize is the second layer behind scanForbidden: whatever the parser
+// expanded, an expression whose text exceeds maxParsedLen is refused, so a
+// template the first layer missed cannot reach the rewrite.
+func TestCheckParsedSize(t *testing.T) {
+	t.Parallel()
+
+	small, err := metricsql.Parse(strings.Repeat("cpu + ", 100) + "cpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := checkParsedSize(small); err != nil {
+		t.Errorf("small expression refused: %v", err)
+	}
+
+	// 3000 selectors of 4 bytes plus operators: well over the cap once serialized.
+	big, err := metricsql.Parse(strings.Repeat("cpu_usage_percent + ", maxParsedLen/10) + "cpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := checkParsedSize(big); !errors.Is(err, ErrInvalidQuery) {
+		t.Errorf("big expression: err = %v, want ErrInvalidQuery", err)
 	}
 }
