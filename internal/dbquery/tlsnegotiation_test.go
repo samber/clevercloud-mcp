@@ -59,11 +59,14 @@ func silentRequest(t *testing.T, engine grants.Engine, lim Limits) Request {
 	if engine == grants.EngineRedis {
 		req.Args = []string{"PING"}
 	} else {
-		req.Query = "SELECT 1"
+		req.Query = probeQuery
 	}
 
 	return req
 }
+
+// probeQuery is the statement the connection tests send; none is ever run.
+const probeQuery = "select 1"
 
 var allEngines = []grants.Engine{grants.EnginePostgreSQL, grants.EngineMySQL, grants.EngineRedis}
 
