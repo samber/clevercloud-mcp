@@ -2,10 +2,13 @@ package dbquery
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +120,96 @@ func TestClassify_ExpiredDeadlineIsATimeoutEvenBeforeTheContextSaysSo(t *testing
 	var e *Error
 	if !errors.As(err, &e) || e.Kind != KindTimeout {
 		t.Fatalf("err = %v, want a timeout", err)
+	}
+}
+
+type timeoutNetErr struct{}
+
+func (timeoutNetErr) Error() string   { return "i/o timeout" }
+func (timeoutNetErr) Timeout() bool   { return true }
+func (timeoutNetErr) Temporary() bool { return true }
+
+func TestClassify_ErrorKind(t *testing.T) {
+	t.Parallel()
+
+	cert := &x509.Certificate{DNSNames: []string{"other.example"}}
+	verify := func(err error) error {
+		return fmt.Errorf("failed to connect: %w", &tls.CertificateVerificationError{Err: err})
+	}
+
+	cases := []struct {
+		name       string
+		in         error
+		kind       Kind
+		want       ErrorKind
+		certInText bool
+	}{
+		{"unknown authority", verify(x509.UnknownAuthorityError{Cert: cert}), KindUnreachable, ErrorKindTLSUnknownAuthority, true},
+		{"hostname mismatch", verify(x509.HostnameError{Certificate: cert, Host: "db.example"}), KindUnreachable, ErrorKindTLSHostnameMismatch, true},
+		{"expired certificate", verify(x509.CertificateInvalidError{Cert: cert, Reason: x509.Expired}), KindUnreachable, ErrorKindTLSInvalidCertificate, true},
+		{"another verification failure", verify(x509.InsecureAlgorithmError(x509.MD5WithRSA)), KindUnreachable, ErrorKindTLSInvalidCertificate, true},
+		{"dns", fmt.Errorf("hostname resolving error: %w", &net.DNSError{Err: "no such host", Name: "db.example", IsNotFound: true}), KindUnreachable, ErrorKindDNS, false},
+		{"socket timeout", &net.OpError{Op: "read", Err: timeoutNetErr{}}, KindTimeout, ErrorKindTimeout, false},
+		{"deadline", context.DeadlineExceeded, KindTimeout, ErrorKindTimeout, false},
+		{"postgres login", &pgconn.PgError{Code: "28P01", Message: "password authentication failed"}, KindAuth, ErrorKindAuth, false},
+		{"mysql login", &mysql.MySQLError{Number: 1045, Message: "Access denied"}, KindAuth, ErrorKindAuth, false},
+		{"redis login", redisServerError("WRONGPASS invalid"), KindAuth, ErrorKindAuth, false},
+		{"plaintext server answering a TLS hello", fmt.Errorf("tls: %w", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}), KindUnreachable, ErrorKindOther, false},
+		{"eof", io.ErrUnexpectedEOF, KindUnreachable, ErrorKindOther, false},
+		{"refused", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, KindUnreachable, ErrorKindOther, false},
+		{"engine error", &mysql.MySQLError{Number: 1146, Message: "Table 'd.t' doesn't exist"}, KindEngine, ErrorKindOther, false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := asError(t, classify(context.Background(), c.in))
+			if e.Kind != c.kind || e.ErrorKind != c.want {
+				t.Fatalf("got kind %q error_kind %q, want %q %q", e.Kind, e.ErrorKind, c.kind, c.want)
+			}
+
+			if got := strings.Contains(e.Message, "certificate"); got != c.certInText {
+				t.Fatalf("message %q: mentions a certificate = %v, want %v", e.Message, got, c.certInText)
+			}
+		})
+	}
+}
+
+func TestErrorKinds_AreTheDocumentedSet(t *testing.T) {
+	t.Parallel()
+
+	want := []ErrorKind{"tls_unknown_authority", "tls_hostname_mismatch", "tls_invalid_certificate", "dns", "timeout", "auth", "other"}
+	if !slices.Equal(ErrorKinds, want) {
+		t.Fatalf("ErrorKinds = %v, want %v", ErrorKinds, want)
+	}
+}
+
+func TestRedact(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		in      string
+		secrets []string
+		want    string
+	}{
+		{"password", "login failed with s3cr3t-pw for user", []string{"s3cr3t-pw"}, "login failed with [redacted] for user"},
+		{"every occurrence", "a pw b pw", []string{"pw"}, "a [redacted] b [redacted]"},
+		{"empty secret is ignored", "nothing to hide", []string{""}, "nothing to hide"},
+		{"connection uri", "dial postgresql://u:p4ss@db.example:5432/app failed", nil, "dial [redacted] failed"},
+		{"uri of another scheme", "bad url mysql://root:x@h/db and rediss://:tok@h:6379", nil, "bad url [redacted] and [redacted]"},
+		{"keyword password", "invalid dsn password=hunter2 host=db.example", nil, "invalid dsn password=[redacted] host=db.example"},
+		{"host stays", "lookup db.example: no such host", []string{"pw"}, "lookup db.example: no such host"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := Redact(c.in, c.secrets...); got != c.want {
+				t.Fatalf("Redact = %q, want %q", got, c.want)
+			}
+		})
 	}
 }

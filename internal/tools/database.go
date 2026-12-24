@@ -293,7 +293,7 @@ func (s *Server) queryDatabase(ctx context.Context, c *clever.UserClient, et eng
 	req.Engine, req.Mode, req.Rows = et.engine, mode, args.MaxRows
 
 	if err := dbquery.Validate(req); err != nil {
-		return dbOutput{}, s.dbFailure(et, mode, err, 0)
+		return dbOutput{}, s.dbFailure(et, mode, args.AddonID, nil, err, 0)
 	}
 
 	readClass, writeClass, _ := grants.DatabaseClasses(et.engine)
@@ -318,51 +318,54 @@ func (s *Server) queryDatabase(ctx context.Context, c *clever.UserClient, et eng
 		return dbOutput{}, err
 	}
 
-	conn, err := s.dbConn(ctx, c, et, args, addon, mode, class)
+	conn, passwords, err := s.dbConn(ctx, c, et, args, addon, mode, class)
 	if err != nil {
 		return dbOutput{}, err
 	}
 
 	req.Conn, req.Limits = conn, s.deps.Databases.limits()
 
-	return s.runDatabase(ctx, et, mode, req)
+	return s.runDatabase(ctx, et, mode, args.AddonID, passwords, req)
 }
 
 // dbConn builds the connection settings of the call: the add-on's own, and for a
 // read on PostgreSQL or MySQL the read-only user in place of the owner.
-func (s *Server) dbConn(ctx context.Context, c *clever.UserClient, et engineTool, args dbArgs, addon clever.AddonDetail, mode dbquery.Mode, class grants.Class) (dbquery.Conn, error) {
+func (s *Server) dbConn(ctx context.Context, c *clever.UserClient, et engineTool, args dbArgs, addon clever.AddonDetail, mode dbquery.Mode, class grants.Class) (dbquery.Conn, []string, error) {
 	secrets, err := c.DatabaseSecrets(ctx, args.OrganisationID, addon, class)
 	if err != nil {
-		return dbquery.Conn{}, err //nolint:wrapcheck // mapError maps the grants and Clever Cloud errors.
+		return dbquery.Conn{}, nil, err //nolint:wrapcheck // mapError maps the grants and Clever Cloud errors.
 	}
 
 	conn, err := dbquery.Target(et.engine, secrets)
 	if err != nil {
 		s.deps.Metrics.DBRefused(et.metric, obs.DBRefusedSettings)
 
-		return dbquery.Conn{}, newToolError(msgDBSettings)
+		return dbquery.Conn{}, nil, newToolError(msgDBSettings)
 	}
 
+	// Every password this call handles, for the log's redaction.
+	passwords := []string{conn.Password}
+
 	if mode != dbquery.ModeRead || !et.sql {
-		return conn, nil
+		return conn, passwords, nil
 	}
 
 	ro, err := c.ReadOnlyUser(ctx, args.OrganisationID, addon, et.engine)
 	if errors.Is(err, clever.ErrReadOnlyUnavailable) {
 		s.deps.Metrics.DBRefused(et.metric, obs.DBRefusedNoReadOnlyUser)
 
-		return dbquery.Conn{}, &toolError{msg: msgNoReadOnlyUser, class: errorClassDBReadOnly}
+		return dbquery.Conn{}, nil, &toolError{msg: msgNoReadOnlyUser, class: errorClassDBReadOnly}
 	}
 
 	if err != nil {
-		return dbquery.Conn{}, err //nolint:wrapcheck // mapError maps the grants and Clever Cloud errors.
+		return dbquery.Conn{}, nil, err //nolint:wrapcheck // mapError maps the grants and Clever Cloud errors.
 	}
 
-	return conn.WithUser(ro.Username, ro.Password), nil
+	return conn.WithUser(ro.Username, ro.Password), append(passwords, ro.Password), nil
 }
 
 // runDatabase takes a connection slot, runs the call and records the outcome.
-func (s *Server) runDatabase(ctx context.Context, et engineTool, mode dbquery.Mode, req dbquery.Request) (dbOutput, error) {
+func (s *Server) runDatabase(ctx context.Context, et engineTool, mode dbquery.Mode, addonID string, passwords []string, req dbquery.Request) (dbOutput, error) {
 	release, err := s.dbs.acquire(ctx)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
@@ -384,7 +387,7 @@ func (s *Server) runDatabase(ctx context.Context, et engineTool, mode dbquery.Mo
 	took := time.Since(start)
 
 	if runErr != nil {
-		return dbOutput{}, s.dbFailure(et, mode, runErr, took)
+		return dbOutput{}, s.dbFailure(et, mode, addonID, passwords, runErr, took)
 	}
 
 	s.deps.Metrics.DBQuery(et.metric, string(mode), obs.DBResultOK, took)
@@ -404,7 +407,7 @@ func tidyResult(r dbquery.Result) dbquery.Result {
 
 // dbFailure records a failed call and turns it into the assistant's message.
 // took is zero for a call refused before it reached a database.
-func (s *Server) dbFailure(et engineTool, mode dbquery.Mode, err error, took time.Duration) error {
+func (s *Server) dbFailure(et engineTool, mode dbquery.Mode, addonID string, passwords []string, err error, took time.Duration) error {
 	var dbErr *dbquery.Error
 	if !errors.As(err, &dbErr) {
 		s.deps.Metrics.DBQuery(et.metric, string(mode), obs.DBResultFailed, took)
@@ -436,7 +439,35 @@ func (s *Server) dbFailure(et engineTool, mode dbquery.Mode, err error, took tim
 		msg = engineMessage(et, dbErr)
 	}
 
-	return &toolError{msg: msg, class: class, errType: fmt.Sprintf("%T", dbErr.Cause), refused: dbErr.Kind == dbquery.KindInvalid}
+	te := &toolError{msg: msg, class: class, errType: fmt.Sprintf("%T", dbErr.Cause), refused: dbErr.Kind == dbquery.KindInvalid}
+
+	if isConnectionFailure(dbErr.Kind) {
+		te.msg = msg + " (error_kind: " + string(dbErr.Reason()) + ")"
+		te.db = &dbFailureInfo{
+			engine: string(et.engine), addonID: addonID, kind: dbErr.Reason(),
+			text: connectionErrorText(dbErr, passwords),
+		}
+	}
+
+	return te
+}
+
+// isConnectionFailure reports whether a failure is about reaching or logging in to
+// the database, as opposed to what it answered to a statement.
+func isConnectionFailure(k dbquery.Kind) bool {
+	return k == dbquery.KindUnreachable || k == dbquery.KindAuth || k == dbquery.KindTimeout
+}
+
+// connectionErrorText is the text of the underlying error, for the log only, with
+// the connection's passwords, any connection URI and any password=... pair removed.
+// The answer to the assistant never carries it.
+func connectionErrorText(e *dbquery.Error, passwords []string) string {
+	text := e.Message
+	if e.Cause != nil {
+		text = e.Cause.Error()
+	}
+
+	return dbquery.Redact(text, passwords...)
 }
 
 // engineMessage is the database's own answer to the statement, cleaned and cut.

@@ -153,6 +153,33 @@ const (
 	KindTimeout Kind = "timeout"
 )
 
+// ErrorKind is the stable reason of a failure, for logs and tool answers. It
+// never carries a host, a user or a credential.
+type ErrorKind string
+
+const (
+	// ErrorKindTLSUnknownAuthority: the certificate chain does not end in a root this server trusts.
+	ErrorKindTLSUnknownAuthority ErrorKind = "tls_unknown_authority"
+	// ErrorKindTLSHostnameMismatch: the certificate is not valid for the name the server dialed.
+	ErrorKindTLSHostnameMismatch ErrorKind = "tls_hostname_mismatch"
+	// ErrorKindTLSInvalidCertificate: the certificate is expired, not yet valid or otherwise unusable.
+	ErrorKindTLSInvalidCertificate ErrorKind = "tls_invalid_certificate"
+	// ErrorKindDNS: the host name did not resolve.
+	ErrorKindDNS ErrorKind = "dns"
+	// ErrorKindTimeout: the connection or the statement ran out of time.
+	ErrorKindTimeout ErrorKind = "timeout"
+	// ErrorKindAuth: the database refused the login.
+	ErrorKindAuth ErrorKind = "auth"
+	// ErrorKindOther: any other failure.
+	ErrorKindOther ErrorKind = "other"
+)
+
+// ErrorKinds lists every ErrorKind, in the order the documentation gives them.
+var ErrorKinds = []ErrorKind{
+	ErrorKindTLSUnknownAuthority, ErrorKindTLSHostnameMismatch, ErrorKindTLSInvalidCertificate,
+	ErrorKindDNS, ErrorKindTimeout, ErrorKindAuth, ErrorKindOther,
+}
+
 // Error is a failure whose Message is safe to show: it never carries a
 // credential, a host name or a row value. Cause is the underlying error for logs
 // by type only; it may hold a host and must never be printed.
@@ -160,8 +187,19 @@ type Error struct {
 	Kind    Kind
 	Message string
 	// Code is the engine's error code when it has one (SQLSTATE, MySQL number).
-	Code  string
-	Cause error
+	Code string
+	// ErrorKind is the stable reason; empty reads as ErrorKindOther.
+	ErrorKind ErrorKind
+	Cause     error
+}
+
+// Reason returns ErrorKind, or ErrorKindOther when none was set.
+func (e *Error) Reason() ErrorKind {
+	if e.ErrorKind == "" {
+		return ErrorKindOther
+	}
+
+	return e.ErrorKind
 }
 
 // Error implements error.

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -383,11 +384,14 @@ func TestQueryDatabases_RunnerErrorsAreMappedWithoutLeaks(t *testing.T) {
 		err  *dbquery.Error
 		want string
 		not  string
+		// notShown is text the assistant must not see; the log may hold it (host names
+		// are not secrets).
+		notShown string
 	}{
-		"engine error": {&dbquery.Error{Kind: dbquery.KindEngine, Message: `relation "t" does not exist`, Code: "42P01"}, `PostgreSQL answered an error (code 42P01): relation "t" does not exist`, ""},
-		"auth":         {&dbquery.Error{Kind: dbquery.KindAuth, Message: "the database refused the login", Cause: errors.New(dbOwnerPassword)}, "refused the login", dbOwnerPassword},
-		"unreachable":  {&dbquery.Error{Kind: dbquery.KindUnreachable, Message: "could not be reached", Cause: errors.New(dbHost)}, "could not be reached", dbHost},
-		"timeout":      {&dbquery.Error{Kind: dbquery.KindTimeout, Message: "ran out of time"}, "ran out of time", ""},
+		"engine error": {&dbquery.Error{Kind: dbquery.KindEngine, Message: `relation "t" does not exist`, Code: "42P01"}, `PostgreSQL answered an error (code 42P01): relation "t" does not exist`, "", ""},
+		"auth":         {&dbquery.Error{Kind: dbquery.KindAuth, Message: "the database refused the login", Cause: errors.New(dbOwnerPassword)}, "refused the login", dbOwnerPassword, ""},
+		"unreachable":  {&dbquery.Error{Kind: dbquery.KindUnreachable, Message: "could not be reached", Cause: errors.New(dbHost)}, "could not be reached", "", dbHost},
+		"timeout":      {&dbquery.Error{Kind: dbquery.KindTimeout, Message: "ran out of time"}, "ran out of time", "", ""},
 	}
 
 	for name, c := range cases {
@@ -405,7 +409,82 @@ func TestQueryDatabases_RunnerErrorsAreMappedWithoutLeaks(t *testing.T) {
 				assert.NotContains(t, text, c.not)
 				assert.NotContains(t, h.logs.String(), c.not)
 			}
+
+			if c.notShown != "" {
+				assert.NotContains(t, text, c.notShown)
+			}
 		})
+	}
+}
+
+// A failed connection is logged at ERROR with the tool, the engine, the add-on,
+// a stable error_kind and the error text without any secret, and the answer
+// carries the error_kind without host or credential.
+func TestQueryDatabases_ConnectionFailuresLogTheirKindAndRedactedText(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		tool     string
+		addon    string
+		engine   string
+		kind     dbquery.ErrorKind
+		failKind dbquery.Kind
+	}{
+		{"unknown authority", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindTLSUnknownAuthority, dbquery.KindUnreachable},
+		{"hostname mismatch", toolQueryMySQL, addonMySQL, "mysql", dbquery.ErrorKindTLSHostnameMismatch, dbquery.KindUnreachable},
+		{"invalid certificate", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindTLSInvalidCertificate, dbquery.KindUnreachable},
+		{"dns", toolQueryMySQL, addonMySQL, "mysql", dbquery.ErrorKindDNS, dbquery.KindUnreachable},
+		{"timeout", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindTimeout, dbquery.KindTimeout},
+		{"auth", toolQueryMySQL, addonMySQL, "mysql", dbquery.ErrorKindAuth, dbquery.KindAuth},
+		{"other", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindOther, dbquery.KindUnreachable},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			cause := fmt.Errorf("failed to connect to host=%s user=u password=%s: boom postgres://u:%s@%s/appdb", dbHost, dbOwnerPassword, dbOwnerPassword, dbHost)
+			runner := &fakeRunner{err: &dbquery.Error{Kind: c.failKind, Message: "fixed message", ErrorKind: c.kind, Cause: cause}}
+			h := dbHarness(t, dbGrant(true, true), runner)
+
+			text := h.failText(c.tool, obj{argOrg: orgA, argAddon: c.addon, argSQL: selectOne, "mode": "write"})
+
+			assert.Contains(t, text, "error_kind: "+string(c.kind))
+			assert.NotContains(t, text, dbOwnerPassword)
+			assert.NotContains(t, text, dbHost)
+
+			lines := h.logs.lines(t, msgToolCallLog)
+			require.Len(t, lines, 1, h.logs.String())
+
+			line := lines[0]
+			assert.Equal(t, "ERROR", line["level"])
+			assert.Equal(t, c.tool, line["tool"])
+			assert.Equal(t, c.engine, line["engine"])
+			assert.Equal(t, c.addon, line["addon_id"])
+			assert.Equal(t, string(c.kind), line["error_kind"])
+
+			logged, _ := line["error_text"].(string)
+			assert.Contains(t, logged, dbHost, "host names are allowed in the log")
+			assert.NotContains(t, h.logs.String(), dbOwnerPassword, "a password never reaches the log")
+			assert.NotContains(t, h.logs.String(), "postgres://", "a connection URI never reaches the log")
+		})
+	}
+}
+
+// What the database engine answers to a statement is not a connection failure:
+// it stays out of the error_kind log fields.
+func TestQueryDatabases_EngineAnswersAreNotLoggedAsConnectionFailures(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{err: &dbquery.Error{Kind: dbquery.KindEngine, Message: "syntax error", ErrorKind: dbquery.ErrorKindOther}}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	_ = h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil))
+
+	for _, line := range h.logs.lines(t, msgToolCallLog) {
+		assert.NotContains(t, line, "error_kind")
+		assert.NotContains(t, line, "error_text")
 	}
 }
 
