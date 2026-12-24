@@ -17,5 +17,5 @@ func databaseConfig(cfg config.Config) tools.DatabaseConfig {
 	lim.MaxBytes = cfg.DBMaxResultBytes
 	lim.RequireTLS = cfg.DBRequireTLS
 
-	return tools.DatabaseConfig{Limits: lim, MaxConnections: cfg.DBMaxConnections}
+	return tools.DatabaseConfig{Limits: lim, MaxConnections: cfg.DBMaxConnections, AcceptSelfSigned: cfg.DBAcceptSelfSigned}
 }

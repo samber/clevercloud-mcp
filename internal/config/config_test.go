@@ -944,9 +944,17 @@ func TestLoad_DatabaseSettings(t *testing.T) {
 		t.Errorf("defaults = %d %d %d %d %v", cfg.DBQueryTimeoutSeconds, cfg.DBMaxRows, cfg.DBMaxResultBytes, cfg.DBMaxConnections, cfg.DBRequireTLS)
 	}
 
-	cfg, err = Load(CmdServe, withArgs("--db-max-rows=50"), envFunc(map[string]string{"DB_REQUIRE_TLS": "false", "DB_MAX_CONNECTIONS": "3"}))
+	if cfg.DBAcceptSelfSigned {
+		t.Error("DBAcceptSelfSigned is on by default")
+	}
+
+	cfg, err = Load(CmdServe, withArgs("--db-max-rows=50"), envFunc(map[string]string{"DB_REQUIRE_TLS": "false", "DB_MAX_CONNECTIONS": "3", "DB_ACCEPT_SELF_SIGNED": "true"}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+
+	if !cfg.DBAcceptSelfSigned {
+		t.Error("DB_ACCEPT_SELF_SIGNED=true is not read")
 	}
 
 	if cfg.DBMaxRows != 50 || cfg.DBRequireTLS || cfg.DBMaxConnections != 3 {

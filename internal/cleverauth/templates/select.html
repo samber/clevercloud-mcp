@@ -92,8 +92,7 @@ escaped by html/template.
 </div>
 {{- end}}
 <p class="group-title name">Weaker encryption</p>
-<p class="hint">Off by default. Clever Cloud's database servers cannot be verified the way a website can, so queries are refused until you allow the exception you need. Both exceptions apply to the add-ons you allowed above, on this connection only.</p>
-<label class="option"><input type="checkbox" name="db_accept_self_signed" value="on"{{if .Data.DBAcceptSelfSigned}} checked{{end}}><span><strong>Accept self-signed certificates</strong> on PostgreSQL and MySQL. The connection stays encrypted, but the server's certificate is not checked, so someone able to intercept the traffic between this server and Clever Cloud could impersonate your database. Only for add-ons hosted by Clever Cloud.</span></label>
+<p class="hint">Off by default. Some Clever Cloud Redis add-ons offer no encryption, so queries to them are refused until you allow plain text. It applies to the Redis add-ons you allowed above, on this connection only.</p>
 <label class="option"><input type="checkbox" name="db_redis_plaintext" value="on"{{if .Data.DBRedisPlaintext}} checked{{end}}><span><strong>Allow plain text for Redis</strong> add-ons that offer no encryption. The command, the password and the answer cross the network unencrypted.</span></label>
 </fieldset>
 

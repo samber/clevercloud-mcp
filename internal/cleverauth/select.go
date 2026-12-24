@@ -62,10 +62,9 @@ const (
 	// fieldDBPrefix starts the radio name of each database engine: db_postgresql,
 	// db_mysql, db_redis. The value is dbNone, dbRead or dbWrite.
 	fieldDBPrefix = "db_"
-	// fieldAcceptSelfSigned and fieldRedisPlaintext are the opt-in boxes of the
-	// Databases block that relax the TLS rule of one engine family.
-	fieldAcceptSelfSigned = "db_accept_self_signed"
-	fieldRedisPlaintext   = "db_redis_plaintext"
+	// fieldRedisPlaintext is the opt-in box of the Databases block that allows plain
+	// text for a Redis add-on that offers no TLS.
+	fieldRedisPlaintext = "db_redis_plaintext"
 
 	labelPersonalSpace = "Personal space"
 	labelUnnamed       = "Unnamed"
@@ -130,8 +129,8 @@ type selectView struct {
 	S3List, S3Get, S3Write                                 bool
 	// Databases is one row per engine, with the level the user left.
 	Databases []dbView
-	// DBAcceptSelfSigned and DBRedisPlaintext are the TLS opt-in boxes of the block, off by default.
-	DBAcceptSelfSigned, DBRedisPlaintext bool
+	// DBRedisPlaintext is the TLS opt-in box of the block, off by default.
+	DBRedisPlaintext bool
 }
 
 // Levels of one database engine on the selection page.
@@ -291,7 +290,7 @@ func (u *Upstream) viewOf(pendingID, sealedSession string, acc account, msg stri
 	v.Billing, v.Delete = sel.billing, sel.delete
 	v.S3List, v.S3Get, v.S3Write = sel.s3List, sel.s3Get, sel.s3Write
 	v.Databases = dbViews(sel.databases)
-	v.DBAcceptSelfSigned, v.DBRedisPlaintext = sel.acceptSelfSigned, sel.redisPlaintext
+	v.DBRedisPlaintext = sel.redisPlaintext
 	v.Orgs = make([]orgView, len(acc.orgs))
 
 	for i, o := range acc.orgs {
@@ -475,9 +474,8 @@ type selection struct {
 	// databases holds the level (dbNone, dbRead, dbWrite) of each engine. A
 	// write level only holds on a read-write selection.
 	databases map[grants.Engine]string
-	// acceptSelfSigned and redisPlaintext are the TLS opt-ins. Each only holds with
-	// an engine level it relaxes (PostgreSQL or MySQL, Redis), else it is dropped.
-	acceptSelfSigned, redisPlaintext bool
+	// redisPlaintext is the TLS opt-in. It only holds with a Redis level, else it is dropped.
+	redisPlaintext bool
 }
 
 // parseSelection reads the form's fields. A field left out takes the page's
@@ -532,7 +530,6 @@ func parseSelection(f url.Values) (selection, error) {
 		return selection{}, err
 	}
 
-	s.acceptSelfSigned = f.Get(fieldAcceptSelfSigned) != ""
 	s.redisPlaintext = f.Get(fieldRedisPlaintext) != ""
 
 	return s, nil
@@ -573,7 +570,6 @@ func (s selection) applyDatabases(g *grants.Grant) {
 
 	// A TLS opt-in without the engine it relaxes would claim a switch with nothing
 	// behind it: the store refuses that pair, so it is dropped here.
-	g.AcceptSelfSigned = s.acceptSelfSigned && (g.PostgresRead || g.MySQLRead)
 	g.RedisPlaintext = s.redisPlaintext && g.RedisRead
 }
 
@@ -945,10 +941,6 @@ func switchesOn(g grants.Grant) []string {
 
 	if g.RedisPlaintext {
 		on = append(on, obs.SwitchRedisPlaintext)
-	}
-
-	if g.AcceptSelfSigned {
-		on = append(on, obs.SwitchAcceptSelfSigned)
 	}
 
 	return append(on, databaseSwitches(g)...)
