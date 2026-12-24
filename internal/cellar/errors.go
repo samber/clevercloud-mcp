@@ -32,6 +32,12 @@ const (
 	// KindInvalid is a request refused before any network call: a bucket name, a
 	// key, a prefix or a lifetime that cannot be sent.
 	KindInvalid Kind = "invalid"
+	// KindConflict is a bucket name that is already taken. Cellar bucket names
+	// are shared by every account of the cluster, so the name may belong to
+	// someone else.
+	KindConflict Kind = "conflict"
+	// KindQuota is the add-on holding as many buckets as its key may own.
+	KindQuota Kind = "quota"
 
 	errorPrefix = "cellar: "
 	// maxErrorBodyBytes bounds how much of an error body is read to find its code.
@@ -49,8 +55,15 @@ var knownCodes = map[string]Kind{
 	"SlowDown":              KindRateLimited,
 	"RequestTimeout":        KindUpstream,
 	"InvalidBucketName":     KindInvalid,
+	"BucketAlreadyExists":   KindConflict,
+	codeBucketOwned:         KindConflict,
+	"TooManyBuckets":        KindQuota,
 	"InvalidArgument":       KindInvalid,
 }
+
+// codeBucketOwned is what Cellar answers (409) when the key already owns the
+// bucket it was asked to create. CreateBucket turns it into a success.
+const codeBucketOwned = "BucketAlreadyOwnedByYou"
 
 // Error is a failed Cellar call. Its text carries the kind, the HTTP status and a
 // known S3 code only: never a body, a URL, a bucket or a key name, since the

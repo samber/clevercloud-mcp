@@ -51,6 +51,11 @@ const (
 	// read from the add-on at each call, so a retry picks up a rotated one.
 	msgCellarKeyRejected = "Cellar rejected the add-on's access key; retry once, and if it persists check the add-on in the Clever Cloud console"
 	msgCellarUpstream    = "Cellar returned an error; retry later"
+	// msgCellarBucketTaken is a 409 on a bucket creation: Cellar bucket names are
+	// shared by every account of the cluster, so the name may be someone else's.
+	msgCellarBucketTaken = "this bucket name is already taken, possibly by another Cellar account (names are shared by all accounts): choose another name, or check cellar_list_buckets in case it is already yours"
+	// msgCellarBucketLimit is Cellar refusing one more bucket for this add-on's key.
+	msgCellarBucketLimit = "this Cellar add-on already holds the most buckets its key may own: delete one in the Clever Cloud console or use another add-on"
 	msgCellarUnreachable = "Cellar is unreachable, retry later"
 	// msgCellarBadInput shows a correct call.
 	msgCellarBadInput = `invalid input: give organisation_id from list_organisations, addon_id of a Cellar add-on from list_addons, a bucket name from cellar_list_buckets and an object key from cellar_list_objects; example: {"organisation_id":"orga_...","addon_id":"addon_...","items":[{"bucket":"my-bucket","key":"dir/file.txt"}]}`
@@ -130,6 +135,8 @@ const (
 	errorClassGrantRefused = "grant_refused"
 	errorClassBadInput     = "bad_input"
 	errorClassCanceled     = "canceled"
+	errorClassConflict     = "conflict"
+	errorClassQuota        = "quota"
 	// errorClassClient labels an error built with a message and nothing else.
 	errorClassClient = "client_error"
 	// errorClassScrubOverflow marks a log read refused because the values to hide
@@ -191,7 +198,7 @@ type toolError struct {
 var expectedClasses = map[string]struct{}{
 	errorClassNotFound: {}, errorClassForbidden: {}, errorClassUnauthorized: {},
 	errorClassRateLimited: {}, errorClassGrantRefused: {}, errorClassBadInput: {},
-	errorClassCanceled: {}, errorClassClient: {},
+	errorClassCanceled: {}, errorClassClient: {}, errorClassConflict: {}, errorClassQuota: {},
 }
 
 // logClass is the class a failure is logged under: the class set where the
@@ -363,6 +370,10 @@ func fromCellarError(e *cellar.Error, writes bool) error {
 		return &toolError{msg: rateLimitedMessage(e.RetryAfter), rateKind: rateKindUpstream, class: errorClassRateLimited, upstreamStatus: e.Status}
 	case cellar.KindNotFound:
 		return &toolError{msg: msgCellarNotFound, class: errorClassNotFound, upstreamStatus: e.Status}
+	case cellar.KindConflict:
+		return &toolError{msg: msgCellarBucketTaken, class: errorClassConflict, upstreamStatus: e.Status}
+	case cellar.KindQuota:
+		return &toolError{msg: msgCellarBucketLimit, class: errorClassQuota, upstreamStatus: e.Status}
 	case cellar.KindUnauthorized:
 		return &toolError{msg: msgCellarKeyRejected, class: errorClassRejected, upstreamStatus: e.Status}
 	case cellar.KindForbidden:

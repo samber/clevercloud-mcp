@@ -378,6 +378,31 @@ func (c *Client) DeleteObject(ctx context.Context, creds Credentials, bucket, ke
 	return err
 }
 
+// CreateBucket creates a bucket and reports whether it is new: false means the
+// key already owned a bucket of that name, which is not an error. A name held by
+// another account is KindConflict.
+//
+// The request is a PUT, so a 5xx or a lost answer is never retried: the bucket
+// may exist, and the caller sees that on the next CreateBucket (false) or in a
+// listing. A 429 or SlowDown, which mean it was not processed, is retried.
+func (c *Client) CreateBucket(ctx context.Context, creds Credentials, bucket string) (created bool, err error) {
+	defer func() { c.observer.Request(OpCreateBkt, resultOf(err)) }()
+
+	if !ValidBucket(bucket) {
+		return false, invalid(errBucket)
+	}
+
+	if _, _, err = c.do(ctx, creds, http.MethodPut, bucket, "", nil); err != nil {
+		if ce, ok := asError(err); ok && ce.Status == http.StatusConflict && ce.Code == codeBucketOwned {
+			return false, nil
+		}
+
+		return false, err
+	}
+
+	return true, nil
+}
+
 func checkObject(bucket, key string) error {
 	if !ValidBucket(bucket) {
 		return invalid(errBucket)
