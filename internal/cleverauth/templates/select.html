@@ -91,9 +91,6 @@ escaped by html/template.
 <label class="option"><input type="radio" name="{{.Field}}" value="write"{{if .Write}} checked{{end}}><span><strong>Read and write.</strong> Queries that change data or structure, run as the add-on's owner. Needs read-write access above. A change cannot be undone.</span></label>
 </div>
 {{- end}}
-<p class="group-title name">Weaker encryption</p>
-<p class="hint">Off by default. Some Clever Cloud Redis add-ons offer no encryption, so queries to them are refused until you allow plain text. It applies to the Redis add-ons you allowed above, on this connection only.</p>
-<label class="option"><input type="checkbox" name="db_redis_plaintext" value="on"{{if .Data.DBRedisPlaintext}} checked{{end}}><span><strong>Allow plain text for Redis</strong> add-ons that offer no encryption. The command, the password and the answer cross the network unencrypted.</span></label>
 </fieldset>
 
 <p class="note">You can only change this selection by connecting again.</p>

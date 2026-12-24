@@ -189,7 +189,8 @@ type Config struct {
 	// DBRequireTLS makes every database connection use TLS with a verified certificate.
 	DBRequireTLS bool
 	// DBAcceptSelfSigned keeps TLS on for PostgreSQL and MySQL add-ons on Clever Cloud hosts but does
-	// not verify their certificate: Clever Cloud serves self-signed ones. Off by default.
+	// not verify their certificate (Clever Cloud serves self-signed ones), and allows plain text for
+	// Redis add-ons that offer no TLS. Off by default.
 	DBAcceptSelfSigned bool
 	// SiteURL is where GET / redirects; required by serve, nil for the offline commands.
 	SiteURL *url.URL
@@ -389,7 +390,7 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	integer(&r.dbMaxResultBytes, flagDBMaxResultBytes, defaultDBMaxResultBytes, "bytes of rows one database answer may hold")
 	integer(&r.dbMaxConnections, flagDBMaxConnections, defaultDBMaxConnections, "database connections open at once in the process")
 	boolean(&r.dbRequireTLS, flagDBRequireTLS, true, "require TLS with a verified certificate on every database connection")
-	boolean(&r.dbAcceptSelfSigned, flagDBAcceptSelfSigned, false, "accept the self-signed certificates of PostgreSQL and MySQL add-ons hosted by Clever Cloud (TLS stays on, the certificate is not verified)")
+	boolean(&r.dbAcceptSelfSigned, flagDBAcceptSelfSigned, false, "accept the self-signed certificates of PostgreSQL and MySQL add-ons and plain text for Redis add-ons without TLS, on hosts of Clever Cloud only")
 	str(&r.siteURL, flagSiteURL, "", "website URL that GET / redirects to")
 	str(&r.openAIAppsChallenge, flagOpenAIAppsChallenge, "", "OpenAI domain-verification token served at /.well-known/openai-apps-challenge (empty: 404)")
 

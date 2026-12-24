@@ -25,8 +25,19 @@ func plaintextRequest(t *testing.T, allow, tlsOffered bool) Request {
 	return req
 }
 
-func TestRedisPlaintext_AllowedOnlyWhenAskedAndTLSNotOffered(t *testing.T) {
-	t.Parallel()
+// allowAnyHost lets the tests reach the fake server, which is not a Clever Cloud add-on
+// host. Tests that call it must not run in parallel: it replaces a package variable.
+func allowAnyHost(t *testing.T) {
+	t.Helper()
+
+	saved := selfSignedHostAllowed
+	selfSignedHostAllowed = func(string) bool { return true }
+
+	t.Cleanup(func() { selfSignedHostAllowed = saved })
+}
+
+func TestRedisPlaintext_AllowedOnlyWhenAskedAndTLSNotOffered(t *testing.T) { //nolint:paralleltest // replaces a package variable.
+	allowAnyHost(t)
 
 	res, err := Default{}.Run(context.Background(), plaintextRequest(t, true, false))
 	require.NoError(t, err)
@@ -47,8 +58,8 @@ func TestRedisPlaintext_RefusedByDefault(t *testing.T) {
 	assert.Equal(t, KindUnreachable, dbErr.Kind)
 }
 
-func TestRedisPlaintext_NeverWhenTheAddonOffersTLS(t *testing.T) {
-	t.Parallel()
+func TestRedisPlaintext_NeverWhenTheAddonOffersTLS(t *testing.T) { //nolint:paralleltest // replaces a package variable.
+	allowAnyHost(t)
 
 	// The switch is on, but the add-on's URL asks for TLS: TLS is verified, so the
 	// plain-text server is refused instead of being talked to.
@@ -68,4 +79,18 @@ func TestValidate_PlaintextIsRedisOnly(t *testing.T) {
 		require.ErrorAs(t, err, &dbErr, e)
 		assert.Equal(t, KindInvalid, dbErr.Kind, e)
 	}
+}
+
+func TestRedisPlaintext_IsRefusedForOtherHosts(t *testing.T) {
+	t.Parallel()
+
+	// 127.0.0.1 is not a Clever Cloud add-on host, and the host check is the
+	// production one here: the call is refused before any connection.
+	_, err := Default{}.Run(context.Background(), plaintextRequest(t, true, false))
+	require.Error(t, err)
+
+	var dbErr *Error
+
+	require.ErrorAs(t, err, &dbErr)
+	assert.Equal(t, KindInvalid, dbErr.Kind)
 }

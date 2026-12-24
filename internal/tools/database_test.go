@@ -641,17 +641,30 @@ func TestQueryDatabases_TheSelfSignedSettingReachesTheRunnerOnlyForCleverCloudHo
 	}
 }
 
-func TestQueryRedis_ThePlaintextSwitchReachesTheRunnerOnlyWhenOn(t *testing.T) {
+func TestQueryRedis_PlaintextReachesTheRunnerOnlyWithTheSettingOnACleverCloudHost(t *testing.T) {
 	t.Parallel()
 
-	for _, on := range []bool{false, true} {
-		h, runner := tlsRelaxHarness(t, func(g *grants.Grant) { g.RedisPlaintext = on }, false, ccHost)
+	for _, tc := range []struct {
+		name   string
+		on     bool
+		host   string
+		wanted bool
+	}{
+		{"off", false, ccHost, false},
+		{"on, Clever Cloud host", true, ccHost, true},
+		{"on, other host", true, dbHost, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		h.ok(toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, nil)
+			h, runner := tlsRelaxHarness(t, func(*grants.Grant) {}, tc.on, tc.host)
 
-		require.Len(t, runner.calls(), 1)
-		assert.Equal(t, on, runner.calls()[0].AllowPlaintext)
-		assert.False(t, runner.calls()[0].AcceptSelfSigned)
+			h.ok(toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, nil)
+
+			require.Len(t, runner.calls(), 1)
+			assert.Equal(t, tc.wanted, runner.calls()[0].AllowPlaintext)
+			assert.False(t, runner.calls()[0].AcceptSelfSigned)
+		})
 	}
 }
 
@@ -665,9 +678,9 @@ func TestQueryDatabases_TLSRefusalsNameTheSwitchThatAllowsThem(t *testing.T) {
 		want    string
 		notWant string
 	}{
-		{toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil), dbquery.ErrorKindTLSHostnameMismatch, "DB_ACCEPT_SELF_SIGNED", "plain text"},
-		{toolQueryMySQL, sqlArgs(addonMySQL, "SELECT 1", nil), dbquery.ErrorKindTLSUnknownAuthority, "DB_ACCEPT_SELF_SIGNED", "plain text"},
-		{toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, dbquery.ErrorKindTLSNotSupported, "Allow plain text for Redis", "DB_ACCEPT_SELF_SIGNED"},
+		{toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil), dbquery.ErrorKindTLSHostnameMismatch, "DB_ACCEPT_SELF_SIGNED", "Allow plain text"},
+		{toolQueryMySQL, sqlArgs(addonMySQL, "SELECT 1", nil), dbquery.ErrorKindTLSUnknownAuthority, "DB_ACCEPT_SELF_SIGNED", "Allow plain text"},
+		{toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, dbquery.ErrorKindTLSNotSupported, "DB_ACCEPT_SELF_SIGNED", "Allow plain text"},
 	} {
 		runner := &fakeRunner{err: &dbquery.Error{Kind: dbquery.KindUnreachable, Message: "tls", ErrorKind: tc.kind}}
 		h := dbHarness(t, dbGrant(true, false), runner)
