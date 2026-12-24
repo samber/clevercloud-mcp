@@ -56,6 +56,10 @@ type batchResult struct {
 	// Scaling is nullable: set only by scale_applications, for an item that succeeded.
 	Scaling *scalingLimits `json:"scaling,omitempty" jsonschema:"the limits configured after the change"`
 	Error   string         `json:"error,omitempty" jsonschema:"what to do, when status is error"`
+
+	// billable is set by create_addons for an item that succeeded: whether its plan
+	// costs anything. It is never sent; it only decides the note of the answer.
+	billable *bool
 }
 
 // scalingLimits are the scaling bounds of an application.
@@ -96,6 +100,8 @@ type batchTool[I any] struct {
 	// verb is the past participle in the summary ("restarted").
 	verb string
 	note string
+	// noteFor, when set, replaces note with a text that depends on the results.
+	noteFor func(results []batchResult) string
 	// badInput is the refusal text of an invalid call: bounds and a correct example.
 	badInput string
 	maxItems int
@@ -226,10 +232,22 @@ func runBatch[I any](ctx context.Context, now func() time.Time, bt batchTool[I],
 		failed = append(failed, strconv.Itoa(r.Index))
 	}
 
+	out.Note = bt.noteOf(out.Results)
+
 	out.Count = len(out.Results)
 	out.Summary = batchSummary(bt.verb, out.Succeeded, failed, len(out.Remaining))
 
 	return out, nil
+}
+
+// noteOf is the note of the answer: the tool's fixed note, or the one it words from
+// the results.
+func (bt batchTool[I]) noteOf(results []batchResult) string {
+	if bt.noteFor != nil {
+		return bt.noteFor(results)
+	}
+
+	return bt.note
 }
 
 // checkItems checks every item against the grant of the call.

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -19,6 +20,8 @@ import (
 )
 
 const (
+	pgName     = "postgresql"
+	myName     = "mysql"
 	addonMySQL = "addon_my"
 	addonRedis = "addon_rd"
 
@@ -383,11 +386,14 @@ func TestQueryDatabases_RunnerErrorsAreMappedWithoutLeaks(t *testing.T) {
 		err  *dbquery.Error
 		want string
 		not  string
+		// notShown is text the assistant must not see; the log may hold it (host names
+		// are not secrets).
+		notShown string
 	}{
-		"engine error": {&dbquery.Error{Kind: dbquery.KindEngine, Message: `relation "t" does not exist`, Code: "42P01"}, `PostgreSQL answered an error (code 42P01): relation "t" does not exist`, ""},
-		"auth":         {&dbquery.Error{Kind: dbquery.KindAuth, Message: "the database refused the login", Cause: errors.New(dbOwnerPassword)}, "refused the login", dbOwnerPassword},
-		"unreachable":  {&dbquery.Error{Kind: dbquery.KindUnreachable, Message: "could not be reached", Cause: errors.New(dbHost)}, "could not be reached", dbHost},
-		"timeout":      {&dbquery.Error{Kind: dbquery.KindTimeout, Message: "ran out of time"}, "ran out of time", ""},
+		"engine error": {&dbquery.Error{Kind: dbquery.KindEngine, Message: `relation "t" does not exist`, Code: "42P01"}, `PostgreSQL answered an error (code 42P01): relation "t" does not exist`, "", ""},
+		"auth":         {&dbquery.Error{Kind: dbquery.KindAuth, Message: "the database refused the login", Cause: errors.New(dbOwnerPassword)}, "refused the login", dbOwnerPassword, ""},
+		"unreachable":  {&dbquery.Error{Kind: dbquery.KindUnreachable, Message: "could not be reached", Cause: errors.New(dbHost)}, "could not be reached", "", dbHost},
+		"timeout":      {&dbquery.Error{Kind: dbquery.KindTimeout, Message: "ran out of time"}, "ran out of time", "", ""},
 	}
 
 	for name, c := range cases {
@@ -405,7 +411,83 @@ func TestQueryDatabases_RunnerErrorsAreMappedWithoutLeaks(t *testing.T) {
 				assert.NotContains(t, text, c.not)
 				assert.NotContains(t, h.logs.String(), c.not)
 			}
+
+			if c.notShown != "" {
+				assert.NotContains(t, text, c.notShown)
+			}
 		})
+	}
+}
+
+// A failed connection is logged at ERROR with the tool, the engine, the add-on,
+// a stable error_kind and the error text without any secret, and the answer
+// carries the error_kind without host or credential.
+func TestQueryDatabases_ConnectionFailuresLogTheirKindAndRedactedText(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		tool     string
+		addon    string
+		engine   string
+		kind     dbquery.ErrorKind
+		failKind dbquery.Kind
+	}{
+		{"unknown authority", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTLSUnknownAuthority, dbquery.KindUnreachable},
+		{"hostname mismatch", toolQueryMySQL, addonMySQL, myName, dbquery.ErrorKindTLSHostnameMismatch, dbquery.KindUnreachable},
+		{"invalid certificate", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTLSInvalidCertificate, dbquery.KindUnreachable},
+		{"tls not supported", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTLSNotSupported, dbquery.KindUnreachable},
+		{"dns", toolQueryMySQL, addonMySQL, myName, dbquery.ErrorKindDNS, dbquery.KindUnreachable},
+		{"timeout", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTimeout, dbquery.KindTimeout},
+		{"auth", toolQueryMySQL, addonMySQL, myName, dbquery.ErrorKindAuth, dbquery.KindAuth},
+		{"other", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindOther, dbquery.KindUnreachable},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			cause := fmt.Errorf("failed to connect to host=%s user=u password=%s: boom postgres://u:%s@%s/appdb", dbHost, dbOwnerPassword, dbOwnerPassword, dbHost)
+			runner := &fakeRunner{err: &dbquery.Error{Kind: c.failKind, Message: "fixed message", ErrorKind: c.kind, Cause: cause}}
+			h := dbHarness(t, dbGrant(true, true), runner)
+
+			text := h.failText(c.tool, obj{argOrg: orgA, argAddon: c.addon, argSQL: selectOne, "mode": "write"})
+
+			assert.Contains(t, text, "error_kind: "+string(c.kind))
+			assert.NotContains(t, text, dbOwnerPassword)
+			assert.NotContains(t, text, dbHost)
+
+			lines := h.logs.lines(t, msgToolCallLog)
+			require.Len(t, lines, 1, h.logs.String())
+
+			line := lines[0]
+			assert.Equal(t, "ERROR", line["level"])
+			assert.Equal(t, c.tool, line["tool"])
+			assert.Equal(t, c.engine, line["engine"])
+			assert.Equal(t, c.addon, line["addon_id"])
+			assert.Equal(t, string(c.kind), line["error_kind"])
+
+			logged, _ := line["error_text"].(string)
+			assert.Contains(t, logged, dbHost, "host names are allowed in the log")
+			assert.NotContains(t, h.logs.String(), dbOwnerPassword, "a password never reaches the log")
+			assert.NotContains(t, h.logs.String(), "postgres://", "a connection URI never reaches the log")
+		})
+	}
+}
+
+// What the database engine answers to a statement is not a connection failure:
+// it stays out of the error_kind log fields.
+func TestQueryDatabases_EngineAnswersAreNotLoggedAsConnectionFailures(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{err: &dbquery.Error{Kind: dbquery.KindEngine, Message: "syntax error", ErrorKind: dbquery.ErrorKindOther}}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	_ = h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, selectOne, nil))
+
+	for _, line := range h.logs.lines(t, msgToolCallLog) {
+		assert.NotContains(t, line, "error_kind")
+		assert.NotContains(t, line, "error_text")
 	}
 }
 
@@ -501,4 +583,110 @@ func (h *harness) listedTools() []string {
 	slices.Sort(names)
 
 	return names
+}
+
+// ccHost is an add-on host of Clever Cloud, the only kind the self-signed switch applies to.
+const ccHost = "abc123-postgresql.services.clever-cloud.com"
+
+func tlsRelaxHarness(t *testing.T, mutate func(*grants.Grant), host string) (*harness, *fakeRunner) {
+	t.Helper()
+
+	runner := &fakeRunner{result: oneRowResult()}
+	g := dbGrant(true, false)
+	mutate(&g)
+
+	fixture := databaseFixture(readOnlyUsers()...)
+	for i := range fixture {
+		for j := range fixture[i].Addons {
+			env := fixture[i].Addons[j].Env
+			for k := range env {
+				if strings.HasSuffix(k, "_HOST") {
+					env[k] = host
+				}
+			}
+		}
+	}
+
+	return dbHarness(t, g, runner, withFixture(fixture)), runner
+}
+
+func TestQueryDatabases_TheSelfSignedSwitchReachesTheRunnerOnlyForCleverCloudHosts(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		on     bool
+		host   string
+		wanted bool
+	}{
+		{"off", false, ccHost, false},
+		{"on, Clever Cloud host", true, ccHost, true},
+		{"on, other host", true, dbHost, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h, runner := tlsRelaxHarness(t, func(g *grants.Grant) { g.AcceptSelfSigned = tc.on }, tc.host)
+
+			h.ok(toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil), nil)
+			h.ok(toolQueryMySQL, sqlArgs(addonMySQL, "SELECT 1", nil), nil)
+
+			require.Len(t, runner.calls(), 2)
+
+			for _, req := range runner.calls() {
+				assert.Equal(t, tc.wanted, req.AcceptSelfSigned, req.Engine)
+				assert.False(t, req.AllowPlaintext, req.Engine)
+			}
+		})
+	}
+}
+
+func TestQueryRedis_ThePlaintextSwitchReachesTheRunnerOnlyWhenOn(t *testing.T) {
+	t.Parallel()
+
+	for _, on := range []bool{false, true} {
+		h, runner := tlsRelaxHarness(t, func(g *grants.Grant) { g.RedisPlaintext = on }, ccHost)
+
+		h.ok(toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, nil)
+
+		require.Len(t, runner.calls(), 1)
+		assert.Equal(t, on, runner.calls()[0].AllowPlaintext)
+		assert.False(t, runner.calls()[0].AcceptSelfSigned)
+	}
+}
+
+func TestQueryDatabases_TLSRefusalsNameTheSwitchThatAllowsThem(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		tool    string
+		args    obj
+		kind    dbquery.ErrorKind
+		want    string
+		notWant string
+	}{
+		{toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil), dbquery.ErrorKindTLSHostnameMismatch, "Accept self-signed certificates", "plain text"},
+		{toolQueryMySQL, sqlArgs(addonMySQL, "SELECT 1", nil), dbquery.ErrorKindTLSUnknownAuthority, "Accept self-signed certificates", "plain text"},
+		{toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, dbquery.ErrorKindTLSNotSupported, "Allow plain text for Redis", "self-signed"},
+	} {
+		runner := &fakeRunner{err: &dbquery.Error{Kind: dbquery.KindUnreachable, Message: "tls", ErrorKind: tc.kind}}
+		h := dbHarness(t, dbGrant(true, false), runner)
+
+		text := h.failText(tc.tool, tc.args)
+
+		assert.Contains(t, text, tc.want, tc.tool)
+		assert.NotContains(t, text, tc.notWant, tc.tool)
+		assert.Contains(t, text, "error_kind: "+string(tc.kind), tc.tool)
+	}
+}
+
+func TestQueryDatabases_OtherFailuresGetNoTLSHint(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeRunner{err: &dbquery.Error{Kind: dbquery.KindUnreachable, Message: "down", ErrorKind: dbquery.ErrorKindDNS}}
+	h := dbHarness(t, dbGrant(true, false), runner)
+
+	text := h.failText(toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil))
+
+	assert.NotContains(t, text, "self-signed")
 }

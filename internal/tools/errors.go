@@ -12,6 +12,7 @@ import (
 
 	"github.com/samber/clevercloud-mcp/internal/cellar"
 	"github.com/samber/clevercloud-mcp/internal/clever"
+	"github.com/samber/clevercloud-mcp/internal/dbquery"
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
@@ -190,6 +191,18 @@ type toolError struct {
 	// upstreamKind is the clever.Kind of a failed Clever Cloud call, for the log:
 	// msgUpstream covers a 5xx, an unexpected status and an undecodable answer.
 	upstreamKind clever.Kind
+	// db is set for a failed database connection: what the log and the answer say
+	// about it. Nil for every other failure.
+	db *dbFailureInfo
+}
+
+// dbFailureInfo is what a failed database connection adds to the log line.
+type dbFailureInfo struct {
+	engine, addonID string
+	// kind is the stable reason (dbquery.ErrorKind).
+	kind dbquery.ErrorKind
+	// text is the underlying error's text with the connection's secrets removed.
+	text string
 }
 
 // expectedClasses are the classes of failures that need no action on the

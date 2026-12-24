@@ -135,3 +135,84 @@ func switchCount(t *testing.T, e *env, name string) float64 {
 
 	return counterValue(t, e.reg, "grant_switches_total", map[string]string{"switch": name})
 }
+
+const (
+	fieldAcceptSelfSigned = "db_accept_self_signed"
+	fieldRedisPlaintext   = "db_redis_plaintext"
+)
+
+func TestSelectionPage_TLSRelaxationsAreOffAndExplained(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, accountOrgs())
+	b := conformance.NewBrowser(t, e.srv.URL)
+	body := e.selectionPage(b, clientA).Body
+
+	assert.False(t, isChecked(body, fieldAcceptSelfSigned, "on"))
+	assert.False(t, isChecked(body, fieldRedisPlaintext, "on"))
+	assert.Contains(t, body, fieldAcceptSelfSigned)
+	assert.Contains(t, body, fieldRedisPlaintext)
+	assert.Contains(t, body, "self-signed")
+	assert.Contains(t, body, "plain text")
+}
+
+func TestSelection_TLSRelaxationsAreSavedWithTheirEngine(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, accountOrgs())
+
+	wantCode(t, e.submitted(clientA, func(form url.Values) {
+		withDatabases(accessRead, map[string]string{dbPostgres: levelRead, dbRedis: levelRead})(form)
+		form.Set(fieldAcceptSelfSigned, "on")
+		form.Set(fieldRedisPlaintext, "on")
+	}))
+
+	g := e.grant(clientA)
+	assert.True(t, g.AcceptSelfSigned)
+	assert.True(t, g.RedisPlaintext)
+
+	assert.InDelta(t, 1, switchCount(t, e, "accept_self_signed"), 0)
+	assert.InDelta(t, 1, switchCount(t, e, "redis_plaintext"), 0)
+}
+
+// A relaxation without an engine to relax is dropped, so the stored grant never
+// claims a switch with nothing behind it.
+func TestSelection_TLSRelaxationsAreDroppedWithoutTheirEngine(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, accountOrgs())
+
+	wantCode(t, e.submitted(clientA, func(form url.Values) {
+		withDatabases(accessRead, map[string]string{dbMySQL: "none", dbRedis: levelRead})(form)
+		form.Set(fieldAcceptSelfSigned, "on")
+	}))
+
+	g := e.grant(clientA)
+	assert.False(t, g.AcceptSelfSigned, "no PostgreSQL or MySQL access")
+	assert.False(t, g.RedisPlaintext, "never ticked")
+
+	e2 := newEnv(t, accountOrgs())
+
+	wantCode(t, e2.submitted(clientA, func(form url.Values) {
+		withDatabases(accessRead, map[string]string{dbPostgres: levelRead})(form)
+		form.Set(fieldRedisPlaintext, "on")
+	}))
+
+	assert.False(t, e2.grant(clientA).RedisPlaintext, "no Redis access")
+}
+
+func TestSelection_TLSRelaxationsSurviveARefusedSelection(t *testing.T) {
+	t.Parallel()
+
+	e := newEnv(t, accountOrgs())
+	b := conformance.NewBrowser(t, e.srv.URL)
+
+	a := e.submit(b, e.selectionPage(b, clientA), func(form url.Values) {
+		choice{access: accessRead, orgMode: modeOnly, resourceMode: modeAll}.apply(form)
+		form.Set(dbMySQL, levelRead)
+		form.Set(fieldAcceptSelfSigned, "on")
+	})
+
+	assert.True(t, isChecked(a.Body, fieldAcceptSelfSigned, "on"))
+	assert.False(t, isChecked(a.Body, fieldRedisPlaintext, "on"))
+}

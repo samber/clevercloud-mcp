@@ -575,6 +575,7 @@ func (d Deps) finishCall(ctx context.Context, rec callRecord) {
 
 	if isToolError {
 		attrs = append(attrs, te.upstreamAttrs()...)
+		attrs = append(attrs, te.dbAttrs()...)
 	}
 
 	attrs = append(attrs,
@@ -667,7 +668,27 @@ func failureAttrs(err error) (slog.Level, []slog.Attr) {
 		attrs = append(attrs, slog.String(keyStack, te.stack))
 	}
 
+	if te.db != nil {
+		// Last, and long: the short fields before it stay readable when a log
+		// viewer cuts the line.
+		attrs = append(attrs, slog.String(keyErrorText, te.db.text))
+	}
+
 	return level, attrs
+}
+
+// dbAttrs are the engine, the add-on and the stable reason of a failed database
+// connection, logged early in the line.
+func (e *toolError) dbAttrs() []slog.Attr {
+	if e.db == nil {
+		return nil
+	}
+
+	return []slog.Attr{
+		slog.String(keyEngine, e.db.engine),
+		slog.String(keyAddonID, e.db.addonID),
+		slog.String(keyDBErrorKind, string(e.db.kind)),
+	}
 }
 
 // upstreamAttrs are the Clever Cloud status and kind of a failed call, when it
@@ -742,6 +763,12 @@ const (
 // panic's stack trace (code locations only).
 const (
 	keyErrorType = "error_type"
+	// Log keys of a failed database connection. keyErrorText holds the error's
+	// text with every secret removed (dbquery.Redact).
+	keyEngine      = "engine"
+	keyAddonID     = "addon_id"
+	keyDBErrorKind = "error_kind"
+	keyErrorText   = "error_text"
 	// keyCleverKind is the clever.Kind of a failed Clever Cloud call.
 	keyCleverKind = "clever_kind"
 	// keyItem is the index of a failed item; keyPart names a failed part of an

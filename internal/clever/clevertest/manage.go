@@ -232,6 +232,9 @@ func redirViews(list []Redirection) []any {
 }
 
 // handleCatalog serves the public product catalogs; no organisation is involved.
+// keyFeatures is the JSON key of a plan's feature list.
+const keyFeatures = "features"
+
 func (c *call) handleCatalog() {
 	switch c.op.Name {
 	case "list_addon_providers":
@@ -244,7 +247,10 @@ func (c *call) handleCatalog() {
 			"canUpgrade":   true,
 			"regions":      []any{zoneID},
 			"features":     []any{},
-			"plans":        []any{map[string]any{"id": "plan_dev", keyName: "DEV", keyPrice: 0.0, "zones": []any{zoneID}, "features": []any{}}},
+			"plans": []any{
+				map[string]any{"id": "plan_dev", keyName: "DEV", keyPrice: 0.0, "zones": []any{zoneID}, keyFeatures: []any{}},
+				map[string]any{"id": "plan_pro", keyName: "PRO", keyPrice: 12.5, "zones": []any{zoneID}, keyFeatures: []any{}},
+			},
 		}})
 	case "list_flavors":
 		writeJSON(c.w, http.StatusOK, []any{flavorView()})

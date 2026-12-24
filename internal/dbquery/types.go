@@ -35,6 +35,9 @@ type Limits struct {
 	Timeout time.Duration
 	// ConnectTimeout ends the connection attempt.
 	ConnectTimeout time.Duration
+	// TLSHandshakeTimeout ends the connection once the TCP connection is up and the
+	// server has not completed the TLS negotiation; zero means DefaultTLSHandshakeTimeout.
+	TLSHandshakeTimeout time.Duration
 	// RequireTLS refuses a connection that is not encrypted and verified. Off, the
 	// connection is encrypted when the server offers it, without verification.
 	RequireTLS bool
@@ -58,6 +61,9 @@ const (
 	// DefaultConnectTimeout bounds the connection attempt: a database that does
 	// not answer in 5 s will not answer.
 	DefaultConnectTimeout = 5 * time.Second
+	// DefaultTLSHandshakeTimeout bounds what follows the TCP connection: a server
+	// that has not completed the TLS negotiation in 5 s is not going to.
+	DefaultTLSHandshakeTimeout = 5 * time.Second
 	// maxQueryBytes caps the statement or command text a call may send.
 	maxQueryBytes = 64 << 10
 	// maxParams caps the parameters of one statement.
@@ -86,6 +92,9 @@ type Conn struct {
 	Database string
 	// DB is the Redis logical database index.
 	DB int
+	// TLSOffered is true when the add-on's own settings ask for TLS (a rediss URL).
+	// Redis plain text is never used for such an add-on.
+	TLSOffered bool
 }
 
 // String implements fmt.Stringer.
@@ -108,6 +117,13 @@ type Request struct {
 	// Rows is how many rows the caller wants, at most Limits.MaxRows; zero means DefaultMaxRows.
 	Rows   int
 	Limits Limits
+	// AllowPlaintext lets a Redis add-on that offers no TLS be reached in plain
+	// text. It is the connection's opt-in (grant switch), refused for any other engine.
+	AllowPlaintext bool
+	// AcceptSelfSigned keeps TLS on for PostgreSQL and MySQL but does not verify the
+	// certificate chain or the host name. It is the connection's opt-in (grant
+	// switch), refused for Redis and for any host outside the Clever Cloud add-on domain.
+	AcceptSelfSigned bool
 }
 
 // Column describes one column of a result.
@@ -153,6 +169,36 @@ const (
 	KindTimeout Kind = "timeout"
 )
 
+// ErrorKind is the stable reason of a failure, for logs and tool answers. It
+// never carries a host, a user or a credential.
+type ErrorKind string
+
+const (
+	// ErrorKindTLSUnknownAuthority is a certificate chain that does not end in a root this server trusts.
+	ErrorKindTLSUnknownAuthority ErrorKind = "tls_unknown_authority"
+	// ErrorKindTLSHostnameMismatch is a certificate that is not valid for the name the server dialed.
+	ErrorKindTLSHostnameMismatch ErrorKind = "tls_hostname_mismatch"
+	// ErrorKindTLSInvalidCertificate is a certificate that is expired, not yet valid or otherwise unusable.
+	ErrorKindTLSInvalidCertificate ErrorKind = "tls_invalid_certificate"
+	// ErrorKindTLSNotSupported is a server that does not take part in a TLS negotiation
+	// (it answers in plain text, refuses TLS, or never answers the handshake).
+	ErrorKindTLSNotSupported ErrorKind = "tls_not_supported"
+	// ErrorKindDNS is a host name that did not resolve.
+	ErrorKindDNS ErrorKind = "dns"
+	// ErrorKindTimeout is a connection or a statement that ran out of time.
+	ErrorKindTimeout ErrorKind = "timeout"
+	// ErrorKindAuth is a login the database refused.
+	ErrorKindAuth ErrorKind = "auth"
+	// ErrorKindOther is any other failure.
+	ErrorKindOther ErrorKind = "other"
+)
+
+// ErrorKinds lists every ErrorKind, in the order the documentation gives them.
+var ErrorKinds = []ErrorKind{
+	ErrorKindTLSUnknownAuthority, ErrorKindTLSHostnameMismatch, ErrorKindTLSInvalidCertificate, ErrorKindTLSNotSupported,
+	ErrorKindDNS, ErrorKindTimeout, ErrorKindAuth, ErrorKindOther,
+}
+
 // Error is a failure whose Message is safe to show: it never carries a
 // credential, a host name or a row value. Cause is the underlying error for logs
 // by type only; it may hold a host and must never be printed.
@@ -160,8 +206,19 @@ type Error struct {
 	Kind    Kind
 	Message string
 	// Code is the engine's error code when it has one (SQLSTATE, MySQL number).
-	Code  string
-	Cause error
+	Code string
+	// ErrorKind is the stable reason; empty reads as ErrorKindOther.
+	ErrorKind ErrorKind
+	Cause     error
+}
+
+// Reason returns ErrorKind, or ErrorKindOther when none was set.
+func (e *Error) Reason() ErrorKind {
+	if e.ErrorKind == "" {
+		return ErrorKindOther
+	}
+
+	return e.ErrorKind
 }
 
 // Error implements error.
