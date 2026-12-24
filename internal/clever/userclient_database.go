@@ -258,10 +258,3 @@ func (u *UserClient) readOnlyCreate(ctx context.Context, op Op, org string, a Ad
 
 	return wire.user(), nil
 }
-
-// RedisPlaintextAllowed reports whether the connection ticked the opt-in to reach a
-// Redis add-on that offers no TLS in plain text. Off unless the owner ticked it on the
-// selection page.
-func (u *UserClient) RedisPlaintextAllowed() bool {
-	return u.grant.RedisPlaintext
-}

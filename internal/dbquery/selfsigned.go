@@ -26,6 +26,7 @@ const (
 	msgPlaintextRedisOnly = "plain text is only available for Redis add-ons"
 	msgSelfSignedSQLOnly  = "accepting a self-signed certificate only applies to PostgreSQL and MySQL add-ons"
 	msgSelfSignedHost     = "accepting a self-signed certificate only applies to Clever Cloud add-on hosts"
+	msgPlaintextHost      = "plain text only applies to Clever Cloud add-on hosts"
 
 	// noticePlaintext warns, in every answer, that the traffic of the call was not encrypted.
 	noticePlaintext = "This Redis add-on does not offer TLS: the command, the password and the answer crossed the network in plain text."

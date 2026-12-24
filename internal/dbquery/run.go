@@ -108,6 +108,10 @@ func checkRequest(req Request) error {
 		return invalid(msgSelfSignedHost)
 	}
 
+	if req.AllowPlaintext && !selfSignedHostAllowed(req.Conn.Host) {
+		return invalid(msgPlaintextHost)
+	}
+
 	return Validate(req)
 }
 
