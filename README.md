@@ -27,9 +27,9 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 ## 🛠️ Tools
 
-52 tools: 32 that only read, 17 that change applications, add-ons or Cellar files, and 3 that query a database. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
+53 tools: 32 that only read, 18 that change applications, add-ons or Cellar files, and 3 that query a database. Every id comes from a list tool: the assistant starts with `list_organisations` and works down. List tools return at most 100 entries and say when they cut the list. The application, add-on, deployment and environment tools take `response_format`: `concise` (default) or `detailed`.
 
-Tools are grouped by topic. A connection that is read-only never sees the tools that change something (redeploy, restart, stop, start, cancel, scale, rollback, domains, environment writes, create and delete, `cellar_put_object_urls`, `cellar_delete_objects`). Billing, metrics, Cellar and database tools appear only when you allow them for the connection.
+Tools are grouped by topic. A connection that is read-only never sees the tools that change something (redeploy, restart, stop, start, cancel, scale, rollback, domains, environment writes, create and delete, `cellar_create_buckets`, `cellar_put_object_urls`, `cellar_delete_objects`). Billing, metrics, Cellar and database tools appear only when you allow them for the connection.
 
 **Organisations and applications**
 
@@ -124,10 +124,11 @@ Each call fetches the add-on's credentials from Clever Cloud, opens one connecti
 | `cellar_list_objects`    | The files of one bucket, by prefix, one folder level at a time, with a cursor. Needs "List" on.                                         |
 | `cellar_head_objects`    | Size, type, date and metadata of up to 30 files, without their content. Needs "Get" on.                                                 |
 | `cellar_get_object_urls` | Presigned download links for up to 50 files, valid for a duration you choose (15 minutes by default, 24 hours at most). Needs "Get" on. |
+| `cellar_create_buckets`  | Create up to 8 buckets in a Cellar add-on. A name already taken by another account fails; one the add-on owns is not an error. Needs "Put and delete" on. |
 | `cellar_put_object_urls` | Presigned upload links for up to 50 files, which can overwrite a file. Needs "Put and delete" on.                                       |
 | `cellar_delete_objects`  | Delete up to 8 files from Cellar buckets for good. Needs "Put and delete" on.                                                           |
 
-Files never pass through this server. The server reads the add-on's Cellar key from Clever Cloud at each call, sends only small S3 requests (list, head, delete), and signs download and upload links on the spot: the assistant hands them to you, and your browser or script talks to Cellar directly. A link is a bearer secret until it expires, and is never logged.
+Files never pass through this server. The server reads the add-on's Cellar key from Clever Cloud at each call, sends only small S3 requests (list, head, create bucket, delete), and signs download and upload links on the spot: the assistant hands them to you, and your browser or script talks to Cellar directly. A link is a bearer secret until it expires, and is never logged.
 
 **Credits and costs: only when billing is allowed**
 
@@ -149,7 +150,7 @@ After you sign in to Clever Cloud, and before you return to your assistant, a se
 - **Metrics**: a switch, on by default. Off, `query_metrics` disappears and no metrics token is ever requested.
 - **Credits and billing**: a switch, off by default. On, `get_credits`, `list_invoices` and `get_consumption` appear. Read-only: nothing is ever paid or changed.
 - **Deletions**: a switch, off by default, offered only with read-write access. On, `delete_applications` and `delete_addons` appear. A deletion cannot be undone.
-- **Cellar buckets (S3)**: three switches, all off by default. "List" shows `cellar_list_buckets` and `cellar_list_objects`; "Get" shows `cellar_head_objects` and `cellar_get_object_urls`; "Put and delete" shows `cellar_put_object_urls` and `cellar_delete_objects` and is offered only with read-write access. They apply to the Cellar add-ons inside the selection; no bucket-level selection exists.
+- **Cellar buckets (S3)**: three switches, all off by default. "List" shows `cellar_list_buckets` and `cellar_list_objects`; "Get" shows `cellar_head_objects` and `cellar_get_object_urls`; "Put and delete" shows `cellar_create_buckets`, `cellar_put_object_urls` and `cellar_delete_objects` and is offered only with read-write access. They apply to the Cellar add-ons inside the selection; no bucket-level selection exists.
 - **Databases**: for PostgreSQL, MySQL and Redis separately, none (default), read, or read and write. Read-and-write is offered only with read-write access. The tools only reach the add-ons inside your selection.
 
 The defaults are all organisations, all resources, read-only, metrics on, billing, deletions, Cellar and databases off. The selection belongs to that one connection: connecting ChatGPT and Claude gives two independent selections. To change a selection, disconnect the connector and connect again.

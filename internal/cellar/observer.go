@@ -17,6 +17,7 @@ const (
 	OpListObjects = "list_objects"
 	OpHeadObject  = "head_object"
 	OpDeleteObj   = "delete_object"
+	OpCreateBkt   = "create_bucket"
 )
 
 // Results of Request.
@@ -29,7 +30,7 @@ const (
 )
 
 // Operations lists the values of the operation of Request.
-var Operations = []string{OpListBuckets, OpListObjects, OpHeadObject, OpDeleteObj}
+var Operations = []string{OpListBuckets, OpListObjects, OpHeadObject, OpDeleteObj, OpCreateBkt}
 
 // Results lists the values of the result of Request.
 var Results = []string{ResultOK, ResultNotFound, ResultDenied, ResultRateLimited, ResultFailed}
@@ -60,7 +61,7 @@ func resultOf(err error) string {
 		return ResultDenied
 	case KindRateLimited:
 		return ResultRateLimited
-	case KindUnreachable, KindUpstream, KindMalformed, KindInvalid:
+	case KindUnreachable, KindUpstream, KindMalformed, KindInvalid, KindConflict, KindQuota:
 		return ResultFailed
 	}
 

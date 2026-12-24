@@ -43,7 +43,9 @@ type objectResult struct {
 	Index  int    `json:"index" jsonschema:"position of the item in the request, starting at 0"`
 	Status string `json:"status" jsonschema:"ok or error"`
 	Bucket string `json:"bucket"`
-	Key    string `json:"key"`
+	Key    string `json:"key,omitempty"`
+	// cellar_create_buckets.
+	Created *bool `json:"created,omitempty" jsonschema:"true when the bucket was created, false when the add-on already owned it (cellar_create_buckets)"`
 	// cellar_head_objects.
 	Size         *int64            `json:"size,omitempty" jsonschema:"size in bytes (cellar_head_objects)"`
 	ContentType  string            `json:"content_type,omitempty" jsonschema:"media type the object was stored with (cellar_head_objects)"`
@@ -91,6 +93,9 @@ type objectBatch[I any] struct {
 	object func(I) objectRef
 	// valid reports whether the item has the shape the tool accepts.
 	valid func(I) bool
+	// refusal is the message of a call whose items do not fit the tool; empty
+	// uses the one of the object tools.
+	refusal string
 	// run does the item's work and fills the fields of its own result.
 	run func(ctx context.Context, creds cellar.Credentials, it I, res *objectResult) error
 }
@@ -99,6 +104,15 @@ type objectBatch[I any] struct {
 func badObjects(maxItems int) string {
 	return fmt.Sprintf(`invalid input: give %d to %d items, each with a bucket name from cellar_list_buckets and an object key from cellar_list_objects (no empty key, no . or .. segment, no control character); `+
 		`example: {"organisation_id":"orga_...","addon_id":"addon_...","items":[{"bucket":"my-bucket","key":"dir/file.txt"}]}`, minBatchItems, maxItems)
+}
+
+// badInput is the refusal of a call whose items do not fit the tool.
+func (bt objectBatch[I]) badInput() string {
+	if bt.refusal != "" {
+		return bt.refusal
+	}
+
+	return badObjects(bt.maxItems)
 }
 
 // runObjects validates and runs an object tool. The whole call is refused, before
@@ -111,12 +125,12 @@ func runObjects[I any](ctx context.Context, s *Server, c *clever.UserClient, arg
 	}
 
 	if n := len(items); n < minBatchItems || n > bt.maxItems {
-		return zero, newToolError(badObjects(bt.maxItems))
+		return zero, newToolError(bt.badInput())
 	}
 
 	for _, it := range items {
 		if !bt.valid(it) {
-			return zero, newToolError(badObjects(bt.maxItems))
+			return zero, newToolError(bt.badInput())
 		}
 	}
 
@@ -434,6 +448,66 @@ func registerDeleteObjects(s *Server) {
 		bt := deleteObjectBatch
 		bt.run = func(ctx context.Context, creds cellar.Credentials, it objectRef, _ *objectResult) error {
 			return s.cellar().DeleteObject(ctx, creds, it.Bucket, it.Key)
+		}
+
+		return runObjects(ctx, s, c, in.cellarArg, bt, in.Items)
+	})
+}
+
+// ------------------------------------------------------ cellar_create_buckets
+
+// bucketRef names a bucket to create.
+type bucketRef struct {
+	Bucket string `json:"bucket" jsonschema:"name of the bucket to create: 3 to 63 lower-case letters, digits, hyphens or dots"`
+}
+
+type createBucketsInput struct {
+	cellarArg
+	Items []bucketRef `json:"items" jsonschema:"the buckets to create, at most 8"`
+}
+
+// badBuckets is the refusal of a call whose items are not bucket names.
+var badBuckets = fmt.Sprintf(`invalid input: give %d to %d items, each with a bucket name of 3 to 63 lower-case letters, digits, hyphens or dots, starting and ending with a letter or a digit; `+
+	`example: {"organisation_id":"orga_...","addon_id":"addon_...","items":[{"bucket":"my-new-bucket"}]}`, minBatchItems, maxCreateBucketItems)
+
+var createBucketBatch = objectBatch[bucketRef]{
+	verb: "created",
+	note: batchSummaryNote + "Bucket names are shared by every Cellar account: a taken name fails and another must be chosen. " +
+		"A bucket the add-on already owned counts as done, with created false. " +
+		"The new bucket needs no further permission: this connection reaches every bucket of the add-ons it selected. " + keysAreData,
+	// Each creation is one request to Cellar.
+	maxItems: maxCreateBucketItems,
+	class:    grants.ClassS3Write,
+	requests: 1,
+	refusal:  badBuckets,
+	object:   func(b bucketRef) objectRef { return objectRef{Bucket: b.Bucket} },
+	valid:    func(b bucketRef) bool { return cellar.ValidBucket(b.Bucket) },
+}
+
+func registerCreateBuckets(s *Server) {
+	register(s, Spec{
+		Name:  toolCreateBuckets,
+		Title: "Create Cellar buckets",
+		Description: "Creates buckets in a Cellar add-on (Clever Cloud's S3-compatible object storage), which must exist already: create_addons makes the add-on. " +
+			"Use it when the user asks for a new bucket, then cellar_put_object_urls to upload files into it. " +
+			"Bucket names are shared by every Cellar account, so a common name is often taken: the item then fails, and another name must be chosen. A bucket the add-on already owns is not an error. " +
+			"A new bucket is empty and private. Take organisation_id from list_organisations and addon_id from list_addons, a Cellar add-on (provider cellar-addon). " +
+			"One result per item; the call is not atomic. " +
+			"Only available when the owner allowed uploading and deleting Cellar objects for this connection, with read-write access.",
+		Access:    Write,
+		Class:     grants.ClassS3Write,
+		TuneInput: tuneItems(toolCreateBuckets, minBatchItems, maxCreateBucketItems),
+	}, func(ctx context.Context, c *clever.UserClient, in createBucketsInput) (objectsBatchOutput[bucketRef], error) {
+		bt := createBucketBatch
+		bt.run = func(ctx context.Context, creds cellar.Credentials, it bucketRef, res *objectResult) error {
+			created, err := s.cellar().CreateBucket(ctx, creds, it.Bucket)
+			if err != nil {
+				return err
+			}
+
+			res.Created = &created
+
+			return nil
 		}
 
 		return runObjects(ctx, s, c, in.cellarArg, bt, in.Items)

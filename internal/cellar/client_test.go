@@ -3,6 +3,7 @@ package cellar
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -190,6 +191,88 @@ func TestDeleteObject(t *testing.T) {
 	assert.Equal(t, []string{"delete_object:ok"}, obs.requests)
 }
 
+func TestCreateBucket(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		status      int
+		code        string
+		wantCreated bool
+		wantKind    Kind
+		wantResult  string
+	}{
+		{"new", http.StatusOK, "", true, "", "create_bucket:ok"},
+		{"already owned", http.StatusConflict, "BucketAlreadyOwnedByYou", false, "", "create_bucket:ok"},
+		{"taken by someone else", http.StatusConflict, "BucketAlreadyExists", false, KindConflict, "create_bucket:failed"},
+		{"conflict without code", http.StatusConflict, "", false, KindUpstream, "create_bucket:failed"},
+		{"too many", http.StatusBadRequest, "TooManyBuckets", false, KindQuota, "create_bucket:failed"},
+		{"denied", http.StatusForbidden, "AccessDenied", false, KindForbidden, "create_bucket:denied"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var method, path string
+
+			var body []byte
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				method, path = r.Method, r.URL.EscapedPath()
+				body, _ = io.ReadAll(r.Body)
+
+				w.WriteHeader(tc.status)
+
+				if tc.code != "" {
+					_, _ = w.Write([]byte(xmlError(tc.code)))
+				}
+			}))
+			defer server.Close()
+
+			obs := &recordingObserver{}
+			created, err := newTestClient(server, obs).CreateBucket(t.Context(), testCreds, testBucket)
+
+			assert.Equal(t, http.MethodPut, method)
+			assert.Equal(t, "/my-bucket", path)
+			assert.Empty(t, body)
+			assert.Equal(t, tc.wantCreated, created)
+			assert.Equal(t, []string{tc.wantResult}, obs.requests)
+
+			if tc.wantKind == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			assertKind(t, err, tc.wantKind)
+		})
+	}
+}
+
+func TestCreateBucket_RefusesABadNameAndDoesNotRetryAServerError(t *testing.T) {
+	t.Parallel()
+
+	var calls int
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	c := newTestClient(server, nil)
+
+	_, err := c.CreateBucket(t.Context(), testCreds, "Bad_Name")
+	assertKind(t, err, KindInvalid)
+	assert.Zero(t, calls)
+
+	_, err = c.CreateBucket(t.Context(), testCreds, testBucket)
+	assertKind(t, err, KindUpstream)
+	assert.Equal(t, 1, calls, "a PUT that may have been applied must not be retried after a 5xx")
+}
+
 func TestErrors_MapKindsAndNeverQuoteTheBody(t *testing.T) {
 	t.Parallel()
 
@@ -209,6 +292,8 @@ func TestErrors_MapKindsAndNeverQuoteTheBody(t *testing.T) {
 		{"unknown code is dropped", 403, "TopSecretBucketName", KindForbidden, "cellar: forbidden (HTTP 403)"},
 		{"429", 429, "", KindRateLimited, "cellar: rate_limited (HTTP 429)"},
 		{"slow down", 503, "SlowDown", KindRateLimited, "cellar: rate_limited (HTTP 503) SlowDown"},
+		{"bucket taken", 409, "BucketAlreadyExists", KindConflict, "cellar: conflict (HTTP 409) BucketAlreadyExists"},
+		{"too many buckets", 400, "TooManyBuckets", KindQuota, "cellar: quota (HTTP 400) TooManyBuckets"},
 		{"400", 400, "InvalidArgument", KindUpstream, "cellar: upstream (HTTP 400) InvalidArgument"},
 		{"500", 500, "", KindUpstream, "cellar: upstream (HTTP 500)"},
 	}

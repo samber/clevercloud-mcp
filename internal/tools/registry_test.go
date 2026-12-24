@@ -15,9 +15,9 @@ import (
 )
 
 // expectedToolCount is the number of tools the catalog registers.
-const expectedToolCount = 52
+const expectedToolCount = 53
 
-func TestRegistryHas52Tools(t *testing.T) {
+func TestRegistryHas53Tools(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
@@ -30,7 +30,7 @@ func TestRegistryHas52Tools(t *testing.T) {
 		toolSetEnvVars, toolDeleteEnvVars, toolRollback,
 		toolListRuntimes, toolGetCredits, toolListInvoices, toolGetConsumption,
 		toolCreateApplications, toolCreateAddons, toolDeleteApplications, toolDeleteAddons,
-		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects,
+		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects, toolCreateBuckets,
 		toolQueryPostgreSQL, toolQueryMySQL, toolQueryRedis,
 	}
 
@@ -74,7 +74,7 @@ var writeAccess = map[string]Access{
 	toolScale: Write, toolAddDomains: Write, toolRemoveDomains: Destroy,
 	toolSetEnvVars: Destroy, toolDeleteEnvVars: Destroy, toolRollback: Destroy,
 	toolCreateApplications: Write, toolCreateAddons: Write, toolDeleteApplications: Destroy, toolDeleteAddons: Destroy,
-	toolPutObjectURLs: Destroy, toolDeleteObjects: Destroy,
+	toolPutObjectURLs: Destroy, toolDeleteObjects: Destroy, toolCreateBuckets: Write,
 	toolQueryPostgreSQL: Destroy, toolQueryMySQL: Destroy, toolQueryRedis: Destroy,
 }
 
@@ -214,7 +214,7 @@ func TestInstructionsMentionKeyRules(t *testing.T) {
 		toolHealthReport, toolDiffDeployments, toolCompareEnvironments, toolSearchLogs, toolGetDeploymentLogs,
 		toolRestart, toolStop, toolStart, toolCancel, toolScale, toolAddDomains, toolRemoveDomains,
 		toolGetCredits, toolListInvoices, toolGetConsumption, toolListRuntimes, toolCreateApplications, toolCreateAddons, toolDeleteApplications, toolDeleteAddons,
-		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects,
+		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects, toolCreateBuckets,
 		toolQueryPostgreSQL, toolQueryMySQL, toolQueryRedis,
 		"accept_monthly_cost_eur", "runs immediately", "wait for their go-ahead", "not atomic", "best-effort",
 		"Do not guess ids",

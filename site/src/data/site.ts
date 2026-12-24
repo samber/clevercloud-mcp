@@ -125,6 +125,7 @@ export const TOOLS: readonly Tool[] = [
   { name: 'cellar_list_objects', summary: 'The files of one Cellar bucket, by prefix and folder level. Only when you allow listing buckets.', group: 'cellar' },
   { name: 'cellar_head_objects', summary: 'Size, type, date and metadata of up to 30 Cellar files, without their content. Only when you allow downloads.', group: 'cellar' },
   { name: 'cellar_get_object_urls', summary: 'Presigned download links for up to 50 Cellar files, valid for a duration you choose. The file never passes through the server. Only when you allow downloads.', group: 'cellar' },
+  { name: 'cellar_create_buckets', summary: 'Create up to 8 buckets in a Cellar add-on. A name taken by another account fails. Only when you allow uploads and deletions of files.', group: 'cellar', writes: true },
   { name: 'cellar_put_object_urls', summary: 'Presigned upload links for up to 50 Cellar files, which can overwrite a file. The file never passes through the server. Only when you allow uploads and deletions of files.', group: 'cellar', writes: true },
   { name: 'cellar_delete_objects', summary: 'Delete up to 8 Cellar files for good. Only when you allow uploads and deletions of files.', group: 'cellar', writes: true },
 ];

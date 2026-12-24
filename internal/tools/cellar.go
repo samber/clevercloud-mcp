@@ -23,7 +23,9 @@ import (
 //     and never kept, so a key the owner rotated stops working at once.
 //   - Three switches of the selection page decide what a connection may do: list
 //     (cellar_list_buckets, cellar_list_objects), get (cellar_head_objects, cellar_get_object_urls) and put
-//     and delete (cellar_put_object_urls, cellar_delete_objects, which also needs read-write).
+//     and delete (cellar_put_object_urls, cellar_delete_objects and
+//     cellar_create_buckets, which also need read-write). A connection picks Cellar
+//     add-ons, never buckets, so a bucket created here is reachable at once.
 //   - Bucket names and object keys are text chosen by whoever uploaded the files.
 //     They are shown as they are, because the other tools need them back
 //     unchanged, and the descriptions call them data.
@@ -35,6 +37,7 @@ const (
 	toolGetObjectURLs = "cellar_get_object_urls"
 	toolPutObjectURLs = "cellar_put_object_urls"
 	toolDeleteObjects = "cellar_delete_objects"
+	toolCreateBuckets = "cellar_create_buckets"
 
 	// cellarSetupCalls is what getting an add-on's key costs: the wall's add-on id
 	// lookup, then the add-on's environment. Charged before either starts.
@@ -57,6 +60,11 @@ const (
 	// call's requests (the two of the setup and one per object) must fit the write
 	// budget of one call (maxBatchTokens).
 	maxDeleteObjectItems = maxBatchTokens - cellarSetupCalls
+
+	// maxCreateBucketItems caps one cellar_create_buckets call: each item is one
+	// request, and the call's requests (the two of the setup and one per bucket)
+	// must fit the write budget of one call (maxBatchTokens).
+	maxCreateBucketItems = maxBatchTokens - cellarSetupCalls
 
 	// defaultObjectsLimit and maxObjectsLimit bound one page of cellar_list_objects.
 	defaultObjectsLimit = 100

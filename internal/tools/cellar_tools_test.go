@@ -25,6 +25,9 @@ const (
 	cellarTestHost  = "cellar-c2.services.clever-cloud.com"
 	bucketPhotos    = "photos"
 	bucketBackups   = "backups"
+	bucketNew       = "fresh-bucket"
+	bucketTaken     = "taken-name"
+	bucketOverLimit = "one-too-many"
 	opAddonEnvName  = "addon_env"
 )
 
@@ -77,10 +80,33 @@ func (f *fakeS3) handle(w http.ResponseWriter, r *http.Request) {
 		f.listBuckets(w)
 	case key == "" && r.Method == http.MethodGet:
 		f.listObjects(w, r, bucket)
+	case key == "" && r.Method == http.MethodPut:
+		f.createBucket(w, bucket)
 	case key != "":
 		f.object(w, r, bucket, key)
 	default:
 		w.WriteHeader(http.StatusBadRequest)
+	}
+}
+
+// createBucket answers like Cellar: a bucket the key owns, a name held by
+// another account, a key at its limit, or a new bucket.
+func (f *fakeS3) createBucket(w http.ResponseWriter, bucket string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	switch _, owned := f.objects[bucket]; {
+	case owned:
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`<Error><Code>BucketAlreadyOwnedByYou</Code></Error>`))
+	case bucket == bucketTaken:
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`<Error><Code>BucketAlreadyExists</Code></Error>`))
+	case bucket == bucketOverLimit:
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`<Error><Code>TooManyBuckets</Code></Error>`))
+	default:
+		f.objects[bucket] = []string{}
 	}
 }
 
@@ -285,7 +311,7 @@ func cellarHarness(t *testing.T, g grants.Grant, s3 *fakeS3, tools ...string) *h
 func TestCellarToolsFollowTheThreeSwitches(t *testing.T) {
 	t.Parallel()
 
-	all := []string{toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects}
+	all := []string{toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects, toolCreateBuckets}
 
 	tests := []struct {
 		name  string
@@ -295,8 +321,8 @@ func TestCellarToolsFollowTheThreeSwitches(t *testing.T) {
 		{"nothing", cellarGrant(false, false, false), nil},
 		{"list", cellarGrant(true, false, false), []string{toolListBuckets, toolListObjects}},
 		{"get", cellarGrant(false, true, false), []string{toolGetObjectURLs, toolHeadObjects}},
-		{"put and delete", cellarGrant(false, false, true), []string{toolDeleteObjects, toolPutObjectURLs}},
-		{"all", cellarGrant(true, true, true), []string{toolDeleteObjects, toolGetObjectURLs, toolHeadObjects, toolListBuckets, toolListObjects, toolPutObjectURLs}},
+		{"put and delete", cellarGrant(false, false, true), []string{toolCreateBuckets, toolDeleteObjects, toolPutObjectURLs}},
+		{"all", cellarGrant(true, true, true), []string{toolCreateBuckets, toolDeleteObjects, toolGetObjectURLs, toolHeadObjects, toolListBuckets, toolListObjects, toolPutObjectURLs}},
 		{"put and delete need read-write", func() grants.Grant {
 			g := cellarGrant(true, true, true)
 			g.Access = grants.AccessRead
@@ -330,9 +356,9 @@ func TestHiddenCellarToolIsRefusedLikeAnUnknownOne(t *testing.T) {
 	t.Parallel()
 
 	s3 := newFakeS3(t)
-	h := cellarHarness(t, cellarGrant(true, true, false), s3, toolDeleteObjects, toolPutObjectURLs)
+	h := cellarHarness(t, cellarGrant(true, true, false), s3, toolDeleteObjects, toolPutObjectURLs, toolCreateBuckets)
 
-	for _, name := range []string{toolDeleteObjects, toolPutObjectURLs} {
+	for _, name := range []string{toolDeleteObjects, toolPutObjectURLs, toolCreateBuckets} {
 		args := cellarArgs(obj{argItems: objItems(bucketPhotos, "notes.txt")})
 		if got := h.failText(name, args); got != msgNotAvailable {
 			t.Errorf("%s: %q, want %q", name, got, msgNotAvailable)
@@ -833,7 +859,7 @@ func TestOnlyAFewKindsOfRequestEverReachCellar(t *testing.T) {
 
 	s3 := newFakeS3(t)
 	h := cellarHarness(t, cellarGrant(true, true, true), s3,
-		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects)
+		toolListBuckets, toolListObjects, toolHeadObjects, toolGetObjectURLs, toolPutObjectURLs, toolDeleteObjects, toolCreateBuckets)
 
 	h.ok(toolListBuckets, cellarArgs(nil), nil)
 	h.ok(toolListObjects, cellarArgs(obj{argBucket: bucketPhotos}), nil)
@@ -841,6 +867,7 @@ func TestOnlyAFewKindsOfRequestEverReachCellar(t *testing.T) {
 	h.ok(toolGetObjectURLs, cellarArgs(obj{argItems: objItems(bucketPhotos, "notes.txt")}), nil)
 	h.ok(toolPutObjectURLs, cellarArgs(obj{argItems: objItems(bucketPhotos, "new.txt")}), nil)
 	h.ok(toolDeleteObjects, cellarArgs(obj{argItems: objItems(bucketPhotos, "notes.txt")}), nil)
+	h.ok(toolCreateBuckets, cellarArgs(obj{argItems: []obj{{argBucket: bucketNew}}}), nil)
 
 	for _, req := range s3.seen() {
 		method, path, _ := strings.Cut(req, " ")
@@ -871,5 +898,140 @@ func TestCellarMetrics(t *testing.T) {
 	labels["result"] = "failed"
 	if got := metricValue(t, h.reg, "clevercloud_mcp_batch_items_total", labels); got != 1 {
 		t.Errorf("failed items = %v, want 1", got)
+	}
+}
+
+func TestCreateBuckets(t *testing.T) {
+	t.Parallel()
+
+	s3 := newFakeS3(t)
+	h := cellarHarness(t, cellarGrant(false, false, true), s3, toolCreateBuckets)
+
+	var out obj
+
+	h.ok(toolCreateBuckets, cellarArgs(obj{argItems: []obj{
+		{argBucket: bucketNew}, {argBucket: bucketPhotos}, {argBucket: bucketTaken}, {argBucket: bucketOverLimit}, {argBucket: bucketNew},
+	}}), &out)
+
+	results := resultsOf(t, out)
+
+	checks := []struct {
+		name    string
+		status  string
+		created any
+		errText string
+	}{
+		{"new bucket", statusItemOK, true, ""},
+		{"owned bucket", statusItemOK, false, ""},
+		{"taken bucket", statusItemError, nil, msgCellarBucketTaken},
+		{"over the limit", statusItemError, nil, msgCellarBucketLimit},
+		{"duplicate", statusItemError, nil, msgItemDuplicatePrefix},
+	}
+
+	for i, c := range checks {
+		if results[i][keyStatus] != c.status || results[i]["created"] != c.created ||
+			!strings.HasPrefix(asString(results[i][keyError]), c.errText) {
+			t.Errorf("%s = %v", c.name, results[i])
+		}
+	}
+
+	if _, hasKey := results[0]["key"]; hasKey {
+		t.Errorf("a bucket result carries a key: %v", results[0])
+	}
+
+	if out["summary"] != "2 created, 3 failed: items 2, 3, 4" {
+		t.Errorf("summary = %v", out["summary"])
+	}
+
+	want := []string{"PUT /fresh-bucket", "PUT /photos", "PUT /taken-name", "PUT /one-too-many"}
+	if got := s3.seen(); !slices.Equal(got, want) {
+		t.Errorf("requests = %v, want %v", got, want)
+	}
+
+	// The new bucket shows in a listing of the same connection at once: no
+	// permission names a bucket.
+	if _, ok := s3.objects[bucketNew]; !ok {
+		t.Error("the bucket was not created")
+	}
+}
+
+func TestCreateBuckets_RefusesBadItemsAsAWhole(t *testing.T) {
+	t.Parallel()
+
+	s3 := newFakeS3(t)
+	h := cellarHarness(t, cellarGrant(false, false, true), s3, toolCreateBuckets)
+
+	var many []obj
+	for i := range maxCreateBucketItems + 1 {
+		many = append(many, obj{argBucket: "bucket-" + string(rune('a'+i))})
+	}
+
+	for _, items := range [][]obj{
+		{{argBucket: bucketNew}, {argBucket: "Bad_Name"}}, {{argBucket: ""}}, {{argBucket: "ab"}}, {{argBucket: "a..b"}}, many,
+	} {
+		res := h.call(toolCreateBuckets, cellarArgs(obj{argItems: items}))
+		if !res.IsError {
+			t.Errorf("%v accepted", items)
+		}
+	}
+
+	if got := h.failText(toolCreateBuckets, cellarArgs(obj{argItems: []obj{{argBucket: "UPPER"}}})); got != badBuckets {
+		t.Errorf("refusal = %q", got)
+	}
+
+	if len(s3.seen()) != 0 {
+		t.Errorf("a refused call reached Cellar: %v", s3.seen())
+	}
+}
+
+func TestCreateBuckets_NeedsTheWriteSwitchAndReadWrite(t *testing.T) {
+	t.Parallel()
+
+	for name, g := range map[string]grants.Grant{
+		"list and get only": cellarGrant(true, true, false),
+		"read-only access": func() grants.Grant {
+			g := cellarGrant(true, true, true)
+			g.Access = grants.AccessRead
+
+			return g
+		}(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s3 := newFakeS3(t)
+			h := cellarHarness(t, g, s3, toolCreateBuckets, toolListBuckets)
+
+			if slices.Contains(toolNames(t, h.session), toolCreateBuckets) {
+				t.Errorf("%s: %s is listed", name, toolCreateBuckets)
+			}
+
+			if !h.call(toolCreateBuckets, cellarArgs(obj{argItems: []obj{{argBucket: bucketNew}}})).IsError {
+				t.Error("a hidden tool ran")
+			}
+
+			if len(s3.seen()) != 0 {
+				t.Errorf("a refused call reached Cellar: %v", s3.seen())
+			}
+		})
+	}
+}
+
+func TestCreateBuckets_AddonOutsideTheSelectionRefusesTheWholeCall(t *testing.T) {
+	t.Parallel()
+
+	g := cellarGrant(false, false, true)
+	g.ResourceMode, g.Addons = grants.ModeOnly, []string{addonOne}
+
+	s3 := newFakeS3(t)
+	h := cellarHarness(t, g, s3, toolCreateBuckets)
+
+	text := h.failText(toolCreateBuckets, cellarArgs(obj{argItems: []obj{{argBucket: bucketNew}}}))
+	if !strings.Contains(text, msgNotGrantedResource) {
+		t.Errorf("%q does not carry the refusal", text)
+	}
+
+	if len(s3.seen()) != 0 || len(fakeOps(h, opAddonEnvName)) != 0 {
+		t.Fatal("a refused call read the key or reached Cellar")
 	}
 }
