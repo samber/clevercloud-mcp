@@ -877,6 +877,38 @@ func TestLoad_CleverAPIURL(t *testing.T) {
 	}
 }
 
+func TestLoad_CleverMetricsURLs(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Load(CmdServe, withArgs(), envFunc(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.CleverPromQLURL != "https://prometheus-c2-warp10-clevercloud-customers.services.clever-cloud.com/prometheus" ||
+		cfg.CleverWarp10URL != "https://c2-warp10-clevercloud-customers.services.clever-cloud.com" {
+		t.Errorf("defaults = %q, %q, want the c2 cluster", cfg.CleverPromQLURL, cfg.CleverWarp10URL)
+	}
+
+	cfg, err = Load(CmdServe, withArgs("--clever-promql-url=https://metrics.example.com/prom/"),
+		envFunc(map[string]string{"CLEVER_WARP10_URL": "http://localhost:9001/"}))
+	if err != nil || cfg.CleverPromQLURL != "https://metrics.example.com/prom" || cfg.CleverWarp10URL != "http://localhost:9001" {
+		t.Errorf("overrides = %q, %q, %v", cfg.CleverPromQLURL, cfg.CleverWarp10URL, err)
+	}
+
+	for _, bad := range []string{"http://metrics.example.com", "metrics.example.com", "https://metrics.example.com/p?x=1", "https://u:p@metrics.example.com", ""} {
+		if _, err := Load(CmdServe, withArgs("--clever-promql-url="+bad), envFunc(nil)); err == nil || !strings.Contains(err.Error(), "clever-promql-url") {
+			t.Errorf("--clever-promql-url=%q: err = %v, want an error naming the flag", bad, err)
+		}
+	}
+
+	for _, bad := range []string{"http://warp.example.com", "https://warp.example.com/api", "https://warp.example.com#x", ""} {
+		if _, err := Load(CmdServe, withArgs("--clever-warp10-url="+bad), envFunc(nil)); err == nil || !strings.Contains(err.Error(), "clever-warp10-url") {
+			t.Errorf("--clever-warp10-url=%q: err = %v, want an error naming the flag", bad, err)
+		}
+	}
+}
+
 func TestLoad_RateLimitGlobal(t *testing.T) {
 	t.Parallel()
 

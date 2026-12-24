@@ -21,7 +21,7 @@ func statsFixture(t *testing.T, now func() time.Time) (*clever.Client, clever.Cr
 	cred := srv.AddUser(testUser, []clevertest.Org{
 		{ID: orgA, Name: "A", Apps: []clevertest.App{{ID: appOne, Name: "site"}, {ID: appTwo, Name: "api"}}},
 	})
-	c := clever.New(clever.Config{BaseURL: srv.URL(), MetricsURL: srv.MetricsURL(), Consumer: srv.Consumer(), Log: slog.New(slog.DiscardHandler), Now: now})
+	c := clever.New(clever.Config{BaseURL: srv.URL(), PromQLURL: srv.PromQLURL(), Warp10URL: srv.Warp10URL(), Consumer: srv.Consumer(), Log: slog.New(slog.DiscardHandler), Now: now})
 
 	return c, cred, srv
 }
@@ -94,7 +94,7 @@ func TestStatsToken_CacheLifetimeIsMinutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n := countOps(srv, "stats_token"); n != 1 {
+	if n := countMints(srv); n != 1 {
 		t.Fatalf("%d mints within the cache lifetime, want 1", n)
 	}
 
@@ -104,7 +104,7 @@ func TestStatsToken_CacheLifetimeIsMinutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n := countOps(srv, "stats_token"); n != 2 {
+	if n := countMints(srv); n != 2 {
 		t.Fatalf("%d mints after the cache lifetime, want 2", n)
 	}
 }

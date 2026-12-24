@@ -134,7 +134,7 @@ func TestQueryMetrics_DisabledMintsNoToken(t *testing.T) {
 		t.Errorf("refusal = %q, want %q", got, msgNotAvailable)
 	}
 
-	if n := len(fakeOps(h, opStatsToken)) + len(fakeOps(h, opPromQL)); n != 0 {
+	if n := len(mintOps(h)) + len(fakeOps(h, opPromQL)); n != 0 {
 		t.Errorf("%d stats requests reached the fake with metrics off", n)
 	}
 
@@ -148,7 +148,7 @@ func TestQueryMetrics_DisabledMintsNoToken(t *testing.T) {
 		t.Error("the client served metrics with metrics off")
 	}
 
-	if n := len(fakeOps(h, opStatsToken)); n != 0 {
+	if n := len(mintOps(h)); n != 0 {
 		t.Errorf("%d token requests from the wall-level call", n)
 	}
 }
@@ -162,7 +162,7 @@ func TestQueryMetrics_TokenNotSharedAcrossOrgs(t *testing.T) {
 	h.ok(toolQueryMetrics, metricArgs(nil), nil)
 	h.ok(toolQueryMetrics, obj{argOrg: orgB, argApp: appForgn, argQuery: cpuSeriesName}, nil)
 
-	mints := fakeOps(h, opStatsToken)
+	mints := mintOps(h)
 	if len(mints) != 2 || mints[0].Path == mints[1].Path {
 		t.Fatalf("%d token requests %v, want one per organisation", len(mints), mints)
 	}
@@ -170,7 +170,7 @@ func TestQueryMetrics_TokenNotSharedAcrossOrgs(t *testing.T) {
 	// The same organisation and resource again reuses its token.
 	h.ok(toolQueryMetrics, metricArgs(obj{argQuery: "disk_used_percent"}), nil)
 
-	if n := len(fakeOps(h, opStatsToken)); n != 2 {
+	if n := len(mintOps(h)); n != 2 {
 		t.Errorf("%d token requests after a repeat, want 2", n)
 	}
 
@@ -204,7 +204,7 @@ func TestQueryMetrics_BadInputRefused(t *testing.T) {
 		t.Error("the removed metric argument was accepted")
 	}
 
-	if n := len(fakeOps(h, opStatsToken)) + len(fakeOps(h, opPromQL)); n != 0 {
+	if n := len(mintOps(h)) + len(fakeOps(h, opPromQL)); n != 0 {
 		t.Errorf("%d metrics requests for refused calls", n)
 	}
 }
@@ -232,7 +232,7 @@ func TestQueryMetrics_ResourceSelection(t *testing.T) {
 			t.Errorf("series = %d", n)
 		}
 
-		if n := len(fakeOps(h, opStatsToken)); n != 1 {
+		if n := len(mintOps(h)); n != 1 {
 			t.Errorf("%d mints, want 1", n)
 		}
 	})
@@ -254,7 +254,7 @@ func TestQueryMetrics_ResourceSelection(t *testing.T) {
 			t.Errorf("refusal = %q, want %q", got, msgNotGrantedResource)
 		}
 
-		if n := len(fakeOps(h, opStatsToken)) + len(fakeOps(h, opPromQL)); n != 0 {
+		if n := len(mintOps(h)) + len(fakeOps(h, opPromQL)); n != 0 {
 			t.Errorf("%d metrics requests for an ungranted application", n)
 		}
 	})
@@ -268,7 +268,7 @@ func TestQueryMetrics_ResourceSelection(t *testing.T) {
 			t.Errorf("refusal = %q, want %q", got, msgNotGrantedOrg)
 		}
 
-		if n := len(fakeOps(h, opStatsToken)); n != 0 {
+		if n := len(mintOps(h)); n != 0 {
 			t.Errorf("%d mints", n)
 		}
 	})
@@ -303,7 +303,7 @@ func TestQueryMetrics_ResourceSelection(t *testing.T) {
 			t.Errorf("refusal = %q", got)
 		}
 
-		if n := len(fakeOps(h, opStatsToken)); n != 0 {
+		if n := len(mintOps(h)); n != 0 {
 			t.Errorf("%d mints", n)
 		}
 	})

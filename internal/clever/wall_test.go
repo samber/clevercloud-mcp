@@ -186,6 +186,55 @@ func TestWall_MetricsClass(t *testing.T) {
 	}
 }
 
+// The resource mint routes carry the resource in their path: the wall checks it as
+// a metrics read of that application, like any path resource.
+func TestWall_ResourceStatsTokenRoutes(t *testing.T) {
+	t.Parallel()
+
+	app := opByName(t, "stats_token_app")
+
+	tests := []struct {
+		name  string
+		grant *grants.Grant
+		id    string
+		want  error
+		hits  int32
+	}{
+		{"metrics off", grantOf(grants.AccessWrite, false, grants.ModeAll), testAppID, grants.ErrMetricsDisabled, 0},
+		{"granted resource under a selection", grantOf(grants.AccessRead, true, grants.ModeOnly), testAppID, nil, 1},
+		{"ungranted resource under a selection", grantOf(grants.AccessRead, true, grants.ModeOnly), "app_unlisted", grants.ErrResourceNotGranted, 0},
+		{"allowed", grantOf(grants.AccessRead, true, grants.ModeAll), testAppID, nil, 1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, hits, _ := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) })
+
+			err := callDo(t, c, app, callArgs{cred: testCred, grant: tc.grant, params: map[string]string{orgParamV4: testOrgID, paramApp: tc.id}})
+			if tc.want == nil && err != nil || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+
+			if hits.Load() != tc.hits {
+				t.Fatalf("hits = %d, want %d", hits.Load(), tc.hits)
+			}
+		})
+	}
+
+	// An add-on outside a selection is refused before any lookup.
+	c, hits, _ := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) })
+
+	err := callDo(t, c, opByName(t, "stats_token_addon"), callArgs{
+		cred: testCred, grant: grantOf(grants.AccessRead, true, grants.ModeOnly),
+		params: map[string]string{orgParamV4: testOrgID, paramAddon: "addon_other"},
+	})
+	if !errors.Is(err, grants.ErrResourceNotGranted) || hits.Load() != 0 {
+		t.Fatalf("ungranted add-on: err = %v, hits = %d", err, hits.Load())
+	}
+}
+
 func TestWall_OrgLevelWriteUnderResourceSelectionIsRefused(t *testing.T) {
 	t.Parallel()
 

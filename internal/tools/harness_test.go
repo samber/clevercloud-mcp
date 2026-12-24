@@ -458,7 +458,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	}
 
 	h.clients = &fakeClients{
-		api:  clever.New(clever.Config{BaseURL: h.fake.URL(), MetricsURL: h.fake.MetricsURL(), Consumer: h.fake.Consumer(), Log: slog.New(slog.DiscardHandler)}),
+		api:  clever.New(clever.Config{BaseURL: h.fake.URL(), PromQLURL: h.fake.PromQLURL(), Warp10URL: h.fake.Warp10URL(), Consumer: h.fake.Consumer(), Log: slog.New(slog.DiscardHandler)}),
 		cred: cred,
 	}
 

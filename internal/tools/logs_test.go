@@ -73,6 +73,20 @@ func fakeOps(h *harness, op string) []clevertest.Recorded {
 	return out
 }
 
+// mintOps returns the stats token requests the fake served, on any of the three
+// mint routes (organisation, application, add-on).
+func mintOps(h *harness) []clevertest.Recorded {
+	var out []clevertest.Recorded
+
+	for _, r := range h.fake.Requests() {
+		if strings.HasPrefix(r.Operation, opStatsToken) {
+			out = append(out, r)
+		}
+	}
+
+	return out
+}
+
 func TestGetLogs_ScrubsMaskedEnvValues(t *testing.T) {
 	t.Parallel()
 

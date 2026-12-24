@@ -78,16 +78,18 @@ func TestListMetrics_ResourceListsNamesWithMetadata(t *testing.T) {
 		t.Fatalf("%d name requests, want 1", len(reqs))
 	}
 
-	if got, want := reqs[0].Get("match[]"), `{owner_id="`+orgA+`",app_id="`+appOne+`"}`; got != want {
-		t.Errorf("selector = %q, want %q", got, want)
+	// The proxy refuses a match[] without a __name__ matcher: the token scopes the
+	// listing, so no selector is sent.
+	if reqs[0].Has("match[]") {
+		t.Errorf("selector sent: %q", reqs[0].Get("match[]"))
 	}
 
 	if got := reqs[0].Get("limit"); got != strconv.Itoa(clever.MaxMetricNames+1) {
 		t.Errorf("limit = %q", got)
 	}
 
-	if n := countOps(srv, "stats_token"); n != 1 {
-		t.Errorf("%d resource mints, want 1", n)
+	if n := countOps(srv, "stats_token_app"); n != 1 {
+		t.Errorf("%d application mints, want 1", n)
 	}
 }
 
@@ -106,17 +108,17 @@ func TestListMetrics_OrganisationUsesAnOrganisationToken(t *testing.T) {
 	}
 
 	reqs := proxyRequests(srv, namesOp)
-	if len(reqs) != 1 || reqs[0].Get("match[]") != `{owner_id="`+orgA+`"}` {
-		t.Errorf("selector = %v", reqs)
+	if len(reqs) != 1 || reqs[0].Has("match[]") {
+		t.Errorf("name requests = %v, want one without a selector", reqs)
 	}
 
-	if n := countOps(srv, "stats_token"); n != 1 {
-		t.Errorf("%d mints, want 1", n)
+	if n := countOps(srv, "stats_token"); n != 1 || countMints(srv) != 1 {
+		t.Errorf("%d organisation mints of %d, want 1 of 1", n, countMints(srv))
 	}
 
 	for _, r := range srv.Requests() {
-		if r.Operation == "stats_token" && !strings.Contains(string(r.Body), `"applications":[]`) {
-			t.Errorf("mint body = %s, want an empty application list", r.Body)
+		if r.Operation == "stats_token" && string(r.Body) != `{"applications":["metrics"],"ttl":"PT15M"}` {
+			t.Errorf("mint body = %s, want the metrics data family and an ISO 8601 lifetime", r.Body)
 		}
 	}
 
@@ -125,7 +127,7 @@ func TestListMetrics_OrganisationUsesAnOrganisationToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n := countOps(srv, "stats_token"); n != 1 {
+	if n := countMints(srv); n != 1 {
 		t.Errorf("%d mints after two listings, want 1", n)
 	}
 }
@@ -139,9 +141,22 @@ func TestListMetrics_AddonUsesItsPublicID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reqs := proxyRequests(srv, namesOp)
-	if len(reqs) != 1 || !strings.Contains(reqs[0].Get("match[]"), `app_id="`+addonOne+`"`) {
-		t.Errorf("selector = %v, want the public add-on id", reqs)
+	// The token is minted on the add-on's own route, under its public id: the
+	// token scopes the listing.
+	var paths []string
+
+	for _, r := range srv.Requests() {
+		if r.Operation == "stats_token_addon" {
+			paths = append(paths, r.Path)
+		}
+	}
+
+	if want := "/v4/stats/organisations/" + orgA + "/resources/" + addonOne + "/tokens/read"; len(paths) != 1 || paths[0] != want {
+		t.Errorf("add-on mints = %v, want one on %s", paths, want)
+	}
+
+	if n := countMints(srv); n != 1 {
+		t.Errorf("%d mints, want 1", n)
 	}
 }
 
@@ -425,7 +440,7 @@ func TestListMetrics_ObserverCountsScopeAndResult(t *testing.T) {
 	cred := srv.AddUser(testUser, []clevertest.Org{{ID: orgA, Name: "A", Apps: []clevertest.App{{ID: appOne, Name: "listed"}}}})
 	obs := newDiscoveryObserver()
 
-	c := clever.New(clever.Config{BaseURL: srv.URL(), MetricsURL: srv.MetricsURL(), Consumer: srv.Consumer(), Observer: obs})
+	c := clever.New(clever.Config{BaseURL: srv.URL(), PromQLURL: srv.PromQLURL(), Warp10URL: srv.Warp10URL(), Consumer: srv.Consumer(), Observer: obs})
 
 	off := metricsGrant()
 	off.MetricsEnabled = false

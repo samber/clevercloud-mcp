@@ -71,7 +71,7 @@ func TestObserver_StatsTokenMintThenCacheHit(t *testing.T) {
 	cred := srv.AddUser(testUser, []clevertest.Org{{ID: orgA, Name: "A", Apps: []clevertest.App{{ID: appOne, Name: "observed"}}}})
 	obs := &statsObserver{results: map[string]int{}}
 	c := clever.New(clever.Config{
-		BaseURL: srv.URL(), MetricsURL: srv.MetricsURL(), Consumer: srv.Consumer(),
+		BaseURL: srv.URL(), PromQLURL: srv.PromQLURL(), Warp10URL: srv.Warp10URL(), Consumer: srv.Consumer(),
 		Log: slog.New(slog.DiscardHandler), Observer: obs,
 	})
 	u := c.For(cred, metricsGrant())
@@ -94,11 +94,11 @@ func TestObserver_StatsTokenMintThenCacheHit(t *testing.T) {
 func TestObserver_StatsTokenMintFailure(t *testing.T) {
 	t.Parallel()
 
-	srv := clevertest.New(t, clevertest.WithMethodStatus(http.MethodPost, "/v4/stats/organisations/"+orgA+"/tokens/read", http.StatusInternalServerError))
+	srv := clevertest.New(t, clevertest.WithMethodStatus(http.MethodPost, "/v4/stats/organisations/"+orgA+"/resources/"+appOne+"/tokens/read", http.StatusInternalServerError))
 	cred := srv.AddUser(testUser, []clevertest.Org{{ID: orgA, Name: "A", Apps: []clevertest.App{{ID: appOne, Name: "observed"}}}})
 	obs := &statsObserver{results: map[string]int{}}
 	c := clever.New(clever.Config{
-		BaseURL: srv.URL(), MetricsURL: srv.MetricsURL(), Consumer: srv.Consumer(),
+		BaseURL: srv.URL(), PromQLURL: srv.PromQLURL(), Warp10URL: srv.Warp10URL(), Consumer: srv.Consumer(),
 		Log: slog.New(slog.DiscardHandler), Observer: obs,
 	})
 

@@ -174,7 +174,12 @@ var Operations = []Op{
 	{Name: "list_invoices", Method: http.MethodGet, PathTemplate: billingOrgPath + "/invoices", Class: grants.ClassBilling, OrgParam: orgParamV4, NotInSpec: true},
 
 	// The v4 stats API that mints Warp 10 read tokens is not in Clever Cloud's OpenAPI file.
+	// stats_token mints an organisation-wide token; the two resource routes mint one
+	// scoped to an application or an add-on (same Clever Cloud route, one op per kind
+	// so the wall checks the path id as that kind).
 	{Name: "stats_token", Method: http.MethodPost, PathTemplate: statsOrgPath + "/tokens/read", Class: grants.ClassMetrics, OrgParam: orgParamV4, ResourceArg: true, OrgLevelArg: true, NotInSpec: true},
+	{Name: "stats_token_app", Method: http.MethodPost, PathTemplate: statsOrgPath + "/resources/{appId}/tokens/read", Class: grants.ClassMetrics, OrgParam: orgParamV4, ResourceParam: paramApp, ResourceKind: grants.KindApp, NotInSpec: true},
+	{Name: "stats_token_addon", Method: http.MethodPost, PathTemplate: statsOrgPath + "/resources/{addonId}/tokens/read", Class: grants.ClassMetrics, OrgParam: orgParamV4, ResourceParam: paramAddon, ResourceKind: grants.KindAddon, NotInSpec: true},
 
 	// Sign-in operations: used before any grant exists.
 	{Name: opNameFirstLeg, Method: http.MethodPost, PathTemplate: oauthBasePath + "/request_token", PreGrant: true},

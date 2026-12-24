@@ -292,8 +292,10 @@ func newApp(d appDeps) (*app, error) {
 	}
 
 	cc := clever.New(clever.Config{
-		BaseURL:  d.cfg.CleverAPIURL,
-		Consumer: clever.Consumer{Key: d.cfg.CleverConsumerKey, Secret: d.cfg.CleverConsumerSecret},
+		BaseURL:   d.cfg.CleverAPIURL,
+		PromQLURL: d.cfg.CleverPromQLURL,
+		Warp10URL: d.cfg.CleverWarp10URL,
+		Consumer:  clever.Consumer{Key: d.cfg.CleverConsumerKey, Secret: d.cfg.CleverConsumerSecret},
 		// Always wired, metrics or not: the transport also records the status that
 		// tool-call log lines report.
 		HTTP:      &http.Client{Transport: d.metrics.Transport(cleverTransport())},

@@ -315,7 +315,7 @@ func (s *Server) dispatch(c *call) {
 		c.handleSummary()
 	case "list_organisations":
 		c.handleListOrganisations()
-	case "stats_token":
+	case "stats_token", "stats_token_app", "stats_token_addon":
 		c.handleStatsToken()
 	case "postgresql_readonly_users", "postgresql_create_readonly_user", "mysql_readonly_users", "mysql_create_readonly_user":
 		c.handleReadOnlyUsers()

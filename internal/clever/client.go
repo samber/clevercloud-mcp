@@ -70,9 +70,13 @@ type Config struct {
 	// Timeout are overridden: redirects are never followed and timeouts are
 	// applied per attempt (none for streams).
 	HTTP *http.Client
-	// MetricsURL is the root of the PromQL proxy, without a trailing slash. Empty
-	// means BaseURL + "/promql". GUESS: see metrics.go.
-	MetricsURL string
+	// PromQLURL is the root of Clever Cloud's Prometheus-compatible proxy, a path
+	// allowed (https://prometheus-c2-warp10-clevercloud-customers.services.clever-cloud.com/prometheus).
+	// Empty refuses every metrics query without a request.
+	PromQLURL string
+	// Warp10URL is the root of the Warp 10 host that runs WarpScript (consumption).
+	// Empty refuses every consumption query without a request.
+	Warp10URL string
 	// UserAgent is the User-Agent of every call, "program/version"; empty selects
 	// the program name alone.
 	UserAgent string
@@ -89,13 +93,15 @@ type Config struct {
 // Client calls the allowlisted Clever Cloud operations. Every request goes
 // through Client.do.
 type Client struct {
-	baseURL    string
-	metricsURL string
-	consumer   Consumer
-	userAgent  string
-	http       *http.Client
-	log        *slog.Logger
-	observer   Observer
+	baseURL string
+	// promQLURL and warp10URL are the roots of the two metrics hosts, without a
+	// trailing slash; empty when not configured.
+	promQLURL, warp10URL string
+	consumer             Consumer
+	userAgent            string
+	http                 *http.Client
+	log                  *slog.Logger
+	observer             Observer
 	// stats holds the metrics read tokens, in memory only.
 	stats *statsTokenCache
 
@@ -175,11 +181,6 @@ func New(cfg Config) *Client {
 
 	base := strings.TrimRight(cfg.BaseURL, "/")
 
-	metricsURL := strings.TrimRight(cfg.MetricsURL, "/")
-	if metricsURL == "" {
-		metricsURL = base + defaultMetricsPath
-	}
-
 	userAgent := cfg.UserAgent
 	if userAgent == "" {
 		userAgent = defaultUserAgent
@@ -188,7 +189,8 @@ func New(cfg Config) *Client {
 	return &Client{
 		userAgent:        userAgent,
 		baseURL:          base,
-		metricsURL:       metricsURL,
+		promQLURL:        strings.TrimRight(cfg.PromQLURL, "/"),
+		warp10URL:        strings.TrimRight(cfg.Warp10URL, "/"),
 		stats:            newStatsTokenCache(),
 		consumer:         cfg.Consumer,
 		http:             hc,
@@ -629,7 +631,7 @@ func (c *Client) streamSSEStats(ctx context.Context, op Op, a callArgs, maxEvent
 // path), so the caller (UserClient.ResourceMetrics) checks the grant first. A GET
 // is never retried here: the caller asks again on the next tool call.
 func (c *Client) sendMetrics(ctx context.Context, token, path string, query url.Values) ([]byte, error) {
-	return c.metricsCall(ctx, http.MethodGet, path+"?"+query.Encode(), token, "", nil)
+	return c.metricsCall(ctx, c.promQLURL, http.MethodGet, path+"?"+query.Encode(), token, "", nil)
 }
 
 // sendWarp performs one POST of a fixed WarpScript on the metrics stack and
@@ -638,13 +640,18 @@ func (c *Client) sendMetrics(ctx context.Context, token, path string, query url.
 // retried; the caller (UserClient.Consumption) checks the grant first and builds
 // the script from validated parts only.
 func (c *Client) sendWarp(ctx context.Context, script string) ([]byte, error) {
-	return c.metricsCall(ctx, http.MethodPost, warpExecPath, "", contentTypeText, strings.NewReader(script))
+	return c.metricsCall(ctx, c.warp10URL, http.MethodPost, warpExecPath, "", contentTypeText, strings.NewReader(script))
 }
 
-// metricsCall is the request both metrics routes share: path is appended to the
-// metrics URL, token (when not empty) is the basic-auth password, and a non-2xx
-// answer becomes the typed error with its retries already spent.
-func (c *Client) metricsCall(ctx context.Context, method, path, token, contentType string, body io.Reader) ([]byte, error) {
+// metricsCall is the request both metrics hosts share: path is appended to base,
+// token (when not empty) is the basic-auth password, and a non-2xx answer becomes
+// the typed error with its retries already spent. An unconfigured host (empty
+// base) is refused without a request.
+func (c *Client) metricsCall(ctx context.Context, base, method, path, token, contentType string, body io.Reader) ([]byte, error) {
+	if base == "" {
+		return nil, &Error{Kind: KindNotAllowed}
+	}
+
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
@@ -652,7 +659,7 @@ func (c *Client) metricsCall(ctx context.Context, method, path, token, contentTy
 		body = http.NoBody
 	}
 
-	req, err := http.NewRequestWithContext(reqCtx, method, c.metricsURL+path, body)
+	req, err := http.NewRequestWithContext(reqCtx, method, base+path, body)
 	if err != nil {
 		return nil, &Error{Kind: KindNotAllowed, Cause: stripURL(err)}
 	}

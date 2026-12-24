@@ -1133,7 +1133,11 @@ func checkListedLimits(t *testing.T, out obj, listed int) {
 func checkListRequests(t *testing.T, h *harness) {
 	t.Helper()
 
-	for op, want := range map[string]int{opStatsToken: 1, "promql_names": 1, "promql_metadata": 1} {
+	if n := len(mintOps(h)); n != 1 {
+		t.Errorf("%d mint request(s), want 1", n)
+	}
+
+	for op, want := range map[string]int{"promql_names": 1, "promql_metadata": 1} {
 		if n := len(fakeOps(h, op)); n != want {
 			t.Errorf("%d %s request(s), want %d", n, op, want)
 		}
@@ -1267,7 +1271,7 @@ func TestListMetrics_SelectionRules(t *testing.T) {
 			t.Errorf("refusal = %q, want %q", got, msgListNeedsResource())
 		}
 
-		if n := len(fakeOps(h, opStatsToken)); n != 0 {
+		if n := len(mintOps(h)); n != 0 {
 			t.Errorf("%d mints", n)
 		}
 	})

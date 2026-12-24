@@ -9,38 +9,44 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
-// Everything in this file that talks to Clever Cloud's metrics stack is a GUESS:
-// the OpenAPI file describes neither the stats token route nor the PromQL proxy.
-// Every guess lives in the "GUESS block" below, so the real-account smoke test
-// has one place to fix:
-//   - defaultMetricsPath, promQLQueryPath: where the PromQL proxy lives.
-//   - metricsBasicUser: the basic-auth user (the stats token is the password).
-//   - mintRequest: the body of the token request.
-//   - the metric names: none is written down, listMetricNames reads them from the proxy.
-//   - the answer shapes (mintAnswer, promAnswer).
-//
-// The fake (clevertest/metrics.go) models the same guesses.
+// The stats token contract follows Clever Cloud's own client (clever-client.js,
+// warp-token command), checked on a real account: the body names a data family
+// and an ISO 8601 lifetime, the answer is 201 with the token and its expiry. The
+// PromQL proxy (Config.PromQLURL) takes the token as the basic-auth password.
+// What the real account showed and the code relies on:
+//   - the proxy rewrites the label values it answers with: '-' becomes '_' in
+//     app_id and owner_id, '.' becomes '_' in __name__ (see sameID);
+//   - the name listing refuses a match[] without a __name__ matcher: the token
+//     alone scopes it (metrics_discovery.go);
+//   - /api/v1/metadata answers 404 (the listing falls back to bare names).
+// Still GUESSES: the basic-auth user (any value worked), the answer shapes
+// beyond the fields read here. The fake (clevertest/metrics.go) models them.
 
-// GUESS block.
 const (
-	// defaultMetricsPath is appended to the API base URL when no metrics URL is configured.
-	defaultMetricsPath = "/promql"
 	// promQLQueryPath is the instant-query route of the Prometheus-compatible proxy.
 	promQLQueryPath = "/api/v1/query"
 	// promQLRangePath is the range-query route of the same proxy.
 	promQLRangePath = "/api/v1/query_range"
 	// metricsBasicUser is the basic-auth user; the proxy reads the token from the password.
 	metricsBasicUser = "clevercloud-mcp"
-	// mintTTLSeconds is the lifetime requested for a stats token: a few times
-	// statsTokenCacheTTL, so a cached token never lapses mid-call, while a token
-	// outlives its last use at Clever Cloud by a quarter of an hour at most.
-	mintTTLSeconds = 15 * 60
+	// mintTTL is the lifetime requested for a stats token, as the ISO 8601 duration
+	// Clever Cloud takes (a number is refused): a few times statsTokenCacheTTL, so a
+	// cached token never lapses mid-call, while a token outlives its last use at
+	// Clever Cloud by a quarter of an hour at most.
+	mintTTL = "PT15M"
+	// mintDataFamily is the data family a token reads: the metrics series. Clever
+	// Cloud's client calls the field "applications"; it names no application.
+	mintDataFamily = "metrics"
+	// expirySuffix is the zone name a Java-style timestamp may carry after its
+	// offset ("2026-12-24T05:33:48Z[UTC]"): dropped before parsing.
+	expirySuffix = "[UTC]"
 )
 
 const (
@@ -213,7 +219,11 @@ func parsePoint(sample []json.RawMessage) (Point, bool) {
 	return Point{Time: time.Unix(int64(ts), 0).UTC(), Value: v}, true
 }
 
-var opStatsToken = mustOp("stats_token")
+var (
+	opStatsToken      = mustOp("stats_token")
+	opStatsTokenApp   = mustOp("stats_token_app")
+	opStatsTokenAddon = mustOp("stats_token_addon")
+)
 
 // statsTokenKey is what a token is cached under. Organisation and resource are
 // part of it, so a token never serves another organisation; the user is our
@@ -286,16 +296,23 @@ func (c *statsTokenCache) put(k statsTokenKey, e statsTokenEntry, now time.Time)
 	c.entries[k] = e
 }
 
-// mintAnswer is the stats token answer (GUESS: the route's shape).
+// mintAnswer is the stats token answer; createdAt, scope and applications are
+// not read.
 type mintAnswer struct {
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expiresAt"`
 }
 
-// mintRequest is the request body (GUESS: the real API may want other fields).
+// mintRequest is the request body: the data family read and the lifetime.
 type mintRequest struct {
 	Applications []string `json:"applications"`
-	TTLSeconds   int      `json:"ttl"`
+	TTL          string   `json:"ttl"`
+}
+
+// parseExpiry reads the expiresAt of a mint answer: RFC 3339, fractional seconds
+// allowed, with or without a trailing "[UTC]".
+func parseExpiry(s string) (time.Time, error) {
+	return time.Parse(time.RFC3339Nano, strings.TrimSuffix(s, expirySuffix)) //nolint:wrapcheck // the caller maps any failure to KindMalformed.
 }
 
 // statsToken returns a read token for (org, resource), minting one when none is
@@ -358,22 +375,32 @@ func (u *UserClient) mintToken(ctx context.Context, op Op, class grants.Class, p
 	return token, nil
 }
 
-// mintRemote asks Clever Cloud for a stats token and caches it under key.
+// mintRemote asks Clever Cloud for a stats token and caches it under key. A
+// token for one application or add-on comes from the resource route, scoped to
+// it; an organisation-level token from the organisation route (op).
 func (u *UserClient) mintRemote(ctx context.Context, op Op, key statsTokenKey, org string, kind grants.Kind, resource string) (string, error) {
-	// An organisation-level token names no application: the guess is that an empty
-	// list means the whole organisation.
-	applications := []string{}
-	if kind != grants.KindOrg {
-		applications = append(applications, resource)
-	}
-
-	body, err := json.Marshal(mintRequest{Applications: applications, TTLSeconds: mintTTLSeconds})
+	body, err := json.Marshal(mintRequest{Applications: []string{mintDataFamily}, TTL: mintTTL})
 	if err != nil {
 		return "", &Error{Kind: KindNotAllowed, Cause: err}
 	}
 
 	a := u.args(map[string]string{orgParamV4: org}, nil)
-	a.resource, a.resourceKind = resource, kind
+
+	switch kind {
+	case grants.KindApp:
+		op = opStatsTokenApp
+		a.params[paramApp] = resource
+	case grants.KindAddon:
+		op = opStatsTokenAddon
+		a.params[paramAddon] = resource
+	case grants.KindOrg:
+		fallthrough
+	default:
+		// The organisation route, with the kind as named: the wall checks an
+		// organisation-level call and refuses any other kind.
+		a.resource, a.resourceKind = resource, kind
+	}
+
 	a.body = bytes.NewReader(body)
 	a.header = http.Header{"Content-Type": {acceptJSON}}
 
@@ -387,7 +414,7 @@ func (u *UserClient) mintRemote(ctx context.Context, op Op, key statsTokenKey, o
 		return "", err
 	}
 
-	expires, perr := time.Parse(time.RFC3339, ans.ExpiresAt)
+	expires, perr := parseExpiry(ans.ExpiresAt)
 	if ans.Token == "" || perr != nil {
 		return "", &Error{Kind: KindMalformed}
 	}
