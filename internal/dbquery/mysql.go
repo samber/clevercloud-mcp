@@ -16,12 +16,12 @@ import (
 const mysqlTLSPreferred = "preferred"
 
 // mysqlConfig builds the connection settings.
-func mysqlConfig(req Request) *mysql.Config {
+func mysqlConfig(req Request, guard *connectGuard) *mysql.Config {
 	c := req.Conn
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd = c.User, c.Password
 	cfg.Net, cfg.Addr, cfg.DBName = "tcp", net.JoinHostPort(c.Host, c.Port), c.Database
-	cfg.Timeout = req.Limits.ConnectTimeout
+	cfg.Timeout, cfg.DialFunc = req.Limits.ConnectTimeout, guard.dial
 	cfg.ReadTimeout, cfg.WriteTimeout = req.Limits.Timeout, req.Limits.Timeout
 	cfg.Loc = time.UTC
 	// Times come back as the text MySQL prints, in UTC.
@@ -34,7 +34,7 @@ func mysqlConfig(req Request) *mysql.Config {
 	cfg.AllowOldPasswords = false
 
 	if req.Limits.RequireTLS {
-		cfg.TLS = &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
+		cfg.TLS = &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12, VerifyConnection: guard.tlsUp}
 	} else {
 		cfg.TLSConfig = mysqlTLSPreferred
 	}
@@ -43,7 +43,11 @@ func mysqlConfig(req Request) *mysql.Config {
 }
 
 func runMySQL(ctx context.Context, req Request) (res Result, err error) {
-	connector, err := mysql.NewConnector(mysqlConfig(req))
+	// The guard bounds the connection attempt, the TLS negotiation included.
+	guard := newConnectGuard(ctx, req.Limits)
+	defer guard.close()
+
+	connector, err := mysql.NewConnector(mysqlConfig(req, guard))
 	if err != nil {
 		return Result{}, &Error{Kind: KindInvalid, Message: "the add-on's connection settings are not usable", Cause: err}
 	}
@@ -56,9 +60,9 @@ func runMySQL(ctx context.Context, req Request) (res Result, err error) {
 		_ = db.Close()
 	}()
 
-	conn, err := db.Conn(ctx)
+	conn, err := db.Conn(guard.ctx)
 	if err != nil {
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, guard.fail(err)
 	}
 
 	defer func() { _ = conn.Close() }()

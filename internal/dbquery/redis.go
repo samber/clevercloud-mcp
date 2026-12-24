@@ -40,6 +40,13 @@ func redisOptions(req Request) *redis.Options {
 
 	if req.Limits.RequireTLS {
 		opts.TLSConfig = &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
+		// Our own dialer ends a silent server at the handshake bound; one attempt:
+		// the client's default of 5 would hold the call for five bounds.
+		opts.Dialer = redisDialer(opts.TLSConfig, req.Limits)
+		opts.DialerRetries = 1
+		// The client's per-attempt bound must not end the attempt before ours: the
+		// TCP connection has ConnectTimeout, the negotiation its own bound after it.
+		opts.DialTimeout = req.Limits.ConnectTimeout + handshakeTimeout(req.Limits)
 	}
 
 	return opts

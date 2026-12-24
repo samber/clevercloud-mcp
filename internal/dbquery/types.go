@@ -35,6 +35,9 @@ type Limits struct {
 	Timeout time.Duration
 	// ConnectTimeout ends the connection attempt.
 	ConnectTimeout time.Duration
+	// TLSHandshakeTimeout ends the connection once the TCP connection is up and the
+	// server has not completed the TLS negotiation; zero means DefaultTLSHandshakeTimeout.
+	TLSHandshakeTimeout time.Duration
 	// RequireTLS refuses a connection that is not encrypted and verified. Off, the
 	// connection is encrypted when the server offers it, without verification.
 	RequireTLS bool
@@ -58,6 +61,9 @@ const (
 	// DefaultConnectTimeout bounds the connection attempt: a database that does
 	// not answer in 5 s will not answer.
 	DefaultConnectTimeout = 5 * time.Second
+	// DefaultTLSHandshakeTimeout bounds what follows the TCP connection: a server
+	// that has not completed the TLS negotiation in 5 s is not going to.
+	DefaultTLSHandshakeTimeout = 5 * time.Second
 	// maxQueryBytes caps the statement or command text a call may send.
 	maxQueryBytes = 64 << 10
 	// maxParams caps the parameters of one statement.
@@ -158,25 +164,28 @@ const (
 type ErrorKind string
 
 const (
-	// ErrorKindTLSUnknownAuthority: the certificate chain does not end in a root this server trusts.
+	// ErrorKindTLSUnknownAuthority is a certificate chain that does not end in a root this server trusts.
 	ErrorKindTLSUnknownAuthority ErrorKind = "tls_unknown_authority"
-	// ErrorKindTLSHostnameMismatch: the certificate is not valid for the name the server dialed.
+	// ErrorKindTLSHostnameMismatch is a certificate that is not valid for the name the server dialed.
 	ErrorKindTLSHostnameMismatch ErrorKind = "tls_hostname_mismatch"
-	// ErrorKindTLSInvalidCertificate: the certificate is expired, not yet valid or otherwise unusable.
+	// ErrorKindTLSInvalidCertificate is a certificate that is expired, not yet valid or otherwise unusable.
 	ErrorKindTLSInvalidCertificate ErrorKind = "tls_invalid_certificate"
-	// ErrorKindDNS: the host name did not resolve.
+	// ErrorKindTLSNotSupported is a server that does not take part in a TLS negotiation
+	// (it answers in plain text, refuses TLS, or never answers the handshake).
+	ErrorKindTLSNotSupported ErrorKind = "tls_not_supported"
+	// ErrorKindDNS is a host name that did not resolve.
 	ErrorKindDNS ErrorKind = "dns"
-	// ErrorKindTimeout: the connection or the statement ran out of time.
+	// ErrorKindTimeout is a connection or a statement that ran out of time.
 	ErrorKindTimeout ErrorKind = "timeout"
-	// ErrorKindAuth: the database refused the login.
+	// ErrorKindAuth is a login the database refused.
 	ErrorKindAuth ErrorKind = "auth"
-	// ErrorKindOther: any other failure.
+	// ErrorKindOther is any other failure.
 	ErrorKindOther ErrorKind = "other"
 )
 
 // ErrorKinds lists every ErrorKind, in the order the documentation gives them.
 var ErrorKinds = []ErrorKind{
-	ErrorKindTLSUnknownAuthority, ErrorKindTLSHostnameMismatch, ErrorKindTLSInvalidCertificate,
+	ErrorKindTLSUnknownAuthority, ErrorKindTLSHostnameMismatch, ErrorKindTLSInvalidCertificate, ErrorKindTLSNotSupported,
 	ErrorKindDNS, ErrorKindTimeout, ErrorKindAuth, ErrorKindOther,
 }
 

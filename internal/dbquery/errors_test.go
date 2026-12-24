@@ -123,11 +123,11 @@ func TestClassify_ExpiredDeadlineIsATimeoutEvenBeforeTheContextSaysSo(t *testing
 	}
 }
 
-type timeoutNetErr struct{}
+type timeoutNetError struct{}
 
-func (timeoutNetErr) Error() string   { return "i/o timeout" }
-func (timeoutNetErr) Timeout() bool   { return true }
-func (timeoutNetErr) Temporary() bool { return true }
+func (timeoutNetError) Error() string   { return "i/o timeout" }
+func (timeoutNetError) Timeout() bool   { return true }
+func (timeoutNetError) Temporary() bool { return true }
 
 func TestClassify_ErrorKind(t *testing.T) {
 	t.Parallel()
@@ -149,12 +149,14 @@ func TestClassify_ErrorKind(t *testing.T) {
 		{"expired certificate", verify(x509.CertificateInvalidError{Cert: cert, Reason: x509.Expired}), KindUnreachable, ErrorKindTLSInvalidCertificate, true},
 		{"another verification failure", verify(x509.InsecureAlgorithmError(x509.MD5WithRSA)), KindUnreachable, ErrorKindTLSInvalidCertificate, true},
 		{"dns", fmt.Errorf("hostname resolving error: %w", &net.DNSError{Err: "no such host", Name: "db.example", IsNotFound: true}), KindUnreachable, ErrorKindDNS, false},
-		{"socket timeout", &net.OpError{Op: "read", Err: timeoutNetErr{}}, KindTimeout, ErrorKindTimeout, false},
+		{"socket timeout", &net.OpError{Op: "read", Err: timeoutNetError{}}, KindTimeout, ErrorKindTimeout, false},
 		{"deadline", context.DeadlineExceeded, KindTimeout, ErrorKindTimeout, false},
 		{"postgres login", &pgconn.PgError{Code: "28P01", Message: "password authentication failed"}, KindAuth, ErrorKindAuth, false},
 		{"mysql login", &mysql.MySQLError{Number: 1045, Message: "Access denied"}, KindAuth, ErrorKindAuth, false},
 		{"redis login", redisServerError("WRONGPASS invalid"), KindAuth, ErrorKindAuth, false},
-		{"plaintext server answering a TLS hello", fmt.Errorf("tls: %w", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}), KindUnreachable, ErrorKindOther, false},
+		{"plaintext server answering a TLS hello", fmt.Errorf("tls: %w", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}), KindUnreachable, ErrorKindTLSNotSupported, false},
+		{"mysql server without TLS", fmt.Errorf("connect: %w", mysql.ErrNoTLS), KindUnreachable, ErrorKindTLSNotSupported, false},
+		{"postgres server refusing TLS", errors.New("failed to connect to `host=db.example`: tls error: server refused TLS connection"), KindUnreachable, ErrorKindTLSNotSupported, false},
 		{"eof", io.ErrUnexpectedEOF, KindUnreachable, ErrorKindOther, false},
 		{"refused", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, KindUnreachable, ErrorKindOther, false},
 		{"engine error", &mysql.MySQLError{Number: 1146, Message: "Table 'd.t' doesn't exist"}, KindEngine, ErrorKindOther, false},
@@ -179,7 +181,7 @@ func TestClassify_ErrorKind(t *testing.T) {
 func TestErrorKinds_AreTheDocumentedSet(t *testing.T) {
 	t.Parallel()
 
-	want := []ErrorKind{"tls_unknown_authority", "tls_hostname_mismatch", "tls_invalid_certificate", "dns", "timeout", "auth", "other"}
+	want := []ErrorKind{"tls_unknown_authority", "tls_hostname_mismatch", "tls_invalid_certificate", "tls_not_supported", "dns", "timeout", "auth", "other"}
 	if !slices.Equal(ErrorKinds, want) {
 		t.Fatalf("ErrorKinds = %v, want %v", ErrorKinds, want)
 	}

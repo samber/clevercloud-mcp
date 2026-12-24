@@ -232,14 +232,22 @@ func runBatch[I any](ctx context.Context, now func() time.Time, bt batchTool[I],
 		failed = append(failed, strconv.Itoa(r.Index))
 	}
 
-	if bt.noteFor != nil {
-		out.Note = bt.noteFor(out.Results)
-	}
+	out.Note = bt.noteOf(out.Results)
 
 	out.Count = len(out.Results)
 	out.Summary = batchSummary(bt.verb, out.Succeeded, failed, len(out.Remaining))
 
 	return out, nil
+}
+
+// noteOf is the note of the answer: the tool's fixed note, or the one it words from
+// the results.
+func (bt batchTool[I]) noteOf(results []batchResult) string {
+	if bt.noteFor != nil {
+		return bt.noteFor(results)
+	}
+
+	return bt.note
 }
 
 // checkItems checks every item against the grant of the call.

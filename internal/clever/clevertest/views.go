@@ -205,12 +205,12 @@ func addonView(a *addonState) map[string]any {
 			"regions":      []any{zoneID},
 		},
 		"plan": map[string]any{
-			"id":       "plan_dev",
-			keyName:    "DEV",
-			"slug":     "dev",
-			keyPrice:   0.0,
-			"zones":    []any{zoneID},
-			"features": []any{map[string]any{keyName: "storage", "type": "BYTES", keyValue: "268435456"}},
+			"id":        "plan_dev",
+			keyName:     "DEV",
+			"slug":      "dev",
+			keyPrice:    0.0,
+			"zones":     []any{zoneID},
+			keyFeatures: []any{map[string]any{keyName: "storage", "type": "BYTES", keyValue: "268435456"}},
 		},
 	}
 }

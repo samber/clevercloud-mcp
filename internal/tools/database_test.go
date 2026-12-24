@@ -20,6 +20,8 @@ import (
 )
 
 const (
+	pgName     = "postgresql"
+	myName     = "mysql"
 	addonMySQL = "addon_my"
 	addonRedis = "addon_rd"
 
@@ -431,13 +433,14 @@ func TestQueryDatabases_ConnectionFailuresLogTheirKindAndRedactedText(t *testing
 		kind     dbquery.ErrorKind
 		failKind dbquery.Kind
 	}{
-		{"unknown authority", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindTLSUnknownAuthority, dbquery.KindUnreachable},
-		{"hostname mismatch", toolQueryMySQL, addonMySQL, "mysql", dbquery.ErrorKindTLSHostnameMismatch, dbquery.KindUnreachable},
-		{"invalid certificate", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindTLSInvalidCertificate, dbquery.KindUnreachable},
-		{"dns", toolQueryMySQL, addonMySQL, "mysql", dbquery.ErrorKindDNS, dbquery.KindUnreachable},
-		{"timeout", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindTimeout, dbquery.KindTimeout},
-		{"auth", toolQueryMySQL, addonMySQL, "mysql", dbquery.ErrorKindAuth, dbquery.KindAuth},
-		{"other", toolQueryPostgreSQL, addonOne, "postgresql", dbquery.ErrorKindOther, dbquery.KindUnreachable},
+		{"unknown authority", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTLSUnknownAuthority, dbquery.KindUnreachable},
+		{"hostname mismatch", toolQueryMySQL, addonMySQL, myName, dbquery.ErrorKindTLSHostnameMismatch, dbquery.KindUnreachable},
+		{"invalid certificate", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTLSInvalidCertificate, dbquery.KindUnreachable},
+		{"tls not supported", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTLSNotSupported, dbquery.KindUnreachable},
+		{"dns", toolQueryMySQL, addonMySQL, myName, dbquery.ErrorKindDNS, dbquery.KindUnreachable},
+		{"timeout", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindTimeout, dbquery.KindTimeout},
+		{"auth", toolQueryMySQL, addonMySQL, myName, dbquery.ErrorKindAuth, dbquery.KindAuth},
+		{"other", toolQueryPostgreSQL, addonOne, pgName, dbquery.ErrorKindOther, dbquery.KindUnreachable},
 	}
 
 	for _, c := range cases {

@@ -79,9 +79,19 @@ func runPostgres(ctx context.Context, req Request) (res Result, err error) {
 		return Result{}, err
 	}
 
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	// The guard bounds the connection attempt, the TLS negotiation included.
+	guard := newConnectGuard(ctx, req.Limits)
+	defer guard.close()
+
+	cfg.ConnectTimeout, cfg.DialFunc = 0, guard.dial
+
+	if cfg.TLSConfig != nil {
+		cfg.TLSConfig.VerifyConnection = guard.tlsUp
+	}
+
+	conn, err := pgx.ConnectConfig(guard.ctx, cfg)
 	if err != nil {
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, guard.fail(err)
 	}
 
 	defer func() {

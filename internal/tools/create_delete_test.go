@@ -174,7 +174,7 @@ func TestCreateAddons_BillingNoteFollowsThePrice(t *testing.T) {
 
 			var out obj
 
-			h.ok(toolCreateAddons, items(obj{argOrg: orgA, "name": "db", "provider_id": testProvider, "plan": tc.plan, "region": testZoneID}), &out)
+			h.ok(toolCreateAddons, items(obj{argOrg: orgA, argName: "db", "provider_id": testProvider, "plan": tc.plan, "region": testZoneID}), &out)
 
 			note := asString(out["note"])
 			if !strings.Contains(note, tc.wantNote) {

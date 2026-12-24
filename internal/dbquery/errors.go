@@ -26,7 +26,7 @@ const (
 	msgTimeout     = "the call ran out of time"
 	msgTLS         = "the database's TLS certificate could not be verified"
 	msgBroken      = "the connection to the database broke during the call"
-	msgNotTLS      = "the database port did not answer with TLS although this server requires it"
+	msgNotTLS      = "the database does not support TLS (it answered in plain text, refused TLS or did not answer the TLS negotiation), and this server requires it"
 )
 
 // SQLSTATE and MySQL numbers that mean a refused login. Their text quotes the
@@ -115,6 +115,10 @@ func classifyRedis(rerr redis.Error, cause error) error {
 	return &Error{Kind: KindEngine, Message: text, ErrorKind: ErrorKindOther, Cause: cause}
 }
 
+// pgRefusedTLS is the text of pgx's error when the server answers an SSL request
+// with "no": the error is not exported, so the text is the only handle.
+const pgRefusedTLS = "server refused TLS connection"
+
 // classifyTransport maps what is left: network and TLS failures. Their text
 // carries addresses, so only a fixed message is shown; ErrorKind says which
 // failure it was. The wrapped drivers (pgx, the MySQL driver, go-redis) all keep
@@ -137,9 +141,9 @@ func classifyTransport(err error) error {
 		return &Error{Kind: KindUnreachable, Message: msgTLS, ErrorKind: ErrorKindTLSHostnameMismatch, Cause: err}
 	case errors.As(err, &certErr), errors.As(err, &verifyErr):
 		return &Error{Kind: KindUnreachable, Message: msgTLS, ErrorKind: ErrorKindTLSInvalidCertificate, Cause: err}
-	case errors.As(err, &recordErr):
+	case errors.As(err, &recordErr), errors.Is(err, mysql.ErrNoTLS), strings.Contains(err.Error(), pgRefusedTLS):
 		// A server that is not speaking TLS is not a certificate problem.
-		return &Error{Kind: KindUnreachable, Message: msgNotTLS, ErrorKind: ErrorKindOther, Cause: err}
+		return tlsNotSupported(err)
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return &Error{Kind: KindUnreachable, Message: msgBroken, ErrorKind: ErrorKindOther, Cause: err}
 	case errors.As(err, &netErr) && netErr.Timeout():
