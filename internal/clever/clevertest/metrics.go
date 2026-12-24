@@ -1,23 +1,25 @@
 package clevertest
 
 import (
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
-// Both the stats-token route and the PromQL endpoint are GUESSES: Clever Cloud's
-// OpenAPI file describes neither. They are modelled on the documented behaviour
-// (a read token valid for days, a Prometheus-compatible query API authenticated
-// with that token) and must be confirmed at the real-account smoke test.
+// The stats-token routes follow Clever Cloud's own client (clever-client.js,
+// warp-token command) and a real-account check: the body names a data family
+// ("metrics") and an ISO 8601 lifetime ("PT15M"); the answer is 201 with the
+// token and its expiry. The PromQL proxy rewrites the label values it answers
+// with: '-' becomes '_' in the ids and '.' becomes '_' in the metric name. The
+// fake does the same, so the client's filter is tested against that shape.
 
 const (
-	// metricsTokenValidity is how long a stats token lives: the plan fixes five days.
-	metricsTokenValidity = 5 * 24 * time.Hour
-
 	// ForeignAppID is the application of the extra series WithForeignSeries adds.
 	ForeignAppID = "app_foreign"
 	// foreignOwnerID is the organisation of that series.
@@ -25,36 +27,112 @@ const (
 
 	labelApp   = "app_id"
 	labelOwner = "owner_id"
+	labelName  = "__name__"
 
 	// defaultMetricName names the series when the query has no metric name.
 	defaultMetricName = "metric"
+
+	// mintDataFamily is the only data family the client asks a token for.
+	mintDataFamily = "metrics"
 )
 
 // selectorPattern matches a label matcher such as app_id="a" or app_id=~"a|b".
 var selectorPattern = regexp.MustCompile(`\b(app_id|owner_id)\s*(=~|=)\s*"([^"]*)"`)
 
-// metricNamePattern matches the metric a query starts with.
-var metricNamePattern = regexp.MustCompile(`^\s*([a-zA-Z_:][a-zA-Z0-9_:]*)`)
+// metricNamePattern matches the metric a query starts with. Names may hold dots
+// (prometheus.http_requests_total), as on Clever Cloud.
+var metricNamePattern = regexp.MustCompile(`^\s*([a-zA-Z_:][a-zA-Z0-9_:.]*)`)
+
+// ttlPattern is the ISO 8601 lifetime the fake accepts: PT plus a count of hours,
+// minutes or seconds. Clever Cloud refuses a bare number of seconds.
+var ttlPattern = regexp.MustCompile(`^PT([0-9]{1,6})([HMS])$`)
 
 type metricsTokenState struct {
-	org     string
-	expires time.Time
+	org string
+	// resource is the application or add-on (public id) the token is scoped to;
+	// empty for an organisation-wide token.
+	resource string
+	expires  time.Time
 }
 
-// handleStatsToken is POST /v4/stats/organisations/{orgId}/tokens/read.
+// mintBody is the token request body. TTL is raw so a number (the old guess) is
+// refused like Clever Cloud refuses it.
+type mintBody struct {
+	Applications []string        `json:"applications"`
+	TTL          json.RawMessage `json:"ttl"`
+}
+
+// parseMintBody returns the lifetime the body asks for, or an error text that
+// says what is wrong, in Clever Cloud's words where known.
+func parseMintBody(raw []byte) (time.Duration, string) {
+	var b mintBody
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return 0, "Failed to deserialize the JSON body into the target type"
+	}
+
+	var ttl string
+	if err := json.Unmarshal(b.TTL, &ttl); err != nil {
+		return 0, "Failed to deserialize the JSON body into the target type: ttl: expected a string"
+	}
+
+	if !slices.Equal(b.Applications, []string{mintDataFamily}) {
+		return 0, "applications must be [\"metrics\"]"
+	}
+
+	m := ttlPattern.FindStringSubmatch(ttl)
+	if m == nil {
+		return 0, "ttl must be an ISO 8601 duration"
+	}
+
+	n, _ := strconv.Atoi(m[1]) // the pattern allows digits only
+	unit := map[string]time.Duration{"H": time.Hour, "M": time.Minute, "S": time.Second}[m[2]]
+
+	return time.Duration(n) * unit, ""
+}
+
+// handleStatsToken serves POST /v4/stats/organisations/{orgId}/tokens/read and
+// the resource route /v4/stats/organisations/{orgId}/resources/{id}/tokens/read.
+// A resource must belong to the organisation (an add-on by either id); the token
+// keeps the public id it is scoped to.
 func (c *call) handleStatsToken() {
+	ttl, problem := parseMintBody(c.body)
+	if problem != "" {
+		writeError(c.w, http.StatusBadRequest, problem)
+
+		return
+	}
+
 	c.s.mu.Lock()
 	o := c.s.org(c.userID, c.params[c.op.OrgParam])
 
-	var orgID string
-	if o != nil {
+	var orgID, resource string
+
+	found := o != nil
+	if found {
 		orgID = o.id
+
+		switch c.op.ResourceKind {
+		case grants.KindApp:
+			if a := o.app(c.params[c.op.ResourceParam]); a != nil {
+				resource = a.ID
+			} else {
+				found = false
+			}
+		case grants.KindAddon:
+			if a := o.addon(c.params[c.op.ResourceParam]); a != nil {
+				resource = a.ID
+			} else {
+				found = false
+			}
+		case grants.KindOrg, "":
+			// The organisation route names no resource.
+		}
 	}
 
 	c.s.mu.Unlock()
 
-	if o == nil {
-		writeError(c.w, http.StatusNotFound, "organisation not found")
+	if !found {
+		writeError(c.w, http.StatusNotFound, "organisation or resource not found")
 
 		return
 	}
@@ -66,13 +144,17 @@ func (c *call) handleStatsToken() {
 		return
 	}
 
-	expires := time.Now().Add(metricsTokenValidity).UTC()
+	now := time.Now().UTC()
+	expires := now.Add(ttl)
 
 	c.s.mu.Lock()
-	c.s.metricsTokens[token] = metricsTokenState{org: orgID, expires: expires}
+	c.s.metricsTokens[token] = metricsTokenState{org: orgID, resource: resource, expires: expires}
 	c.s.mu.Unlock()
 
-	writeJSON(c.w, http.StatusOK, map[string]any{"token": token, "expiresAt": expires.Format(time.RFC3339)})
+	writeJSON(c.w, http.StatusCreated, map[string]any{
+		"token": token, "expiresAt": expires.Format(time.RFC3339Nano), "createdAt": now.Format(time.RFC3339Nano),
+		"scope": "READ", "applications": []string{mintDataFamily},
+	})
 }
 
 // IssuedMetricsTokens returns every stats token the fake minted, so a test can
@@ -193,12 +275,20 @@ func (s *Server) metricsToken(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// handleMetricNames is GET /promql/api/v1/label/__name__/values. It lists the
-// configured names whatever match[] says, like a proxy that ignores the
-// selector, so a test sees what the client does about it.
+// handleMetricNames is GET /promql/api/v1/label/__name__/values. Like Clever
+// Cloud's proxy it refuses a match[] selector without a __name__ matcher, and
+// lists the configured names otherwise: the token alone scopes the listing.
 func (s *Server) handleMetricNames(w http.ResponseWriter, r *http.Request) {
 	if !s.metricsToken(w, r) {
 		return
+	}
+
+	for _, m := range r.URL.Query()["match[]"] {
+		if !strings.Contains(m, labelName) {
+			writeError(w, http.StatusBadRequest, "query must include a matcher for __name__")
+
+			return
+		}
 	}
 
 	names := s.cfg.metricNames
@@ -281,6 +371,16 @@ func rangeTimes(r *http.Request) ([]time.Time, bool) {
 	return times, true
 }
 
+// proxyLabels are the labels of an answered series as Clever Cloud's proxy
+// writes them: '-' becomes '_' in the ids and '.' becomes '_' in the name.
+func proxyLabels(name, app, owner string) map[string]any {
+	return map[string]any{
+		labelName:  strings.ReplaceAll(name, ".", "_"),
+		labelApp:   strings.ReplaceAll(app, "-", "_"),
+		labelOwner: strings.ReplaceAll(owner, "-", "_"),
+	}
+}
+
 func rangeSeries(name, app, owner string, times []time.Time) map[string]any {
 	values := make([]any, 0, len(times))
 	for _, at := range times {
@@ -288,14 +388,14 @@ func rangeSeries(name, app, owner string, times []time.Time) map[string]any {
 	}
 
 	return map[string]any{
-		"metric": map[string]any{"__name__": name, labelApp: app, labelOwner: owner},
+		"metric": proxyLabels(name, app, owner),
 		"values": values,
 	}
 }
 
 func series(name, app, owner string, at time.Time) map[string]any {
 	return map[string]any{
-		"metric": map[string]any{"__name__": name, labelApp: app, labelOwner: owner},
+		"metric": proxyLabels(name, app, owner),
 		keyValue: []any{at.Unix(), "1"},
 	}
 }
@@ -310,7 +410,7 @@ const (
 	macroAddon = "@clevercloud/addon_consumption"
 )
 
-// handleWarpExec is POST /promql/api/v0/exec (GUESS, like the PromQL route). The
+// handleWarpExec is POST /warp10/api/v0/exec (GUESS: the macros). The
 // stats token travels in the script. It answers one entry per resource of the
 // token's organisation that has usage, keyed by resource id, and adds the
 // foreign series of WithForeignSeries so a test can check the client's filter.

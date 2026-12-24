@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/grants"
@@ -155,20 +156,24 @@ func (u *UserClient) queryPromQL(ctx context.Context, org string, kind grants.Ki
 	return res, nil
 }
 
-// filterScopedSeries keeps the series whose ids, when present, are exactly the
-// requested organisation and resource. Unlike filterSeries it accepts a series
-// with no id label: the query was rewritten so every selector names the resource,
-// and an aggregation (sum, avg) legitimately drops those labels. A series that
-// carries another id (a relabelled one) is dropped. It logs the count of drops,
-// never their labels.
+// filterScopedSeries keeps the series whose ids, when present, are the requested
+// organisation and resource. It accepts a series with no id label: the query was
+// rewritten so every selector names the resource, and an aggregation (sum, avg)
+// legitimately drops those labels. A series that carries another id (a
+// relabelled one) is dropped. A kept series reports the requested id, not the
+// proxy's rewritten one. It logs the count of drops, never their labels.
 func (u *UserClient) filterScopedSeries(ctx context.Context, series []parsedSeries, org, id string) MetricsResult {
 	res := MetricsResult{}
 
 	for _, s := range series {
-		if (s.owner != "" && s.owner != org) || (s.AppID != "" && s.AppID != id) {
+		if (s.owner != "" && !sameID(s.owner, org)) || (s.AppID != "" && !sameID(s.AppID, id)) {
 			res.Dropped++
 
 			continue
+		}
+
+		if s.AppID != "" {
+			s.AppID = id
 		}
 
 		res.Series = append(res.Series, s.Series)
@@ -179,4 +184,15 @@ func (u *UserClient) filterScopedSeries(ctx context.Context, series []parsedSeri
 	}
 
 	return res
+}
+
+// sameID reports whether a label value of an answered series names the id asked
+// for. Clever Cloud's proxy answers with every '-' of an id turned into '_'
+// (app_7c6d5e4f-3a2b-... comes back app_7c6d5e4f_3a2b_...), so both sides are compared with '-'
+// read as '_'. Two ids that differ only there would pass for each other: Clever
+// Cloud ids are a prefix and a UUID, whose only separator is '-', so no two real
+// ids do; the pinned selector (ScopeQuery) stays the guard that decides which
+// series the proxy reads.
+func sameID(label, id string) bool {
+	return label == id || strings.ReplaceAll(label, "-", "_") == strings.ReplaceAll(id, "-", "_")
 }

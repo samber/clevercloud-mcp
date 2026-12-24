@@ -32,8 +32,14 @@ const (
 	portListenHost = "0.0.0.0"
 	// defaultDBPath keeps the SQLite file under ./data, which .gitignore excludes.
 	defaultDBPath = "./data/clevercloud-mcp.db"
-	// defaultCleverAPIURL is Clever Cloud's public API, the only host a hosted instance talks to.
+	// defaultCleverAPIURL is Clever Cloud's public API, the host every signed call goes to.
 	defaultCleverAPIURL = "https://api.clever-cloud.com"
+	// defaultCleverPromQLURL is Clever Cloud's Prometheus-compatible metrics proxy:
+	// the c2 cluster answered on a real account, c1 answered 404.
+	defaultCleverPromQLURL = "https://prometheus-c2-warp10-clevercloud-customers.services.clever-cloud.com/prometheus"
+	// defaultCleverWarp10URL is the Warp 10 host of the same cluster, which runs
+	// WarpScript (consumption).
+	defaultCleverWarp10URL = "https://c2-warp10-clevercloud-customers.services.clever-cloud.com"
 	// defaultLogLevel logs one line per tool call without personal data.
 	defaultLogLevel = "info"
 	// defaultMetricsPath is the Prometheus convention.
@@ -89,6 +95,8 @@ const (
 	flagDBPath              = "db-path"
 	flagCleverConsumerKey   = "clever-consumer-key"
 	flagCleverAPIURL        = "clever-api-url"
+	flagCleverPromQLURL     = "clever-promql-url"
+	flagCleverWarp10URL     = "clever-warp10-url"
 	flagEnableDCR           = "enable-dcr"
 	flagLogLevel            = "log-level"
 	flagMetrics             = "metrics"
@@ -138,12 +146,17 @@ type Config struct {
 	CleverConsumerSecret string
 	// CleverAPIURL is the Clever Cloud API origin, without a trailing slash;
 	// empty for the offline commands, which never parse it.
-	CleverAPIURL   string
-	EncryptionKeys string
-	EnableDCR      bool
-	LogLevel       slog.Level
-	Metrics        bool
-	MetricsPath    string
+	CleverAPIURL string
+	// CleverPromQLURL is the root of the PromQL proxy, a path allowed, without a
+	// trailing slash; CleverWarp10URL the Warp 10 origin. Both empty for the
+	// offline commands, which never parse them.
+	CleverPromQLURL string
+	CleverWarp10URL string
+	EncryptionKeys  string
+	EnableDCR       bool
+	LogLevel        slog.Level
+	Metrics         bool
+	MetricsPath     string
 	// MetricsListen is empty when metrics share the main listener.
 	MetricsListen   string
 	MetricsUser     string
@@ -223,6 +236,8 @@ func (c Config) logAttrs() []slog.Attr {
 		slog.String("clever_consumer_key", c.CleverConsumerKey),
 		slog.String("clever_consumer_secret", redacted),
 		slog.String("clever_api_url", c.CleverAPIURL),
+		slog.String("clever_promql_url", c.CleverPromQLURL),
+		slog.String("clever_warp10_url", c.CleverWarp10URL),
 		slog.String("encryption_keys", redacted),
 		slog.Bool("enable_dcr", c.EnableDCR),
 		slog.String("log_level", c.LogLevel.String()),
@@ -269,6 +284,7 @@ func EnvName(flagName string) string {
 // raw holds flag values before validation.
 type raw struct {
 	baseURL, listen, dbPath, cleverConsumerKey, cleverAPIURL, logLevel string
+	cleverPromQLURL, cleverWarp10URL                                   string
 	metricsPath, metricsListen, metricsUser                            string
 	metricsPassword, metricsPasswordFile                               string
 	healthUser, healthPassword                                         string
@@ -345,6 +361,8 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	str(&r.dbPath, flagDBPath, defaultDBPath, "SQLite file")
 	str(&r.cleverConsumerKey, flagCleverConsumerKey, "", "Clever Cloud OAuth consumer key (required by serve and disconnect)")
 	str(&r.cleverAPIURL, flagCleverAPIURL, defaultCleverAPIURL, "Clever Cloud API URL")
+	str(&r.cleverPromQLURL, flagCleverPromQLURL, defaultCleverPromQLURL, "Clever Cloud PromQL proxy URL (metrics)")
+	str(&r.cleverWarp10URL, flagCleverWarp10URL, defaultCleverWarp10URL, "Clever Cloud Warp 10 URL (consumption)")
 	boolean(&r.enableDCR, flagEnableDCR, true, "enable OAuth Dynamic Client Registration")
 	str(&r.logLevel, flagLogLevel, defaultLogLevel, "debug, info, warn or error")
 	boolean(&r.metrics, flagMetrics, false, "enable the Prometheus endpoint")
@@ -563,6 +581,8 @@ func parseOutboundURLs(cfg *Config, spec commandSpec, r *raw) []error {
 
 	if spec.callsClever {
 		errs = append(errs, parseCleverAPIURL(cfg, r.cleverAPIURL)...)
+		errs = append(errs, parseCleverPromQLURL(cfg, r.cleverPromQLURL)...)
+		errs = append(errs, parseCleverWarp10URL(cfg, r.cleverWarp10URL)...)
 	}
 
 	if siteURL := strings.TrimSpace(r.siteURL); siteURL != "" {
@@ -580,21 +600,62 @@ func parseOutboundURLs(cfg *Config, spec commandSpec, r *raw) []error {
 // parseCleverAPIURL validates the Clever Cloud API URL as an origin and stores
 // it in cfg without a trailing slash, so paths append with one slash.
 func parseCleverAPIURL(cfg *Config, raw string) []error {
-	raw = strings.TrimSpace(raw)
-
-	u, err := parseHTTPSURL(flagCleverAPIURL, raw)
+	u, err := parseOutboundURL(flagCleverAPIURL, raw, false)
 	if err != nil {
 		return []error{err}
 	}
 
-	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil ||
-		strings.ContainsAny(raw, "?#") {
-		return []error{fmt.Errorf("--%s: %q must be an origin, without a path, query, fragment or user", flagCleverAPIURL, raw)}
-	}
-
-	cfg.CleverAPIURL = strings.TrimSuffix(u.String(), "/")
+	cfg.CleverAPIURL = u
 
 	return nil
+}
+
+// parseCleverPromQLURL validates the PromQL proxy URL like the API URL, except
+// that a path is allowed (the proxy lives under /prometheus).
+func parseCleverPromQLURL(cfg *Config, raw string) []error {
+	u, err := parseOutboundURL(flagCleverPromQLURL, raw, true)
+	if err != nil {
+		return []error{err}
+	}
+
+	cfg.CleverPromQLURL = u
+
+	return nil
+}
+
+// parseCleverWarp10URL validates the Warp 10 URL as an origin, like the API URL.
+func parseCleverWarp10URL(cfg *Config, raw string) []error {
+	u, err := parseOutboundURL(flagCleverWarp10URL, raw, false)
+	if err != nil {
+		return []error{err}
+	}
+
+	cfg.CleverWarp10URL = u
+
+	return nil
+}
+
+// parseOutboundURL validates a Clever Cloud URL: https (or http on a loopback
+// host), no query, fragment or user, and no path unless allowPath. It returns the
+// URL without a trailing slash, so routes append with one slash.
+func parseOutboundURL(flagName, raw string, allowPath bool) (string, error) {
+	raw = strings.TrimSpace(raw)
+
+	u, err := parseHTTPSURL(flagName, raw)
+	if err != nil {
+		return "", err
+	}
+
+	hasPath := u.Path != "" && u.Path != "/"
+	if u.RawQuery != "" || u.Fragment != "" || u.User != nil || strings.ContainsAny(raw, "?#") {
+		return "", fmt.Errorf("--%s: %q must not carry a query, fragment or user", flagName, raw)
+	}
+
+	if hasPath && !allowPath {
+		return "", fmt.Errorf("--%s: %q must be an origin, without a path, query, fragment or user", flagName, raw)
+	}
+
+	return strings.TrimSuffix(u.String(), "/"), nil
 }
 
 // validateArgs checks the positional argument count against the command spec.

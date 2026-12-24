@@ -55,11 +55,14 @@ const (
 
 	authorizePath = "/v2/oauth/authorize"
 	promQLPrefix  = "/promql"
+	// warp10Prefix is the root of the fake Warp 10 host: another host than the
+	// PromQL proxy on Clever Cloud, another prefix here.
+	warp10Prefix  = "/warp10"
 	promQLQuery   = promQLPrefix + "/api/v1/query"
 	promQLRange   = promQLPrefix + "/api/v1/query_range"
 	promQLNames   = promQLPrefix + "/api/v1/label/__name__/values"
 	promQLMeta    = promQLPrefix + "/api/v1/metadata"
-	warpExecRoute = promQLPrefix + "/api/v0/exec"
+	warpExecRoute = warp10Prefix + "/api/v0/exec"
 
 	jsonType = "application/json"
 
@@ -155,9 +158,13 @@ func New(tb testing.TB, opts ...Option) *Server {
 // URL is the base URL of the fake, without a trailing slash.
 func (s *Server) URL() string { return s.ts.URL }
 
-// MetricsURL is the base URL of the PromQL-style endpoint; a query goes to
-// MetricsURL() + "/api/v1/query".
-func (s *Server) MetricsURL() string { return s.ts.URL + promQLPrefix }
+// PromQLURL is the base URL of the PromQL-style endpoint; a query goes to
+// PromQLURL() + "/api/v1/query".
+func (s *Server) PromQLURL() string { return s.ts.URL + promQLPrefix }
+
+// Warp10URL is the base URL of the Warp 10 endpoint; a script goes to
+// Warp10URL() + "/api/v0/exec".
+func (s *Server) Warp10URL() string { return s.ts.URL + warp10Prefix }
 
 // Consumer is the OAuth consumer the fake accepts.
 func (*Server) Consumer() clever.Consumer {
@@ -241,6 +248,10 @@ func (s *Server) route(w *statusWriter, r *http.Request, body []byte, idx int) {
 	}
 
 	op, params, matched := matchOperation(r.Method, r.URL.EscapedPath())
+	if matched {
+		op, params = statsResourceOp(op, params)
+	}
+
 	name := operationUnmatched
 
 	if matched {
@@ -466,6 +477,26 @@ func matchOperation(method, escapedPath string) (clever.Op, map[string]string, b
 	}
 
 	return clever.Op{}, nil, false
+}
+
+// statsResourceOp tells the two stats-token resource routes apart. They are one
+// Clever Cloud route, /resources/{id}/tokens/read, so matchOperation returns the
+// application one for both: an id without the application prefix is an add-on.
+func statsResourceOp(op clever.Op, params map[string]string) (clever.Op, map[string]string) {
+	const appPrefix = "app_"
+
+	id, isApp := params["appId"]
+	if op.Name != "stats_token_app" || !isApp || strings.HasPrefix(id, appPrefix) {
+		return op, params
+	}
+
+	for _, o := range clever.Operations {
+		if o.Name == "stats_token_addon" {
+			return o, map[string]string{o.OrgParam: params[o.OrgParam], o.ResourceParam: id}
+		}
+	}
+
+	return op, params
 }
 
 func matchTemplate(template string, segs []string) (map[string]string, bool) {

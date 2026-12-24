@@ -20,7 +20,7 @@ import (
 const (
 	usageApp     = 7200.0
 	usageAddon   = 3600.0
-	warpExecPath = "/promql/api/v0/exec"
+	warpExecPath = "/warp10/api/v0/exec"
 )
 
 // warpScriptShape is the one script the client may send.
@@ -297,7 +297,7 @@ func TestConsumption_TokenIsNotSharedWithMetrics(t *testing.T) {
 	mints := 0
 
 	for _, r := range h.fake.Requests() {
-		if r.Operation == "stats_token" {
+		if strings.HasPrefix(r.Operation, "stats_token") {
 			mints++
 		}
 	}

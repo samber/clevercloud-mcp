@@ -771,7 +771,10 @@ func TestFake_ForeignResourceIs404(t *testing.T) {
 	// The same holds in the other direction, and for writes.
 	wantStatus(t, srv, two, http.MethodGet, "/v2/organisations/"+orgOne+"/applications", http.StatusNotFound)
 	wantStatus(t, srv, one, http.MethodPost, "/v2/organisations/"+orgTwo+"/applications/"+appTwo+"/instances", http.StatusNotFound)
-	wantStatus(t, srv, one, http.MethodPost, "/v4/stats/organisations/"+orgTwo+"/tokens/read", http.StatusNotFound)
+
+	if status, _ := postMint(t, srv, one, "/v4/stats/organisations/"+orgTwo+"/tokens/read", mintBody); status != http.StatusNotFound {
+		t.Errorf("foreign organisation mint: status %d, want 404", status)
+	}
 
 	for _, r := range srv.Requests() {
 		if r.Operation == "redeploy_application" && r.Status == http.StatusOK {
@@ -969,10 +972,41 @@ func TestFake_EnvIncludesAddonCredentials(t *testing.T) {
 	}
 }
 
+// mintBody is the stats token request body Clever Cloud takes.
+const mintBody = `{"applications":["metrics"],"ttl":"PT15M"}`
+
+// postMint sends a signed stats token request with body to path.
+func postMint(t *testing.T, srv *clevertest.Server, cred clever.Credentials, path, body string) (int, []byte) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL()+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	nonce, err := clever.NewNonce()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := clever.Sign(req, srv.Consumer(), cred, nonce, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	return send(t, req)
+}
+
 func metricsToken(t *testing.T, srv *clevertest.Server, cred clever.Credentials, org string) string {
 	t.Helper()
 
-	body := wantStatus(t, srv, cred, http.MethodPost, "/v4/stats/organisations/"+org+"/tokens/read", http.StatusOK)
+	path := "/v4/stats/organisations/" + org + "/tokens/read"
+
+	status, body := postMint(t, srv, cred, path, mintBody)
+	if status != http.StatusCreated {
+		t.Fatalf("POST %s: status %d, want 201: %s", path, status, body)
+	}
 
 	var tok struct {
 		Token     string `json:"token"`
@@ -983,23 +1017,105 @@ func metricsToken(t *testing.T, srv *clevertest.Server, cred clever.Credentials,
 		t.Fatalf("token answer %s: %v", body, err)
 	}
 
-	exp, err := time.Parse(time.RFC3339, tok.ExpiresAt)
+	exp, err := time.Parse(time.RFC3339Nano, tok.ExpiresAt)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if d := time.Until(exp); d < 4*24*time.Hour || d > 5*24*time.Hour+time.Minute {
-		t.Errorf("token valid for %v, want about 5 days", d)
+	if d := time.Until(exp); d < 14*time.Minute || d > 15*time.Minute {
+		t.Errorf("token valid for %v, want the 15 minutes asked for", d)
 	}
 
 	return tok.Token
+}
+
+// The fake takes the mint body Clever Cloud takes and refuses the others, the
+// old guess (a list of application ids and a number of seconds) first.
+func TestFake_StatsTokenBody(t *testing.T) {
+	t.Parallel()
+
+	srv, cred := newOneUser(t)
+	orgRoute := "/v4/stats/organisations/" + orgOne + "/tokens/read"
+	appRoute := "/v4/stats/organisations/" + orgOne + "/resources/" + appOne + "/tokens/read"
+
+	for _, body := range []string{
+		`{"applications":["` + appOne + `"],"ttl":900}`,
+		`{"applications":[],"ttl":"PT15M"}`,
+		`{"applications":["metrics"],"ttl":900}`,
+		`{"applications":["metrics"],"ttl":"15m"}`,
+		`{"applications":["metrics","accessLogs"],"ttl":"PT15M"}`,
+		`not json`,
+	} {
+		for _, path := range []string{orgRoute, appRoute} {
+			if status, answer := postMint(t, srv, cred, path, body); status != http.StatusBadRequest {
+				t.Errorf("%s with %s: status %d, want 400: %s", path, body, status, answer)
+			}
+		}
+	}
+
+	for _, path := range []string{orgRoute, appRoute, "/v4/stats/organisations/" + orgOne + "/resources/" + addonOne + "/tokens/read"} {
+		if status, answer := postMint(t, srv, cred, path, mintBody); status != http.StatusCreated {
+			t.Errorf("%s: status %d, want 201: %s", path, status, answer)
+		}
+	}
+
+	// The add-on is told apart from the application on the shared route.
+	if rec := lastRecorded(t, srv); rec.Operation != "stats_token_addon" {
+		t.Errorf("add-on mint recorded as %q, want stats_token_addon", rec.Operation)
+	}
+
+	// A resource of another organisation, or none, is not found.
+	for _, id := range []string{appTwo, "app_nope", "addon_nope"} {
+		path := "/v4/stats/organisations/" + orgOne + "/resources/" + id + "/tokens/read"
+		if status, _ := postMint(t, srv, cred, path, mintBody); status != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", path, status)
+		}
+	}
+}
+
+// The proxy answers with the label values rewritten, like Clever Cloud's: '-'
+// to '_' in the ids, '.' to '_' in the name; and the name listing refuses a
+// match[] without a __name__ matcher.
+func TestFake_ProxyRewritesLabelsAndRefusesBareMatch(t *testing.T) {
+	t.Parallel()
+
+	srv, cred := newOneUser(t)
+	token := metricsToken(t, srv, cred, orgOne)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		srv.PromQLURL()+"/api/v1/query?time=1700000000&query="+url.QueryEscape(`mem.used_percent{app_id="app_a-b",owner_id="orga_c-d"}`), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.SetBasicAuth("metrics", token)
+
+	status, body := send(t, req)
+	if status != http.StatusOK || !strings.Contains(string(body), `"app_id":"app_a_b"`) ||
+		!strings.Contains(string(body), `"owner_id":"orga_c_d"`) || !strings.Contains(string(body), `"__name__":"mem_used_percent"`) {
+		t.Errorf("status %d, answer %s: want rewritten labels", status, body)
+	}
+
+	for match, want := range map[string]int{`{owner_id="orga_1"}`: http.StatusBadRequest, `{__name__=~"cpu.*"}`: http.StatusOK} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+			srv.PromQLURL()+"/api/v1/label/__name__/values?match[]="+url.QueryEscape(match), http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.SetBasicAuth("metrics", token)
+
+		if got, answer := send(t, req); got != want {
+			t.Errorf("match[]=%s: status %d, want %d: %s", match, got, want, answer)
+		}
+	}
 }
 
 // promQuery runs a query and returns the status and the app ids of the series.
 func promQuery(t *testing.T, srv *clevertest.Server, token, query string) (int, []string) {
 	t.Helper()
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.MetricsURL()+"/api/v1/query?query="+url.QueryEscape(query)+"&time=1700000000", http.NoBody)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.PromQLURL()+"/api/v1/query?query="+url.QueryEscape(query)+"&time=1700000000", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}

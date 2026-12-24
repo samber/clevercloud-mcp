@@ -143,7 +143,7 @@ func TestQueryMetrics_PromQLRefusalsSendNothing(t *testing.T) {
 				t.Errorf("refusal does not explain itself: %q", got)
 			}
 
-			if n := len(fakeOps(h, opStatsToken)) + len(fakeOps(h, opPromQL)); n != 0 {
+			if n := len(mintOps(h)) + len(fakeOps(h, opPromQL)); n != 0 {
 				t.Errorf("%d metrics requests for a refused call", n)
 			}
 		})
@@ -199,7 +199,7 @@ func TestQueryMetrics_PromQLNeedsMetricsOn(t *testing.T) {
 		t.Errorf("refusal = %q, want %q", got, msgNotAvailable)
 	}
 
-	if n := len(fakeOps(h, opStatsToken)) + len(fakeOps(h, opPromQL)); n != 0 {
+	if n := len(mintOps(h)) + len(fakeOps(h, opPromQL)); n != 0 {
 		t.Errorf("%d metrics requests with metrics off", n)
 	}
 }

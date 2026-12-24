@@ -93,6 +93,36 @@ func TestFailureLogs_WholeCallFailureCarriesClassStatusAndKind(t *testing.T) {
 	}
 }
 
+// The Clever Cloud status and kind come right after the tool name, so a reader
+// scanning failed calls sees what Clever Cloud answered before the rest.
+func TestFailureLogs_ToolCallLineStartsWithToolStatusAndKind(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, withOnlyTools(toolListOrganisations), withFake(clevertest.WithStatus("/v2/organisations", http.StatusBadGateway)))
+
+	h.failText(toolListOrganisations, obj{})
+
+	var line string
+
+	for l := range strings.SplitSeq(h.logs.String(), "\n") {
+		if strings.Contains(l, `"msg":"`+msgToolCallLog+`"`) && strings.Contains(l, `"tool":"`+toolListOrganisations+`"`) {
+			line = l
+		}
+	}
+
+	keys := []string{`"tool":`, `"clever_status":`, `"clever_kind":`, `"user_id":`}
+	last := -1
+
+	for _, k := range keys {
+		i := strings.Index(line, k)
+		if i <= last {
+			t.Fatalf("key %s out of order (want %v) in %s", k, keys, line)
+		}
+
+		last = i
+	}
+}
+
 // Expected failures (not found, a refusal) used to log no class at all.
 func TestFailureLogs_ExpectedFailuresAreClassified(t *testing.T) {
 	t.Parallel()

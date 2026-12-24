@@ -67,7 +67,7 @@ func TestQueryPromQL_InstantQueryIsPinnedToTheResource(t *testing.T) {
 		t.Errorf("result = %+v", res)
 	}
 
-	if n := countOps(srv, "stats_token"); n != 1 {
+	if n := countMints(srv); n != 1 {
 		t.Errorf("%d mints, want 1", n)
 	}
 }
@@ -234,5 +234,43 @@ func TestQueryPromQL_BadQueryOnAnAddonCostsNoLookup(t *testing.T) {
 
 	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("%d requests sent, want none (not even the add-on lookup)", n)
+	}
+}
+
+// Real Clever Cloud ids hold dashes, and the proxy answers with each '-' of a
+// label value turned into '_'. Such a series is the resource's own: it is kept,
+// under the id asked for, and a foreign series is still dropped.
+func TestQueryPromQL_ProxyRewrittenIDsAreKept(t *testing.T) {
+	t.Parallel()
+
+	const (
+		dashedOrg = "orga_0b8e1f2a-3c4d-4e5f-8a9b-0c1d2e3f4a5b"
+		dashedApp = "app_7c6d5e4f-3a2b-4c1d-9e8f-7a6b5c4d3e2f"
+	)
+
+	h := newHarnessWith(t, []clevertest.Org{{ID: dashedOrg, Name: "real", Apps: []clevertest.App{{ID: dashedApp, Name: "dashed"}}}}, clevertest.WithForeignSeries())
+
+	for _, q := range []clever.PromQuery{{Query: "prometheus.http_requests_total"}, {Query: "mem.used_percent", Range: time.Hour, Step: 5 * time.Minute}} {
+		res, err := h.user(metricsGrant()).QueryPromQL(t.Context(), dashedOrg, grants.KindApp, dashedApp, q)
+		if err != nil {
+			t.Fatalf("%q: %v", q.Query, err)
+		}
+
+		if len(res.Series) != 1 || res.Series[0].AppID != dashedApp || res.Dropped != 1 {
+			t.Errorf("%q: result = %+v, want the resource's series under its own id and the foreign one dropped", q.Query, res)
+		}
+	}
+
+	// The fake must really have answered with rewritten ids, or this test proves nothing.
+	var rewritten bool
+
+	for _, r := range h.fake.Requests() {
+		if r.Operation == "promql_query" {
+			rewritten = true
+		}
+	}
+
+	if !rewritten {
+		t.Fatal("no proxy request sent")
 	}
 }

@@ -151,11 +151,13 @@ func newHarnessWith(t *testing.T, orgs []clevertest.Org, opts ...clevertest.Opti
 	clock := &testClock{t: time.Now()}
 
 	c := clever.New(clever.Config{
-		BaseURL:  fake.URL(),
-		Consumer: fake.Consumer(),
-		HTTP:     &http.Client{Transport: rt},
-		Log:      slog.New(slog.DiscardHandler),
-		Now:      clock.Now,
+		BaseURL:   fake.URL(),
+		PromQLURL: fake.PromQLURL(),
+		Warp10URL: fake.Warp10URL(),
+		Consumer:  fake.Consumer(),
+		HTTP:      &http.Client{Transport: rt},
+		Log:       slog.New(slog.DiscardHandler),
+		Now:       clock.Now,
 	})
 
 	return &harness{client: c, fake: fake, rt: rt, clock: clock, cred: cred}

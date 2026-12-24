@@ -569,17 +569,20 @@ func (d Deps) finishCall(ctx context.Context, rec callRecord) {
 		d.Metrics.RateLimited(te.rateKind)
 	}
 
-	attrs := []slog.Attr{
-		slog.String("tool", rec.tool),
-		slog.String("user_id", rec.userID),
-		slog.Int64("duration_ms", rec.duration.Milliseconds()),
-		slog.String("status", status),
-		slog.Int("result_count", count),
-	}
+	// The Clever Cloud status and kind follow the tool name: they are what an
+	// operator reads first when scanning failed calls.
+	attrs := []slog.Attr{slog.String("tool", rec.tool)}
 
 	if isToolError {
 		attrs = append(attrs, te.upstreamAttrs()...)
 	}
+
+	attrs = append(attrs,
+		slog.String("user_id", rec.userID),
+		slog.Int64("duration_ms", rec.duration.Milliseconds()),
+		slog.String("status", status),
+		slog.Int("result_count", count),
+	)
 
 	level, failure := failureAttrs(rec.err)
 	attrs = append(attrs, failure...)

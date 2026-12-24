@@ -13,15 +13,16 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/grants"
 )
 
-// GUESS block of the discovery: the label-values and metadata routes of the
-// Prometheus-compatible proxy, and whether it honours match[] and limit.
+// The discovery routes of the Prometheus-compatible proxy. Checked on a real
+// account: the label-values route lists the names the token sees (a resource
+// token sees its resource's, an organisation token the organisation's) and
+// refuses a match[] without a __name__ matcher, so none is sent; limit is
+// accepted and ignored; the metadata route answers 404 (names stay bare).
 const (
 	// promQLLabelValuesPath lists the values of the __name__ label: the metric names.
 	promQLLabelValuesPath = "/api/v1/label/__name__/values"
 	// promQLMetadataPath lists help and type text per metric name.
 	promQLMetadataPath = "/api/v1/metadata"
-	// matchParam is the series selector that narrows a label-values request.
-	matchParam = "match[]"
 	// limitParam and limitPerMetricParam cap the answer of the two routes.
 	limitParam          = "limit"
 	limitPerMetricParam = "limit_per_metric"
@@ -29,8 +30,7 @@ const (
 
 const (
 	// MaxMetricNames caps the names a listing returns: a name costs the assistant
-	// context, and a proxy that ignores the match[] selector may answer with every
-	// name the token sees.
+	// context, and the proxy answers with every name the token sees.
 	MaxMetricNames = 200
 	// maxMetadataNames is the limit sent to the metadata route. The route cannot
 	// be asked for a set of names, so the limit sits well above MaxMetricNames:
@@ -43,9 +43,11 @@ const (
 	maxMetricNameLen = 200
 )
 
-// metricNamePattern is what a metric name may be: a PromQL identifier. Anything
-// else is dropped before it reaches the assistant or a query.
-var metricNamePattern = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`)
+// metricNamePattern is what a metric name may be: a PromQL identifier, dots
+// allowed (Clever Cloud names custom metrics prometheus.<name>, and the parser
+// reads a dotted name as one identifier). Anything else is dropped before it
+// reaches the assistant or a query.
+var metricNamePattern = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:.]*$`)
 
 // metricTypes are the types Prometheus metadata may carry; any other text is dropped.
 var metricTypes = []string{"counter", "gauge", "histogram", "gaugehistogram", "summary", "info", "stateset", "unknown"}
@@ -73,8 +75,7 @@ type MetricCatalog struct {
 // organisation (which a selection of listed applications and add-ons refuses).
 // Order of checks, none after a request except the add-on lookup: the metrics
 // class and the organisation, the ids, the resource against the grant, then the
-// token and the requests. The selector sent to the proxy narrows the answer; it
-// is not the guard: the token and the grant are.
+// token and the requests. The token scopes the answer: no selector is sent.
 func (u *UserClient) ListMetrics(ctx context.Context, org string, kind grants.Kind, resourceID string) (MetricCatalog, error) {
 	scope := DiscoveryResource
 	if kind == grants.KindOrg {
@@ -89,13 +90,12 @@ func (u *UserClient) ListMetrics(ctx context.Context, org string, kind grants.Ki
 }
 
 func (u *UserClient) listMetrics(ctx context.Context, org string, kind grants.Kind, resourceID string) (MetricCatalog, error) {
-	token, matcher, err := u.discoveryTarget(ctx, org, kind, resourceID)
+	token, err := u.discoveryToken(ctx, org, kind, resourceID)
 	if err != nil {
 		return MetricCatalog{}, err
 	}
 
 	raw, err := u.c.sendMetrics(ctx, token, promQLLabelValuesPath, url.Values{
-		matchParam: {matcher},
 		limitParam: {strconv.Itoa(MaxMetricNames + 1)},
 	})
 	if err != nil {
@@ -116,8 +116,8 @@ func (u *UserClient) listMetrics(ctx context.Context, org string, kind grants.Ki
 		return cat, nil
 	}
 
-	// The metadata route is not scoped by the token to a resource: it only
-	// decorates names already listed, and a failure leaves them bare.
+	// The metadata route only decorates names already listed, and a failure
+	// leaves them bare.
 	meta, err := u.c.sendMetrics(ctx, token, promQLMetadataPath, url.Values{
 		limitParam:          {strconv.Itoa(maxMetadataNames)},
 		limitPerMetricParam: {"1"},
@@ -141,36 +141,33 @@ func (u *UserClient) listMetrics(ctx context.Context, org string, kind grants.Ki
 	return cat, nil
 }
 
-// discoveryTarget runs the checks of a listing and returns the token and the
-// series selector to send. The ids are written into the selector, so their shape
-// is checked first.
-func (u *UserClient) discoveryTarget(ctx context.Context, org string, kind grants.Kind, resourceID string) (token, matcher string, err error) {
+// discoveryToken runs the checks of a listing and returns the token to send: a
+// token scoped to the resource, or to the organisation for the organisation form.
+// The token alone scopes the answer, so the ids reach no selector; their shape is
+// checked anyway, as for every metrics request.
+func (u *UserClient) discoveryToken(ctx context.Context, org string, kind grants.Kind, resourceID string) (string, error) {
 	if kind == grants.KindOrg {
 		if resourceID != "" {
-			return "", "", grants.ErrInvalidRequest
+			return "", grants.ErrInvalidRequest
 		}
 
 		if err := u.grant.Allows(grants.ClassMetrics, grants.Ref{Kind: grants.KindOrg, ID: org}); err != nil {
-			return "", "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+			return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
 		}
 
 		if !idPattern.MatchString(org) {
-			return "", "", grants.ErrInvalidRequest
+			return "", grants.ErrInvalidRequest
 		}
 
-		token, err = u.orgStatsToken(ctx, org)
-
-		return token, "{" + labelOwner + `="` + org + `"}`, err
+		return u.orgStatsToken(ctx, org)
 	}
 
 	id, err := u.checkMetricsTarget(ctx, org, kind, resourceID)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 
-	token, err = u.statsToken(ctx, org, kind, id)
-
-	return token, "{" + labelOwner + `="` + org + `",` + labelApp + `="` + id + `"}`, err
+	return u.statsToken(ctx, org, kind, id)
 }
 
 // labelValuesAnswer is the Prometheus label-values answer (GUESS: the proxy's shape).
