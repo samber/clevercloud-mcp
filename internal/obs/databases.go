@@ -73,14 +73,12 @@ const (
 	SwitchRedisWrite    = "redis_write"
 	// SwitchRedisPlaintext is the opt-in to plain text for a Redis add-on without TLS.
 	SwitchRedisPlaintext = "redis_plaintext"
-	// SwitchAcceptSelfSigned is the opt-in to an unverified certificate on PostgreSQL and MySQL.
-	SwitchAcceptSelfSigned = "accept_self_signed"
 )
 
 // DatabaseSwitches lists the database values of the switch label.
 var DatabaseSwitches = []string{
 	SwitchPostgresRead, SwitchPostgresWrite, SwitchMySQLRead, SwitchMySQLWrite, SwitchRedisRead, SwitchRedisWrite,
-	SwitchRedisPlaintext, SwitchAcceptSelfSigned,
+	SwitchRedisPlaintext,
 }
 
 // Values of the relaxation label of db_tls_relaxed_total.

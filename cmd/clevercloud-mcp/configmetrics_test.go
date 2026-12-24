@@ -43,6 +43,7 @@ func TestConfigSettings(t *testing.T) {
 		"db_max_result_bytes":          512 << 10,
 		"db_max_connections":           20,
 		"db_require_tls":               1,
+		"db_accept_self_signed":        0,
 	}
 
 	if len(got) != len(want) {

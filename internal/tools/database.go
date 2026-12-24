@@ -62,6 +62,10 @@ type DatabaseConfig struct {
 	// MaxConnections caps the database connections open at once in the process;
 	// zero means 20.
 	MaxConnections int
+	// AcceptSelfSigned keeps TLS on for PostgreSQL and MySQL add-ons hosted by Clever
+	// Cloud but does not verify their certificate. The operator's setting
+	// (--db-accept-self-signed), off by default.
+	AcceptSelfSigned bool
 }
 
 func (c DatabaseConfig) runner() dbquery.Runner {
@@ -325,22 +329,22 @@ func (s *Server) queryDatabase(ctx context.Context, c *clever.UserClient, et eng
 	}
 
 	req.Conn, req.Limits = conn, s.deps.Databases.limits()
-	req.AllowPlaintext, req.AcceptSelfSigned = tlsRelaxations(c, et, conn)
+	req.AllowPlaintext, req.AcceptSelfSigned = s.tlsRelaxations(c, et, conn)
 
 	return s.runDatabase(ctx, et, mode, args.AddonID, passwords, req)
 }
 
-// tlsRelaxations returns the opt-ins that apply to this call: plain text for a Redis
-// add-on, an unverified certificate for PostgreSQL and MySQL, and only when the
-// connection ticked it and, for the certificate, the add-on is on a Clever Cloud host.
-func tlsRelaxations(c *clever.UserClient, et engineTool, conn dbquery.Conn) (plaintext, selfSigned bool) {
-	redisPlaintext, acceptSelfSigned := c.DatabaseTLSRelaxations()
+// tlsRelaxations returns the exceptions that apply to this call: plain text for a Redis
+// add-on when the connection ticked it, an unverified certificate for PostgreSQL and
+// MySQL when the operator turned it on and the add-on is on a Clever Cloud host.
+func (s *Server) tlsRelaxations(c *clever.UserClient, et engineTool, conn dbquery.Conn) (plaintext, selfSigned bool) {
+	redisPlaintext := c.RedisPlaintextAllowed()
 
 	if et.engine == grants.EngineRedis {
 		return redisPlaintext, false
 	}
 
-	return false, acceptSelfSigned && dbquery.SelfSignedHost(conn.Host)
+	return false, s.deps.Databases.AcceptSelfSigned && dbquery.SelfSignedHost(conn.Host)
 }
 
 // dbConn builds the connection settings of the call: the add-on's own, and for a
@@ -475,7 +479,7 @@ func tlsHint(engine grants.Engine, kind dbquery.ErrorKind) string {
 	case engine == grants.EngineRedis && kind == dbquery.ErrorKindTLSNotSupported:
 		return `. If the user accepts that this add-on's traffic is not encrypted, they can reconnect this connector and tick "Allow plain text for Redis" in the Databases block`
 	case engine != grants.EngineRedis && slices.Contains(certificateKinds, kind):
-		return `. If the user accepts that the server's identity is not checked, they can reconnect this connector and tick "Accept self-signed certificates" in the Databases block`
+		return `. Clever Cloud serves certificates this server cannot verify; only the operator of this server can allow them (setting DB_ACCEPT_SELF_SIGNED=true), a connection cannot`
 	default:
 		return ""
 	}

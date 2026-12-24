@@ -112,10 +112,6 @@ type Grant struct {
 	// RedisPlaintext lets a Redis add-on that offers no TLS be queried in plain text.
 	// Only meaningful with RedisRead; the connection's opt-in, off by default.
 	RedisPlaintext bool
-	// AcceptSelfSigned keeps TLS on for PostgreSQL and MySQL but does not verify the
-	// add-on's certificate (Clever Cloud add-on hosts only). Only meaningful with a
-	// PostgreSQL or MySQL read switch; the connection's opt-in, off by default.
-	AcceptSelfSigned bool
 	// S3ListEnabled allows ClassS3List operations: the buckets and objects of a
 	// selected Cellar add-on can be listed.
 	S3ListEnabled bool

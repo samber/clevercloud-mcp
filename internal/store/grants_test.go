@@ -717,7 +717,7 @@ func TestSaveGrant_DatabaseSwitches(t *testing.T) {
 	}
 }
 
-func TestSaveGrant_TLSRelaxSwitches(t *testing.T) {
+func TestSaveGrant_RedisPlaintextSwitch(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -725,9 +725,8 @@ func TestSaveGrant_TLSRelaxSwitches(t *testing.T) {
 	uid := newGrantUser(t, s, "u-tls-relax")
 
 	g := sampleGrant(uid, "c1")
-	g.SetDatabase(grants.EnginePostgreSQL, true, false)
 	g.SetDatabase(grants.EngineRedis, true, false)
-	g.AcceptSelfSigned, g.RedisPlaintext = true, true
+	g.RedisPlaintext = true
 
 	if err := s.SaveGrant(ctx, g); err != nil {
 		t.Fatalf("SaveGrant: %v", err)
@@ -738,8 +737,8 @@ func TestSaveGrant_TLSRelaxSwitches(t *testing.T) {
 		t.Fatalf("GrantFor: %v", err)
 	}
 
-	if !got.AcceptSelfSigned || !got.RedisPlaintext {
-		t.Fatalf("switches = %v/%v, want both on", got.AcceptSelfSigned, got.RedisPlaintext)
+	if !got.RedisPlaintext {
+		t.Fatalf("RedisPlaintext = false, want on")
 	}
 
 	// A replace without them turns them off.
@@ -751,14 +750,14 @@ func TestSaveGrant_TLSRelaxSwitches(t *testing.T) {
 		t.Fatalf("GrantFor: %v", err)
 	}
 
-	if got.AcceptSelfSigned || got.RedisPlaintext {
-		t.Fatalf("switches after replace = %v/%v, want both off", got.AcceptSelfSigned, got.RedisPlaintext)
+	if got.RedisPlaintext {
+		t.Fatalf("RedisPlaintext after replace = true, want off")
 	}
 }
 
 // The store refuses a relaxation that has no engine switch behind it: the
 // database's own CHECKs, not only the selection page, keep the pair valid.
-func TestSaveGrant_TLSRelaxNeedsItsEngine(t *testing.T) {
+func TestSaveGrant_RedisPlaintextNeedsRedis(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -766,8 +765,7 @@ func TestSaveGrant_TLSRelaxNeedsItsEngine(t *testing.T) {
 	uid := newGrantUser(t, s, "u-tls-relax-orphan")
 
 	for name, mutate := range map[string]func(*grants.Grant){
-		"plaintext without redis":    func(g *grants.Grant) { g.RedisPlaintext = true },
-		"self-signed without sql db": func(g *grants.Grant) { g.AcceptSelfSigned = true },
+		"plaintext without redis": func(g *grants.Grant) { g.RedisPlaintext = true },
 	} {
 		g := sampleGrant(uid, "c-"+name)
 		mutate(&g)

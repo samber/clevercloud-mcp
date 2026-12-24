@@ -588,7 +588,7 @@ func (h *harness) listedTools() []string {
 // ccHost is an add-on host of Clever Cloud, the only kind the self-signed switch applies to.
 const ccHost = "abc123-postgresql.services.clever-cloud.com"
 
-func tlsRelaxHarness(t *testing.T, mutate func(*grants.Grant), host string) (*harness, *fakeRunner) {
+func tlsRelaxHarness(t *testing.T, mutate func(*grants.Grant), selfSigned bool, host string) (*harness, *fakeRunner) {
 	t.Helper()
 
 	runner := &fakeRunner{result: oneRowResult()}
@@ -607,10 +607,10 @@ func tlsRelaxHarness(t *testing.T, mutate func(*grants.Grant), host string) (*ha
 		}
 	}
 
-	return dbHarness(t, g, runner, withFixture(fixture)), runner
+	return dbHarness(t, g, runner, withFixture(fixture), func(c *harnessConfig) { c.deps.Databases.AcceptSelfSigned = selfSigned }), runner
 }
 
-func TestQueryDatabases_TheSelfSignedSwitchReachesTheRunnerOnlyForCleverCloudHosts(t *testing.T) {
+func TestQueryDatabases_TheSelfSignedSettingReachesTheRunnerOnlyForCleverCloudHosts(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -626,7 +626,7 @@ func TestQueryDatabases_TheSelfSignedSwitchReachesTheRunnerOnlyForCleverCloudHos
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			h, runner := tlsRelaxHarness(t, func(g *grants.Grant) { g.AcceptSelfSigned = tc.on }, tc.host)
+			h, runner := tlsRelaxHarness(t, func(*grants.Grant) {}, tc.on, tc.host)
 
 			h.ok(toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil), nil)
 			h.ok(toolQueryMySQL, sqlArgs(addonMySQL, "SELECT 1", nil), nil)
@@ -645,7 +645,7 @@ func TestQueryRedis_ThePlaintextSwitchReachesTheRunnerOnlyWhenOn(t *testing.T) {
 	t.Parallel()
 
 	for _, on := range []bool{false, true} {
-		h, runner := tlsRelaxHarness(t, func(g *grants.Grant) { g.RedisPlaintext = on }, ccHost)
+		h, runner := tlsRelaxHarness(t, func(g *grants.Grant) { g.RedisPlaintext = on }, false, ccHost)
 
 		h.ok(toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, nil)
 
@@ -665,9 +665,9 @@ func TestQueryDatabases_TLSRefusalsNameTheSwitchThatAllowsThem(t *testing.T) {
 		want    string
 		notWant string
 	}{
-		{toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil), dbquery.ErrorKindTLSHostnameMismatch, "Accept self-signed certificates", "plain text"},
-		{toolQueryMySQL, sqlArgs(addonMySQL, "SELECT 1", nil), dbquery.ErrorKindTLSUnknownAuthority, "Accept self-signed certificates", "plain text"},
-		{toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, dbquery.ErrorKindTLSNotSupported, "Allow plain text for Redis", "self-signed"},
+		{toolQueryPostgreSQL, sqlArgs(addonOne, "SELECT 1", nil), dbquery.ErrorKindTLSHostnameMismatch, "DB_ACCEPT_SELF_SIGNED", "plain text"},
+		{toolQueryMySQL, sqlArgs(addonMySQL, "SELECT 1", nil), dbquery.ErrorKindTLSUnknownAuthority, "DB_ACCEPT_SELF_SIGNED", "plain text"},
+		{toolQueryRedis, obj{argOrg: orgA, argAddon: addonRedis, argCommand: []string{"PING"}}, dbquery.ErrorKindTLSNotSupported, "Allow plain text for Redis", "DB_ACCEPT_SELF_SIGNED"},
 	} {
 		runner := &fakeRunner{err: &dbquery.Error{Kind: dbquery.KindUnreachable, Message: "tls", ErrorKind: tc.kind}}
 		h := dbHarness(t, dbGrant(true, false), runner)

@@ -118,6 +118,7 @@ const (
 	flagDBMaxResultBytes    = "db-max-result-bytes"
 	flagDBMaxConnections    = "db-max-connections"
 	flagDBRequireTLS        = "db-require-tls"
+	flagDBAcceptSelfSigned  = "db-accept-self-signed"
 	flagSiteURL             = "site-url"
 	flagOpenAIAppsChallenge = "openai-apps-challenge"
 )
@@ -187,6 +188,9 @@ type Config struct {
 	DBMaxConnections int
 	// DBRequireTLS makes every database connection use TLS with a verified certificate.
 	DBRequireTLS bool
+	// DBAcceptSelfSigned keeps TLS on for PostgreSQL and MySQL add-ons on Clever Cloud hosts but does
+	// not verify their certificate: Clever Cloud serves self-signed ones. Off by default.
+	DBAcceptSelfSigned bool
 	// SiteURL is where GET / redirects; required by serve, nil for the offline commands.
 	SiteURL *url.URL
 	// OpenAIAppsChallenge is the domain-verification token served at
@@ -259,6 +263,7 @@ func (c Config) logAttrs() []slog.Attr {
 		slog.Int("db_max_result_bytes", c.DBMaxResultBytes),
 		slog.Int("db_max_connections", c.DBMaxConnections),
 		slog.Bool("db_require_tls", c.DBRequireTLS),
+		slog.Bool("db_accept_self_signed", c.DBAcceptSelfSigned),
 		slog.String("site_url", printedURL(c.SiteURL)),
 		slog.String("openai_apps_challenge", c.OpenAIAppsChallenge),
 		// A count only: an argument names a user (disconnect).
@@ -289,7 +294,7 @@ type raw struct {
 	metricsPassword, metricsPasswordFile                               string
 	healthUser, healthPassword                                         string
 	siteURL, openAIAppsChallenge                                       string
-	enableDCR, metrics, dbRequireTLS                                   bool
+	enableDCR, metrics, dbRequireTLS, dbAcceptSelfSigned               bool
 	rateLimitReads, rateLimitWrites, rateLimitGlobal                   int
 	maxInFlightRequests                                                int
 	maxInFlightStreams                                                 int
@@ -384,6 +389,7 @@ func newFlagSet(getenv func(string) string, r *raw) (*flag.FlagSet, error) {
 	integer(&r.dbMaxResultBytes, flagDBMaxResultBytes, defaultDBMaxResultBytes, "bytes of rows one database answer may hold")
 	integer(&r.dbMaxConnections, flagDBMaxConnections, defaultDBMaxConnections, "database connections open at once in the process")
 	boolean(&r.dbRequireTLS, flagDBRequireTLS, true, "require TLS with a verified certificate on every database connection")
+	boolean(&r.dbAcceptSelfSigned, flagDBAcceptSelfSigned, false, "accept the self-signed certificates of PostgreSQL and MySQL add-ons hosted by Clever Cloud (TLS stays on, the certificate is not verified)")
 	str(&r.siteURL, flagSiteURL, "", "website URL that GET / redirects to")
 	str(&r.openAIAppsChallenge, flagOpenAIAppsChallenge, "", "OpenAI domain-verification token served at /.well-known/openai-apps-challenge (empty: 404)")
 
@@ -515,6 +521,7 @@ func Load(cmd string, args []string, getenv func(string) string) (Config, error)
 		DBMaxResultBytes:      r.dbMaxResultBytes,
 		DBMaxConnections:      r.dbMaxConnections,
 		DBRequireTLS:          r.dbRequireTLS,
+		DBAcceptSelfSigned:    r.dbAcceptSelfSigned,
 		// Surrounding whitespace, such as a newline from a secret file, is cut.
 		OpenAIAppsChallenge: strings.TrimSpace(r.openAIAppsChallenge),
 		Args:                fs.Args(),

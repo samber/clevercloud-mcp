@@ -20,6 +20,7 @@ func configSettings(cfg config.Config) []obs.Setting {
 		{Name: "db_max_rows", Help: "Most rows a database tool call may return (--db-max-rows).", Value: float64(cfg.DBMaxRows)},
 		{Name: "db_max_result_bytes", Help: "Bytes of rows one database answer may hold (--db-max-result-bytes).", Value: float64(cfg.DBMaxResultBytes)},
 		{Name: "db_max_connections", Help: "Database connections open at once in the process (--db-max-connections).", Value: float64(cfg.DBMaxConnections)},
+		{Name: "db_accept_self_signed", Help: "1 when PostgreSQL and MySQL add-ons on Clever Cloud hosts are reached without certificate verification (--db-accept-self-signed), else 0.", Value: obs.Flag(cfg.DBAcceptSelfSigned)},
 		{Name: "db_require_tls", Help: "1 when database connections must use verified TLS (--db-require-tls), else 0.", Value: obs.Flag(cfg.DBRequireTLS)},
 		{Name: "dcr_enabled", Help: "1 when OAuth Dynamic Client Registration is on (--enable-dcr), else 0.", Value: obs.Flag(cfg.EnableDCR)},
 	}
