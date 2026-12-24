@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -324,8 +325,22 @@ func (s *Server) queryDatabase(ctx context.Context, c *clever.UserClient, et eng
 	}
 
 	req.Conn, req.Limits = conn, s.deps.Databases.limits()
+	req.AllowPlaintext, req.AcceptSelfSigned = tlsRelaxations(c, et, conn)
 
 	return s.runDatabase(ctx, et, mode, args.AddonID, passwords, req)
+}
+
+// tlsRelaxations returns the opt-ins that apply to this call: plain text for a Redis
+// add-on, an unverified certificate for PostgreSQL and MySQL, and only when the
+// connection ticked it and, for the certificate, the add-on is on a Clever Cloud host.
+func tlsRelaxations(c *clever.UserClient, et engineTool, conn dbquery.Conn) (plaintext, selfSigned bool) {
+	redisPlaintext, acceptSelfSigned := c.DatabaseTLSRelaxations()
+
+	if et.engine == grants.EngineRedis {
+		return redisPlaintext, false
+	}
+
+	return false, acceptSelfSigned && dbquery.SelfSignedHost(conn.Host)
 }
 
 // dbConn builds the connection settings of the call: the add-on's own, and for a
@@ -375,6 +390,7 @@ func (s *Server) runDatabase(ctx context.Context, et engineTool, mode dbquery.Mo
 		return dbOutput{}, err
 	}
 
+	s.countRelaxation(et, req)
 	s.deps.Metrics.DBConnectionStart()
 
 	defer func() {
@@ -442,7 +458,7 @@ func (s *Server) dbFailure(et engineTool, mode dbquery.Mode, addonID string, pas
 	te := &toolError{msg: msg, class: class, errType: fmt.Sprintf("%T", dbErr.Cause), refused: dbErr.Kind == dbquery.KindInvalid}
 
 	if isConnectionFailure(dbErr.Kind) {
-		te.msg = msg + " (error_kind: " + string(dbErr.Reason()) + ")"
+		te.msg = msg + tlsHint(et.engine, dbErr.Reason()) + " (error_kind: " + string(dbErr.Reason()) + ")"
 		te.db = &dbFailureInfo{
 			engine: string(et.engine), addonID: addonID, kind: dbErr.Reason(),
 			text: connectionErrorText(dbErr, passwords),
@@ -450,6 +466,24 @@ func (s *Server) dbFailure(et engineTool, mode dbquery.Mode, addonID string, pas
 	}
 
 	return te
+}
+
+// tlsHint tells the assistant which opt-in of the selection page would allow a TLS
+// refusal, so it can pass that on to the user. It names no host and no credential.
+func tlsHint(engine grants.Engine, kind dbquery.ErrorKind) string {
+	switch {
+	case engine == grants.EngineRedis && kind == dbquery.ErrorKindTLSNotSupported:
+		return `. If the user accepts that this add-on's traffic is not encrypted, they can reconnect this connector and tick "Allow plain text for Redis" in the Databases block`
+	case engine != grants.EngineRedis && slices.Contains(certificateKinds, kind):
+		return `. If the user accepts that the server's identity is not checked, they can reconnect this connector and tick "Accept self-signed certificates" in the Databases block`
+	default:
+		return ""
+	}
+}
+
+// certificateKinds are the error kinds of a certificate the server refused to trust.
+var certificateKinds = []dbquery.ErrorKind{
+	dbquery.ErrorKindTLSUnknownAuthority, dbquery.ErrorKindTLSHostnameMismatch, dbquery.ErrorKindTLSInvalidCertificate,
 }
 
 // isConnectionFailure reports whether a failure is about reaching or logging in to
@@ -488,4 +522,14 @@ func engineMessage(et engineTool, e *dbquery.Error) string {
 	b.WriteString(": " + text)
 
 	return b.String()
+}
+
+// countRelaxation records a call that runs under a TLS opt-in of its connection.
+func (s *Server) countRelaxation(et engineTool, req dbquery.Request) {
+	switch {
+	case req.AllowPlaintext:
+		s.deps.Metrics.DBTLSRelaxed(et.metric, obs.DBRelaxPlaintext)
+	case req.AcceptSelfSigned:
+		s.deps.Metrics.DBTLSRelaxed(et.metric, obs.DBRelaxSelfSigned)
+	}
 }

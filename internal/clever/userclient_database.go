@@ -258,3 +258,11 @@ func (u *UserClient) readOnlyCreate(ctx context.Context, op Op, org string, a Ad
 
 	return wire.user(), nil
 }
+
+// DatabaseTLSRelaxations returns the connection's two opt-ins to a weaker TLS rule:
+// plain text for a Redis add-on that offers no TLS, and an unverified certificate
+// for PostgreSQL and MySQL. Both are off unless the owner ticked them on the
+// selection page.
+func (u *UserClient) DatabaseTLSRelaxations() (redisPlaintext, acceptSelfSigned bool) {
+	return u.grant.RedisPlaintext, u.grant.AcceptSelfSigned
+}

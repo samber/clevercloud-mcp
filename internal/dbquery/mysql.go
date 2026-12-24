@@ -35,6 +35,9 @@ func mysqlConfig(req Request, guard *connectGuard) *mysql.Config {
 
 	if req.Limits.RequireTLS {
 		cfg.TLS = &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12, VerifyConnection: guard.tlsUp}
+		// Encrypted, certificate not verified: the connection's opt-in for the
+		// self-signed certificates of the Clever Cloud add-on hosts. Never the default.
+		cfg.TLS.InsecureSkipVerify = req.AcceptSelfSigned
 	} else {
 		cfg.TLSConfig = mysqlTLSPreferred
 	}

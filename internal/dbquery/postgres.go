@@ -51,6 +51,13 @@ func pgConfig(req Request) (*pgx.ConnConfig, error) {
 	sslmode := "prefer"
 	if req.Limits.RequireTLS {
 		sslmode = "verify-full"
+
+		if req.AcceptSelfSigned {
+			// Encrypted, certificate not verified: the connection's opt-in for the
+			// self-signed certificates of the Clever Cloud add-on hosts. "require"
+			// never falls back to plain text.
+			sslmode = "require"
+		}
 	}
 
 	u := url.URL{

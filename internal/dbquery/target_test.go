@@ -97,11 +97,27 @@ func TestWithUserKeepsTheTarget(t *testing.T) {
 func TestRedisURLWantsTLS(t *testing.T) {
 	t.Parallel()
 
-	if !RedisURLWantsTLS(map[string]string{"REDIS_URL": "rediss://h:1"}) {
+	if !RedisURLWantsTLS(map[string]string{envRedisURL: "rediss://h:1"}) {
 		t.Fatal("rediss must want TLS")
 	}
 
-	if RedisURLWantsTLS(map[string]string{"REDIS_URL": "redis://h:1"}) {
+	if RedisURLWantsTLS(map[string]string{envRedisURL: "redis://h:1"}) {
 		t.Fatal("redis must not")
 	}
+}
+
+func TestTargetRedisRemembersWhetherTheAddonAsksForTLS(t *testing.T) {
+	t.Parallel()
+
+	plain, err := Target(grants.EngineRedis, map[string]string{"REDIS_HOST": "h", "REDIS_PORT": "1", "REDIS_URL": "redis://:pw@h:1"})
+	require.NoError(t, err)
+	assert.False(t, plain.TLSOffered)
+
+	noURL, err := Target(grants.EngineRedis, map[string]string{"REDIS_HOST": "h", "REDIS_PORT": "1"})
+	require.NoError(t, err)
+	assert.False(t, noURL.TLSOffered)
+
+	secure, err := Target(grants.EngineRedis, map[string]string{"REDIS_HOST": "h", "REDIS_PORT": "1", "REDIS_URL": "rediss://:pw@h:1"})
+	require.NoError(t, err)
+	assert.True(t, secure.TLSOffered)
 }

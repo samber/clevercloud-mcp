@@ -96,6 +96,10 @@ func exerciseDatabases(m *Metrics) {
 		for _, reason := range DBRefusals {
 			m.DBRefused(engine, reason)
 		}
+
+		for _, relaxation := range DBRelaxations {
+			m.DBTLSRelaxed(engine, relaxation)
+		}
 	}
 
 	m.DBConnectionStart()

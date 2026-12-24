@@ -252,6 +252,7 @@ func checkOwnedValues(t *testing.T, documented map[string]docMetric) {
 		"clevercloud_mcp_db_queries_total":             {labelEngine: DBEngines, labelMode: DBModes, labelResult: DBResults},
 		"clevercloud_mcp_db_query_duration_seconds":    {labelEngine: DBEngines},
 		"clevercloud_mcp_db_refused_total":             {labelEngine: DBEngines, labelReason: DBRefusals},
+		"clevercloud_mcp_db_tls_relaxed_total":         {labelEngine: DBEngines, labelRelaxation: DBRelaxations},
 		"clevercloud_mcp_active_users":                 {labelWindow: ActiveWindows},
 		"clevercloud_mcp_mcp_clients":                  {labelSource: ClientSources},
 		"clevercloud_mcp_job_runs_total":               {labelJob: JobNames, labelResult: JobResults},

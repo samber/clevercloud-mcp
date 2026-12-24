@@ -38,7 +38,7 @@ func redisOptions(req Request) *redis.Options {
 		DisableIdentity: true,
 	}
 
-	if req.Limits.RequireTLS {
+	if req.Limits.RequireTLS && !plaintextRedis(req) {
 		opts.TLSConfig = &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
 		// Our own dialer ends a silent server at the handshake bound; one attempt:
 		// the client's default of 5 would hold the call for five bounds.

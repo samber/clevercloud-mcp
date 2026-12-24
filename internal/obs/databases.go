@@ -71,12 +71,31 @@ const (
 	SwitchMySQLWrite    = "mysql_write"
 	SwitchRedisRead     = "redis_read"
 	SwitchRedisWrite    = "redis_write"
+	// SwitchRedisPlaintext is the opt-in to plain text for a Redis add-on without TLS.
+	SwitchRedisPlaintext = "redis_plaintext"
+	// SwitchAcceptSelfSigned is the opt-in to an unverified certificate on PostgreSQL and MySQL.
+	SwitchAcceptSelfSigned = "accept_self_signed"
 )
 
 // DatabaseSwitches lists the database values of the switch label.
 var DatabaseSwitches = []string{
 	SwitchPostgresRead, SwitchPostgresWrite, SwitchMySQLRead, SwitchMySQLWrite, SwitchRedisRead, SwitchRedisWrite,
+	SwitchRedisPlaintext, SwitchAcceptSelfSigned,
 }
+
+// Values of the relaxation label of db_tls_relaxed_total.
+const (
+	// DBRelaxPlaintext is a Redis call that ran without TLS.
+	DBRelaxPlaintext = "plaintext"
+	// DBRelaxSelfSigned is a PostgreSQL or MySQL call that ran with an unverified certificate.
+	DBRelaxSelfSigned = "self_signed"
+)
+
+// DBRelaxations lists the values of the relaxation label.
+var DBRelaxations = []string{DBRelaxPlaintext, DBRelaxSelfSigned}
+
+// labelRelaxation is the label of the TLS rule a call relaxed.
+const labelRelaxation = "relaxation"
 
 // dbDurationBuckets cover a connect plus one statement: a few ms to the 15 s default timeout.
 var dbDurationBuckets = []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20}
@@ -87,6 +106,7 @@ type databaseMetrics struct {
 	duration    *prometheus.HistogramVec
 	refused     *prometheus.CounterVec
 	connections prometheus.Gauge
+	relaxed     *prometheus.CounterVec
 }
 
 func newDatabaseMetrics(reg prometheus.Registerer) databaseMetrics {
@@ -108,9 +128,13 @@ func newDatabaseMetrics(reg prometheus.Registerer) databaseMetrics {
 			Namespace: namespace, Name: "db_connections_in_flight",
 			Help: "Database connections open now, across every user.",
 		}),
+		relaxed: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: namespace, Name: "db_tls_relaxed_total",
+			Help: "Database tool calls that ran with a relaxed TLS rule the connection opted into, by engine and relaxation.",
+		}, []string{labelEngine, labelRelaxation}),
 	}
 
-	reg.MustRegister(d.queries, d.duration, d.refused, d.connections)
+	reg.MustRegister(d.queries, d.duration, d.refused, d.connections, d.relaxed)
 
 	return d
 }
@@ -150,4 +174,13 @@ func (m *Metrics) DBConnectionEnd() {
 	}
 
 	m.d.connections.Dec()
+}
+
+// DBTLSRelaxed records a database call that ran with a relaxed TLS rule.
+func (m *Metrics) DBTLSRelaxed(engine, relaxation string) {
+	if m == nil {
+		return
+	}
+
+	m.d.relaxed.WithLabelValues(engine, relaxation).Inc()
 }

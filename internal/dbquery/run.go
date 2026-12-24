@@ -57,6 +57,7 @@ func (Default) Run(ctx context.Context, req Request) (Result, error) {
 		res.Notices = []string{}
 	}
 
+	res.Notices = append(relaxNotices(req), res.Notices...)
 	res.Summary = summary(res)
 
 	return res, nil
@@ -73,8 +74,16 @@ func Validate(req Request) error {
 
 	switch req.Engine {
 	case grants.EnginePostgreSQL, grants.EngineMySQL:
+		if req.AllowPlaintext {
+			return invalid(msgPlaintextRedisOnly)
+		}
+
 		return checkSQLRequest(req)
 	case grants.EngineRedis:
+		if req.AcceptSelfSigned {
+			return invalid(msgSelfSignedSQLOnly)
+		}
+
 		_, err := checkRedis(req.Args, req.Mode)
 
 		return err
@@ -93,6 +102,10 @@ func checkRequest(req Request) error {
 
 	if req.Conn.Host == "" || req.Conn.Port == "" {
 		return invalid("the add-on's connection settings are incomplete")
+	}
+
+	if req.AcceptSelfSigned && !selfSignedHostAllowed(req.Conn.Host) {
+		return invalid(msgSelfSignedHost)
 	}
 
 	return Validate(req)

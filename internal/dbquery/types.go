@@ -92,6 +92,9 @@ type Conn struct {
 	Database string
 	// DB is the Redis logical database index.
 	DB int
+	// TLSOffered is true when the add-on's own settings ask for TLS (a rediss URL).
+	// Redis plain text is never used for such an add-on.
+	TLSOffered bool
 }
 
 // String implements fmt.Stringer.
@@ -114,6 +117,13 @@ type Request struct {
 	// Rows is how many rows the caller wants, at most Limits.MaxRows; zero means DefaultMaxRows.
 	Rows   int
 	Limits Limits
+	// AllowPlaintext lets a Redis add-on that offers no TLS be reached in plain
+	// text. It is the connection's opt-in (grant switch), refused for any other engine.
+	AllowPlaintext bool
+	// AcceptSelfSigned keeps TLS on for PostgreSQL and MySQL but does not verify the
+	// certificate chain or the host name. It is the connection's opt-in (grant
+	// switch), refused for Redis and for any host outside the Clever Cloud add-on domain.
+	AcceptSelfSigned bool
 }
 
 // Column describes one column of a result.

@@ -233,7 +233,7 @@ func TestRun_RefusesTheCertificatesCleverCloudServes(t *testing.T) {
 
 			req := Request{
 				Engine: c.engine, Mode: ModeRead, Query: probeQuery, Limits: DefaultLimits(),
-				Conn: Conn{Host: "localhost", Port: port, User: "u", Password: "pw", Database: "d"},
+				Conn: Conn{Host: localhostName, Port: port, User: "u", Password: "pw", Database: "d"},
 			}
 
 			_, err := Default{}.Run(t.Context(), req)

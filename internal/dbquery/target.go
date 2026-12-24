@@ -88,6 +88,8 @@ func redisTarget(env map[string]string) (Conn, error) {
 		fillFromURL(&c, u)
 	}
 
+	c.TLSOffered = RedisURLWantsTLS(env)
+
 	if c.Port == "" {
 		c.Port = redisDefaultPort
 	}

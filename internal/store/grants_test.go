@@ -716,3 +716,64 @@ func TestSaveGrant_DatabaseSwitches(t *testing.T) {
 		t.Fatal("SaveGrant accepted a write switch without its read switch")
 	}
 }
+
+func TestSaveGrant_TLSRelaxSwitches(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u-tls-relax")
+
+	g := sampleGrant(uid, "c1")
+	g.SetDatabase(grants.EnginePostgreSQL, true, false)
+	g.SetDatabase(grants.EngineRedis, true, false)
+	g.AcceptSelfSigned, g.RedisPlaintext = true, true
+
+	if err := s.SaveGrant(ctx, g); err != nil {
+		t.Fatalf("SaveGrant: %v", err)
+	}
+
+	got, err := s.GrantFor(ctx, uid, "c1")
+	if err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if !got.AcceptSelfSigned || !got.RedisPlaintext {
+		t.Fatalf("switches = %v/%v, want both on", got.AcceptSelfSigned, got.RedisPlaintext)
+	}
+
+	// A replace without them turns them off.
+	if err := s.SaveGrant(ctx, sampleGrant(uid, "c1")); err != nil {
+		t.Fatalf("SaveGrant replace: %v", err)
+	}
+
+	if got, err = s.GrantFor(ctx, uid, "c1"); err != nil {
+		t.Fatalf("GrantFor: %v", err)
+	}
+
+	if got.AcceptSelfSigned || got.RedisPlaintext {
+		t.Fatalf("switches after replace = %v/%v, want both off", got.AcceptSelfSigned, got.RedisPlaintext)
+	}
+}
+
+// The store refuses a relaxation that has no engine switch behind it: the
+// database's own CHECKs, not only the selection page, keep the pair valid.
+func TestSaveGrant_TLSRelaxNeedsItsEngine(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := openTemp(t)
+	uid := newGrantUser(t, s, "u-tls-relax-orphan")
+
+	for name, mutate := range map[string]func(*grants.Grant){
+		"plaintext without redis":    func(g *grants.Grant) { g.RedisPlaintext = true },
+		"self-signed without sql db": func(g *grants.Grant) { g.AcceptSelfSigned = true },
+	} {
+		g := sampleGrant(uid, "c-"+name)
+		mutate(&g)
+
+		if err := s.SaveGrant(ctx, g); err == nil {
+			t.Fatalf("%s: SaveGrant accepted it", name)
+		}
+	}
+}
