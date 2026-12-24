@@ -311,7 +311,7 @@ func TestManage_CatalogReadsDecode(t *testing.T) {
 	providers, err := u.AddonProviders(ctx)
 	expectEqual(t, "providers", mustRead(t, providers, err), []clever.AddonProvider{{
 		ID: providerPostgres, Name: "PostgreSQL", Description: "Managed PostgreSQL", Status: "RELEASE",
-		Regions: []string{zoneParis}, Plans: []clever.AddonPlan{{ID: "plan_dev", Name: "DEV"}},
+		Regions: []string{zoneParis}, Plans: []clever.AddonPlan{{ID: "plan_dev", Name: "DEV"}, {ID: "plan_pro", Name: "PRO", Price: 12.5}},
 	}})
 
 	flavors, err := u.Flavors(ctx)

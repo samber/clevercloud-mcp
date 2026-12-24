@@ -152,6 +152,42 @@ func TestCreateAddons_CreatesWithACatalogPlan(t *testing.T) {
 	}
 }
 
+// TestCreateAddons_BillingNoteFollowsThePrice: the answer tells the assistant the
+// add-on is billed only when its plan costs something, and says a free plan is free.
+func TestCreateAddons_BillingNoteFollowsThePrice(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, plan  string
+		wantNote    string
+		forbiddenIn string
+	}{
+		{"free plan", "plan_dev", "free", "billed"},
+		{"priced plan", "plan_pro", "billed from now on", "is free"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t, withGrant(everythingOn()), withOnlyTools(toolCreateAddons))
+
+			var out obj
+
+			h.ok(toolCreateAddons, items(obj{argOrg: orgA, "name": "db", "provider_id": testProvider, "plan": tc.plan, "region": testZoneID}), &out)
+
+			note := asString(out["note"])
+			if !strings.Contains(note, tc.wantNote) {
+				t.Errorf("note = %q, want it to contain %q", note, tc.wantNote)
+			}
+
+			if strings.Contains(note, tc.forbiddenIn) {
+				t.Errorf("note = %q, must not contain %q", note, tc.forbiddenIn)
+			}
+		})
+	}
+}
+
 func TestCreateAndDelete_HiddenWithoutTheirSwitches(t *testing.T) {
 	t.Parallel()
 

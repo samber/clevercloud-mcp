@@ -244,7 +244,10 @@ func (c *call) handleCatalog() {
 			"canUpgrade":   true,
 			"regions":      []any{zoneID},
 			"features":     []any{},
-			"plans":        []any{map[string]any{"id": "plan_dev", keyName: "DEV", keyPrice: 0.0, "zones": []any{zoneID}, "features": []any{}}},
+			"plans": []any{
+				map[string]any{"id": "plan_dev", keyName: "DEV", keyPrice: 0.0, "zones": []any{zoneID}, "features": []any{}},
+				map[string]any{"id": "plan_pro", keyName: "PRO", keyPrice: 12.5, "zones": []any{zoneID}, "features": []any{}},
+			},
 		}})
 	case "list_flavors":
 		writeJSON(c.w, http.StatusOK, []any{flavorView()})

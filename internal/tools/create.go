@@ -259,6 +259,41 @@ type createAddonItem struct {
 	AcceptMonthlyCostEUR *float64          `json:"accept_monthly_cost_eur,omitempty" jsonschema:"the monthly cost in EUR the user agreed to; needed only when the plan costs more than 100"`
 }
 
+// Add-on answer notes. Billing is mentioned only for a plan that costs something.
+const (
+	addonLinkNote   = "Link it to an application in the Clever Cloud console, or read its connection settings with list_env on the add-on's application once linked."
+	addonBilledNote = "A new add-on is billed from now on. "
+	addonFreeNote   = "The plan of a new add-on is free (0 EUR per month). "
+)
+
+// addonNote words the answer of create_addons from the plans of the items that
+// were created: billing is stated for a priced plan, a free plan is said to be
+// free, and a call that created nothing says neither.
+func addonNote(results []batchResult) string {
+	var billed, free bool
+
+	for _, r := range results {
+		switch {
+		case r.billable == nil:
+		case *r.billable:
+			billed = true
+		default:
+			free = true
+		}
+	}
+
+	note := batchSummaryNote
+
+	switch {
+	case billed:
+		note += addonBilledNote
+	case free:
+		note += addonFreeNote
+	}
+
+	return note + addonLinkNote
+}
+
 type createAddonsInput struct {
 	Items []createAddonItem `json:"items" jsonschema:"the add-ons to create, at most 5"`
 }
@@ -270,8 +305,9 @@ func (it createAddonItem) valid() bool {
 }
 
 var createAddonBatch = batchTool[createAddonItem]{
-	verb: "created",
-	note: batchSummaryNote + "A new add-on is billed from now on. Link it to an application in the Clever Cloud console, or read its connection settings with list_env on the add-on's application once linked.",
+	verb:    "created",
+	note:    batchSummaryNote + addonLinkNote,
+	noteFor: addonNote,
 	badInput: fmt.Sprintf(
 		`invalid input: give %d to %d items, each with organisation_id, name, provider_id, plan and region from the catalog tools; example: %s`,
 		minBatchItems, maxCreateItems, exampleCreateAddon),
@@ -329,9 +365,12 @@ func (s *Server) createAddons(ctx context.Context, c *clever.UserClient, in crea
 			return batchResult{}, err
 		}
 
+		priced := price > 0
+
 		return batchResult{
 			ID: clean(created.ID), Name: clean(created.Name),
-			Warning: s.joinSelection(ctx, grants.KindAddon, created.ID),
+			Warning:  s.joinSelection(ctx, grants.KindAddon, created.ID),
+			billable: &priced,
 		}, nil
 	})
 }
