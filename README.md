@@ -21,6 +21,7 @@ Clever Cloud MCP is an independent open source project. It uses the Clever Cloud
 
 - [Google Contacts MCP](https://google-contacts-mcp.samber.dev): Search, create, enrich and label your Google Contacts
 - [Google Meet MCP](https://google-meet-mcp.samber.dev): Ask about your Google Meet meetings: transcripts, smart notes, decisions
+- [Google Search Console MCP](https://google-search-console-mcp.samber.dev): Ask why your Google traffic moved, check indexing, manage sitemaps
 - [Tesla Companion MCP](https://tesla-mcp.samber.dev): Read your Tesla battery, charging, location and Powerwall data, read-only
 - [Trakt MCP](https://trakt-mcp.samber.dev): Browse Trakt's catalog and manage your watchlist, history, ratings and lists
 - [WhatsApp MCP](https://whatsapp-mcp.samber.dev): Read your WhatsApp chats and, when enabled, send messages through a linked device
