@@ -126,7 +126,7 @@ Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-
 ## CI and automation
 
 - `.github/workflows/test.yml`: push to `main` and PRs; matrix Go `go.mod` + `stable`; checks the generated Clever Cloud client offline (`go generate` + `git diff`), then `make build`, `make test`, `make coverage`, Codecov upload.
-- `.github/workflows/deploy.yml`: push to `main`, original repository only (never forks); deploys to Clever Cloud with `clever-tools@latest` through `npx` (secrets `CLEVER_TOKEN` and `CLEVER_SECRET`, variable `CLEVER_APP_ID`).
+- `.github/workflows/deploy.yml`: push to `main` or manual dispatch, original repository only (never forks); deploys to Clever Cloud with `clever-tools@latest` through `npx` (secrets `CLEVER_TOKEN` and `CLEVER_SECRET`, variable `CLEVER_APP_ID`).
 - `.github/workflows/site.yml`: push to `main` and PRs touching `site/**`, the workflow or `internal/tools/*.go`; runs the site gates in `site/` (`npm ci`, `check`, `build`, `test`, `verify`), telemetry off.
 - `.github/workflows/spec-drift.yml`: weekly cron + manual; reruns `make generate` against Clever Cloud's live OpenAPI file, fails on diff. Never on PRs.
 - `.github/workflows/lint.yml`: push to `main`, PRs, weekly cron, manual; `golangci-lint-action` with `.golangci.yml` on Go `stable`, 120 s timeout (`make lint`: 60 s). Linter version not pinned.
