@@ -611,3 +611,20 @@ func TestLimiter_BurstIsThePerMinuteCount(t *testing.T) {
 		t.Errorf("Burst = %d reads, %d writes; want 7 and 3", l.Burst(false), l.Burst(true))
 	}
 }
+
+func TestWithClock_FrozenClockNeverRefills(t *testing.T) {
+	t.Parallel()
+
+	clock := newFakeClock()
+	l := New(2, 2, WithClock(clock.Now))
+
+	spend(t, l, "u", false, 2)
+
+	if ok, _ := l.Allow("u", false); ok {
+		t.Fatal("bucket refilled while the clock stood still")
+	}
+
+	// A minute later the bucket is full again.
+	clock.Advance(time.Minute)
+	spend(t, l, "u", false, 2)
+}

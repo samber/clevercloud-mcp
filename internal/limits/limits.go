@@ -78,6 +78,14 @@ func WithGlobal(perMin int) Option {
 	}
 }
 
+// WithClock replaces the clock the buckets read. A test that counts the tokens
+// a call spent freezes it, so a slow machine cannot refill a token mid-count.
+func WithClock(now func() time.Time) Option {
+	return func(l *Limiter) {
+		l.now = now
+	}
+}
+
 // New builds a Limiter allowing readsPerMin reads and writesPerMin writes per
 // user per minute. Both must be positive; config validates them, so a
 // non-positive value is a programming error and panics.

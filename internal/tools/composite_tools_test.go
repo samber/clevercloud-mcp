@@ -576,7 +576,12 @@ func compositeCost(t *testing.T, fx []clevertest.Org, tool string, args obj) (to
 
 	const budget = 64
 
-	h := newHarness(t, withFixture(fx), withOnlyTools(tool, toolListOrganisations), withLimiter(limits.New(budget, testRateBudget)))
+	// The clock stands still: at 64 reads a minute a token comes back every
+	// 0.94 s, so a slow call would refill one and the count would read short.
+	frozen := time.Now()
+	lim := limits.New(budget, testRateBudget, limits.WithClock(func() time.Time { return frozen }))
+
+	h := newHarness(t, withFixture(fx), withOnlyTools(tool, toolListOrganisations), withLimiter(lim))
 	h.ok(tool, args, nil)
 
 	requests = len(h.fake.Requests())
