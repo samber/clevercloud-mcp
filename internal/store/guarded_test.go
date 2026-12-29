@@ -30,7 +30,7 @@ func newGuardedFixture(t *testing.T) *guardedFixture {
 
 	f := &guardedFixture{touchFixture: newTouchFixture(t), token: guardedToken}
 
-	u, err := f.s.UpsertUser(context.Background(), "user_guarded")
+	u, err := f.s.UpsertUser(context.Background(), "user_guarded", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestInactiveUsers_ListsOnlyUsersBeforeTheCutoff(t *testing.T) {
 
 	f.at(guardedAgo)
 
-	fresh, err := f.s.UpsertUser(ctx, "user_fresh")
+	fresh, err := f.s.UpsertUser(ctx, "user_fresh", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestDeleteUserIfInactive_KeepsWhoReturned(t *testing.T) {
 	f.at(guardedAgo)
 
 	// The sign-in marks the user seen now and stores a new token.
-	if _, err := f.s.UpsertUser(ctx, f.user.CleverID); err != nil {
+	if _, err := f.s.UpsertUser(ctx, f.user.CleverID, ""); err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
 
@@ -200,7 +200,7 @@ func TestDeleteUserIfInactive_UserWithoutTokenNeedsEmptyExpectation(t *testing.T
 	ctx := context.Background()
 	s := newTouchFixture(t)
 
-	u, err := s.s.UpsertUser(ctx, "user_no_token")
+	u, err := s.s.UpsertUser(ctx, "user_no_token", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}

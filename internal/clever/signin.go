@@ -41,10 +41,11 @@ var (
 	opRevokeToken  = mustOp("revoke_token")
 )
 
-// Self is the signed-in user. The email is deliberately not kept.
+// Self is the signed-in user. The email is kept only to name the user in log lines.
 type Self struct {
-	ID   string `json:"id"`
-	Name string `json:"name"` // empty until the user sets a display name.
+	ID    string `json:"id"`
+	Name  string `json:"name"` // empty until the user sets a display name.
+	Email string `json:"email"`
 }
 
 // Resource is the id and name of an application or an add-on.

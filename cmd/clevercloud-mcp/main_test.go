@@ -158,7 +158,7 @@ func seedUser(ctx context.Context, t *testing.T, dbPath, keys string, cred cleve
 		t.Fatalf("store.Open: %v", err)
 	}
 
-	u, err := st.UpsertUser(ctx, testCleverID)
+	u, err := st.UpsertUser(ctx, testCleverID, "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -425,7 +425,7 @@ func newDisconnectFixture(ctx context.Context, t *testing.T, withToken bool, rev
 	fake := clevertest.New(t)
 	cred := fake.AddUser(testCleverID, nil)
 
-	u, err := st.UpsertUser(ctx, testCleverID)
+	u, err := st.UpsertUser(ctx, testCleverID, "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}

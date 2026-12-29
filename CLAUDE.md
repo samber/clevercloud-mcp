@@ -162,6 +162,7 @@ Other `make` targets: `build` (compiles every package, writes `dist/clevercloud-
 - Env vars unprefixed (`--db-path` -> `DB_PATH`). Secrets env only: `ENCRYPTION_KEYS`, `CLEVER_CONSUMER_SECRET`.
 - Never log tokens, token secrets, the consumer secret, stats tokens, codes, request URLs or Clever Cloud response bodies.
   - Secret-holding types print `[redacted]` in `String`, `GoString`, `LogValue` (`config.Config`), tested with `%v`, `%+v`, `%#v`, slog. `config.Config` prints only the count of positional args.
+- A log line that carries `user_id` also carries `user`, the human-readable label (the e-mail address of the Clever Cloud account, `users.email`, saved at sign-in from `/v2/self`; the Clever Cloud user id until the user next signs in), added by `obs.UserLabeler` (`internal/obs/userlabel.go`) from an in-memory map the store keeps (`Store.UserLabel`, `internal/store/labels.go`); the lookup never touches the database, because a log line may be written while a transaction holds its single connection. Change what the label shows in `userLabel` only. Never put the label in a metric label or a tool result.
 - Never log tool arguments or results above `debug`. Results of `ClassSecret` tools and `SensitiveOutput` tools (`get_logs`) are never logged, even at debug.
 - Log a failed Clever Cloud call with `clever.ErrorAttr(err)`: kind, status, cause only.
 - Branch on `*clever.Error` `Kind` and on `grants` errors with `errors.Is`, never on messages.

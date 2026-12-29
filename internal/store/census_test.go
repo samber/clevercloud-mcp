@@ -31,7 +31,7 @@ func TestCensus(t *testing.T) {
 	}
 
 	for clever, at := range seen {
-		u, err := s.UpsertUser(ctx, clever)
+		u, err := s.UpsertUser(ctx, clever, "")
 		if err != nil {
 			t.Fatalf("UpsertUser: %v", err)
 		}

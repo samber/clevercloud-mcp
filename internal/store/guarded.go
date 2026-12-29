@@ -13,7 +13,7 @@ import (
 func (s *Store) InactiveUsers(ctx context.Context, before time.Time) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx,
 		// Literal column list (same order as userColumns): no string concatenation in SQL.
-		`SELECT id, clever_id, created_at, last_seen_at FROM users WHERE last_seen_at < ? ORDER BY last_seen_at`, before.Unix())
+		`SELECT id, clever_id, created_at, last_seen_at, email FROM users WHERE last_seen_at < ? ORDER BY last_seen_at`, before.Unix())
 	if err != nil {
 		return nil, fmt.Errorf("store: inactive users: %w", err)
 	}
@@ -153,6 +153,7 @@ func (s *Store) deleteUserIf(ctx context.Context, userID string, expectedToken *
 	}
 
 	s.forgetTouch(userID)
+	s.retireUser(userID)
 
 	return true, nil
 }

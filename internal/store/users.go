@@ -17,12 +17,14 @@ const (
 )
 
 // userColumns is the column list scanned by scanUser, in order.
-const userColumns = `id, clever_id, created_at, last_seen_at`
+const userColumns = `id, clever_id, created_at, last_seen_at, email`
 
 // User is a person who connected their Clever Cloud account. ID is our own id;
-// it keys every per-user row, while CleverID is Clever Cloud's user id.
+// it keys every per-user row, while CleverID is Clever Cloud's user id. Email
+// is the account's address, normalised; it only names the user in log lines
+// and is empty until the next sign-in.
 type User struct {
-	ID, CleverID          string
+	ID, CleverID, Email   string
 	CreatedAt, LastSeenAt time.Time
 }
 
@@ -41,7 +43,7 @@ func scanUser(row rowScanner) (User, error) {
 		u                 User
 		created, lastSeen int64
 	)
-	if err := row.Scan(&u.ID, &u.CleverID, &created, &lastSeen); err != nil {
+	if err := row.Scan(&u.ID, &u.CleverID, &created, &lastSeen, &u.Email); err != nil {
 		return User{}, err
 	}
 
@@ -50,6 +52,9 @@ func scanUser(row rowScanner) (User, error) {
 
 	return u, nil
 }
+
+// NormalizeEmail trims and lowercases an e-mail address, the form stored and logged.
+func NormalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
 func newUserID() (string, error) {
 	b := make([]byte, userIDBytes)
@@ -61,9 +66,12 @@ func newUserID() (string, error) {
 }
 
 // UpsertUser creates the user for a Clever Cloud user id, keeping our user id
-// if it exists. Both cases mark the user as seen now.
-func (s *Store) UpsertUser(ctx context.Context, cleverID string) (User, error) {
+// if it exists. Both cases mark the user as seen now and record the account
+// e-mail address (trimmed and lowercased); an empty email keeps the stored one.
+func (s *Store) UpsertUser(ctx context.Context, cleverID, email string) (User, error) {
 	cleverID = strings.TrimSpace(cleverID)
+	email = NormalizeEmail(email)
+
 	if cleverID == "" {
 		return User{}, errors.New("store: empty clever id")
 	}
@@ -76,14 +84,17 @@ func (s *Store) UpsertUser(ctx context.Context, cleverID string) (User, error) {
 	now := s.now().Unix()
 
 	u, err := scanUser(s.db.QueryRowContext(ctx, `
-		INSERT INTO users (id, clever_id, created_at, last_seen_at)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT (clever_id) DO UPDATE SET last_seen_at = excluded.last_seen_at
+		INSERT INTO users (id, clever_id, created_at, last_seen_at, email)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (clever_id) DO UPDATE SET last_seen_at = excluded.last_seen_at,
+			email = CASE WHEN excluded.email = '' THEN users.email ELSE excluded.email END
 		RETURNING `+userColumns,
-		id, cleverID, now, now))
+		id, cleverID, now, now, email))
 	if err != nil {
 		return User{}, fmt.Errorf("store: upsert user: %w", err)
 	}
+
+	s.rememberUser(u)
 
 	return u, nil
 }
@@ -365,6 +376,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) (err error) {
 	}
 
 	s.forgetTouch(userID)
+	s.retireUser(userID)
 
 	return nil
 }

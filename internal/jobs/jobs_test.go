@@ -143,7 +143,7 @@ func newFixture(t *testing.T, revokeStatus ...int) *fixture {
 	fake := clevertest.New(t)
 	cred := fake.AddUser(cleverIDWith, nil)
 
-	a, err := st.UpsertUser(ctx, cleverIDWith)
+	a, err := st.UpsertUser(ctx, cleverIDWith, "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -152,7 +152,7 @@ func newFixture(t *testing.T, revokeStatus ...int) *fixture {
 		t.Fatalf("SaveCleverToken: %v", err)
 	}
 
-	b, err := st.UpsertUser(ctx, cleverIDWithout)
+	b, err := st.UpsertUser(ctx, cleverIDWithout, "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}

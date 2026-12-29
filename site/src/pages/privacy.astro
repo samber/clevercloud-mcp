@@ -35,7 +35,10 @@ const CNIL_URL = 'https://www.cnil.fr/';
 
   <h2>What is stored</h2>
   <ul>
-    <li>Your Clever Cloud user id, with the dates your account was created and last used.</li>
+    <li>
+      Your Clever Cloud user id and the e-mail address of your Clever Cloud account, with the dates your account was
+      created and last used. The address only names you in the server's log lines.
+    </li>
     <li>Your Clever Cloud access token and its secret, encrypted. A copy of the database alone does not reveal them.</li>
     <li>
       For each connection (one per assistant), your selection: the access level, whether metrics, billing, deletions and Cellar bucket access are allowed, and the ids of
@@ -56,8 +59,8 @@ const CNIL_URL = 'https://www.cnil.fr/';
     <li>Environment values, log lines, tool arguments or results in logs at the default log level.</li>
   </ul>
   <p>
-    At the default log level, each tool call writes one log line: the tool name, an internal user id, the duration, the
-    status, the Clever Cloud HTTP status and the number of results. At that level, arguments and results are not logged,
+    At the default log level, each tool call writes one log line: the tool name, an internal user id, the e-mail address
+    of your Clever Cloud account, the duration, the status, the Clever Cloud HTTP status and the number of results. At that level, arguments and results are not logged,
     and tokens never are. To hide secrets, the server reads the environment values it will mask, keeps them in memory for
     at most 30 seconds, and writes nothing about them to disk.
   </p>
