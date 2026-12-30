@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
-
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 const (
@@ -377,7 +375,7 @@ func TestStreamRegistry(t *testing.T) {
 func TestStreams_RefusedStreamReadsNoGrant(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withDeps(func(d *Deps) { d.MaxInFlightStreams = 1 }), withLimiter(limits.New(1, 1)))
+	h := newHarness(t, withDeps(func(d *Deps) { d.MaxInFlightStreams = 1 }), withLimiter(frozenLimiter(1, 1)))
 
 	if _, got := openListen(t, h, testToken); got != streamOpen {
 		t.Fatalf("first stream = %q, want %s", got, streamOpen)

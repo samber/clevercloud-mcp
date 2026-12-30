@@ -12,7 +12,6 @@ import (
 
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 	"github.com/samber/clevercloud-mcp/internal/mask"
 )
 
@@ -466,7 +465,7 @@ func TestLogTools_RefusedWhenEverySlotIsTaken(t *testing.T) {
 			wait := &fakeWait{expire: true}
 			gate := newLogGate(1, wait.after)
 			h := newHarness(t, withOnlyTools(tc.tool, toolListOrganisations), withFixture(compositeFixture()),
-				withLogGate(gate), withLimiter(limits.New(burst, testRateBudget)))
+				withLogGate(gate), withLimiter(frozenLimiter(burst, testRateBudget)))
 
 			release, err := gate.acquire(context.Background())
 			if err != nil {

@@ -18,7 +18,6 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
 	"github.com/samber/clevercloud-mcp/internal/grants"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 const (
@@ -503,7 +502,7 @@ func TestBatch_UngrantedItemRefusesTheWholeCall(t *testing.T) {
 			g := onlyGrant([]string{tc.apps[0]}, nil)
 			g.Access = grants.AccessWrite
 
-			h := newBatchHarness(t, tc.tool, withGrant(g), withTools(testWriteTool(nil)), withLimiter(limits.New(testRateBudget, probeBudget)))
+			h := newBatchHarness(t, tc.tool, withGrant(g), withTools(testWriteTool(nil)), withLimiter(frozenLimiter(testRateBudget, probeBudget)))
 
 			// Item 0 is granted: it must not run while items 1 and 2 are refused.
 			text := h.failText(tc.tool, items(tc.item(0), tc.mk(orgA, ungranted, 1), tc.mk(orgB, appForgn, 0)))
@@ -902,7 +901,7 @@ func batchCost(t *testing.T, tc batchCase, args obj, opts ...harnessOption) (tok
 	t.Helper()
 
 	h := newBatchHarness(t, tc.tool, slices.Concat([]harnessOption{
-		withTools(testWriteTool(nil)), withLimiter(limits.New(testRateBudget, probeBudget)),
+		withTools(testWriteTool(nil)), withLimiter(frozenLimiter(testRateBudget, probeBudget)),
 	}, opts)...)
 	h.ok(tc.tool, args, nil)
 
@@ -944,7 +943,7 @@ func TestBatch_RateLimitedCallSendsNothing(t *testing.T) {
 
 			// The budget holds exactly one two-item call.
 			budget := 2*tc.perItem + tc.fixed
-			h := newBatchHarness(t, tc.tool, withLimiter(limits.New(testRateBudget, budget)))
+			h := newBatchHarness(t, tc.tool, withLimiter(frozenLimiter(testRateBudget, budget)))
 			h.ok(tc.tool, items(tc.item(0), tc.item(1)), nil)
 
 			before := len(h.fake.Requests())
@@ -969,7 +968,7 @@ func TestBatch_CallBiggerThanTheBudgetIsRefusedNotUndercharged(t *testing.T) {
 
 			// One request fewer than the two items need.
 			budget := 2*tc.perItem + tc.fixed - 1
-			h := newBatchHarness(t, tc.tool, withLimiter(limits.New(testRateBudget, budget)))
+			h := newBatchHarness(t, tc.tool, withLimiter(frozenLimiter(testRateBudget, budget)))
 
 			text := h.failText(tc.tool, items(tc.item(0), tc.item(1)))
 			if !strings.Contains(text, strconv.Itoa(budget)) || !strings.Contains(text, "items") {
@@ -1002,7 +1001,7 @@ func TestBatch_LargestCallFitsTheBudget(t *testing.T) {
 			t.Parallel()
 
 			// A bucket of exactly maxBatchTokens: the call must fit it whole.
-			h := newHarness(t, withGrant(writeAll()), withOnlyTools(tc.tool), withFixture(tc.fx), withLimiter(limits.New(testRateBudget, maxBatchTokens)))
+			h := newHarness(t, withGrant(writeAll()), withOnlyTools(tc.tool), withFixture(tc.fx), withLimiter(frozenLimiter(testRateBudget, maxBatchTokens)))
 
 			its := make([]obj, 0, tc.max)
 

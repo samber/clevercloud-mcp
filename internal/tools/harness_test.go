@@ -429,6 +429,15 @@ func withoutGrantRow() harnessOption {
 	return func(c *harnessConfig) { c.noGrantRow = true }
 }
 
+// frozenLimiter returns a limiter whose clock stands still, so a test that
+// counts the tokens a call took never sees one refill: at 64 reads a minute a
+// token comes back every 0.94 s, and a slow CI runner outlasts that.
+func frozenLimiter(readsPerMin, writesPerMin int) *limits.Limiter {
+	frozen := time.Now()
+
+	return limits.New(readsPerMin, writesPerMin, limits.WithClock(func() time.Time { return frozen }))
+}
+
 // newHarness serves the MCP endpoint over httptest with a fake Clever Cloud
 // behind real clients, metrics on a private registry and JSON logs in a buffer.
 // The default connection (testToken) holds readAll.
