@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 const (
@@ -362,7 +361,7 @@ func TestRedeploy_NoCommitArgument(t *testing.T) {
 func TestRedeploy_ChargesOneWriteTokenPerItem(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy), withLimiter(limits.New(testRateBudget, 5)))
+	h := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy), withLimiter(frozenLimiter(testRateBudget, 5)))
 
 	// Four distinct applications: duplicates are not redeployed and pay nothing.
 	h.ok(toolRedeploy, fourDistinctItems(), nil)
@@ -385,7 +384,7 @@ func TestRedeploy_MoreItemsThanTheWriteBudgetRefused(t *testing.T) {
 	// charging 3 and running 4 POSTs is not.
 	const budget = 3
 
-	h := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy), withLimiter(limits.New(testRateBudget, budget)))
+	h := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy), withLimiter(frozenLimiter(testRateBudget, budget)))
 
 	text := h.failText(toolRedeploy, fourDistinctItems())
 	if !strings.Contains(text, strconv.Itoa(budget)) || !strings.Contains(text, "items") {
@@ -397,6 +396,6 @@ func TestRedeploy_MoreItemsThanTheWriteBudgetRefused(t *testing.T) {
 	}
 
 	// Up to the budget still works (on a fresh bucket: the refused call spent a token).
-	h2 := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy), withLimiter(limits.New(testRateBudget, budget)))
+	h2 := newHarness(t, withGrant(writeAll()), withOnlyTools(toolRedeploy), withLimiter(frozenLimiter(testRateBudget, budget)))
 	h2.ok(toolRedeploy, items(item(orgA, appOne), item(orgA, appTwo), item(orgA, appOne)), nil)
 }

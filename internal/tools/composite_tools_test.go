@@ -16,7 +16,6 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
 	"github.com/samber/clevercloud-mcp/internal/grants"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 const (
@@ -576,10 +575,7 @@ func compositeCost(t *testing.T, fx []clevertest.Org, tool string, args obj) (to
 
 	const budget = 64
 
-	// The clock stands still: at 64 reads a minute a token comes back every
-	// 0.94 s, so a slow call would refill one and the count would read short.
-	frozen := time.Now()
-	lim := limits.New(budget, testRateBudget, limits.WithClock(func() time.Time { return frozen }))
+	lim := frozenLimiter(budget, testRateBudget)
 
 	h := newHarness(t, withFixture(fx), withOnlyTools(tool, toolListOrganisations), withLimiter(lim))
 	h.ok(tool, args, nil)
@@ -642,7 +638,7 @@ func TestSearchLogs_CachedScrubberCostsOnlyTheLogRead(t *testing.T) {
 		burst       = 40
 	)
 
-	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs, toolListOrganisations), withLimiter(limits.New(burst, testRateBudget)))
+	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs, toolListOrganisations), withLimiter(frozenLimiter(burst, testRateBudget)))
 
 	h.ok(toolSearchLogs, searchArgs(nil), nil)
 
@@ -679,7 +675,7 @@ func TestSearchLogs_RateLimitedBeforeAnyRequest(t *testing.T) {
 	t.Parallel()
 
 	// Burst 4: a cold search needs 3 (two environment reads and the logs).
-	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs), withLimiter(limits.New(4, testRateBudget)))
+	h := newHarness(t, withFixture(compositeFixture()), withOnlyTools(toolSearchLogs), withLimiter(frozenLimiter(4, testRateBudget)))
 
 	// First call spends the whole burst except one; the second (another
 	// application, so no cached scrubber) cannot pay.

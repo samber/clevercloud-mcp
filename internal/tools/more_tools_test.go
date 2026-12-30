@@ -14,7 +14,6 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
 	"github.com/samber/clevercloud-mcp/internal/grants"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 const (
@@ -292,7 +291,7 @@ func TestMoreTools_MalformedUpstreamAnswer(t *testing.T) {
 func moreReadCost(t *testing.T, tool string, args obj) int {
 	t.Helper()
 
-	h := newHarness(t, withFixture(moreFixture()), withOnlyTools(tool, toolListOrganisations), withLimiter(limits.New(costBudget, testRateBudget)))
+	h := newHarness(t, withFixture(moreFixture()), withOnlyTools(tool, toolListOrganisations), withLimiter(frozenLimiter(costBudget, testRateBudget)))
 
 	h.ok(tool, args, nil)
 
@@ -346,7 +345,7 @@ func TestMoreTools_FanOutRespectsTheBudget(t *testing.T) {
 
 	// Burst 3: the pipeline's token plus the two extra of the status read fit,
 	// the exposure read (three extra) is cut to what remains.
-	h := newHarness(t, withOnlyTools(toolGetApplicationStatus), withFixture(moreFixture()), withLimiter(limits.New(3, testRateBudget)))
+	h := newHarness(t, withOnlyTools(toolGetApplicationStatus), withFixture(moreFixture()), withLimiter(frozenLimiter(3, testRateBudget)))
 	h.ok(toolGetApplicationStatus, appArgs(nil), nil)
 
 	if text := h.failText(toolGetApplicationStatus, appArgs(nil)); !strings.HasPrefix(text, msgRateLimitedPrefix) {

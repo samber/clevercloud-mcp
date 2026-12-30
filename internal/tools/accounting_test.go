@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/samber/clevercloud-mcp/internal/grants"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 // costBudget is the read budget the cost probe starts from: above every
@@ -18,7 +17,7 @@ func readCost(t *testing.T, g grants.Grant, tool string, args obj) int {
 	t.Helper()
 
 	h := newHarness(t, withGrant(g), withFixture(logsFixture([]string{"x"}, []string{"y"})),
-		withOnlyTools(tool, toolListOrganisations), withLimiter(limits.New(costBudget, testRateBudget)))
+		withOnlyTools(tool, toolListOrganisations), withLimiter(frozenLimiter(costBudget, testRateBudget)))
 
 	h.ok(tool, args, nil)
 
@@ -74,7 +73,7 @@ func TestFanOutReads_PayEveryUpstreamCall(t *testing.T) {
 func TestGate_RateLimitBeforeGrantRead(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withOnlyTools(toolListOrganisations), withLimiter(limits.New(1, testRateBudget)))
+	h := newHarness(t, withOnlyTools(toolListOrganisations), withLimiter(frozenLimiter(1, testRateBudget)))
 
 	h.ok(toolListOrganisations, obj{}, nil)
 

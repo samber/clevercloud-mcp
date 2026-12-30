@@ -15,7 +15,6 @@ import (
 	"github.com/samber/clevercloud-mcp/internal/clever"
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
 	"github.com/samber/clevercloud-mcp/internal/grants"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 func TestReadOnlyConnectionDoesNotListWriteTools(t *testing.T) {
@@ -274,7 +273,7 @@ func TestErrorsNeverContainArguments(t *testing.T) {
 func TestRateLimit_ReadBucketRefuses(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withOnlyTools(toolListOrganisations), withLimiter(limits.New(2, 2)))
+	h := newHarness(t, withOnlyTools(toolListOrganisations), withLimiter(frozenLimiter(2, 2)))
 
 	h.ok(toolListOrganisations, obj{}, nil)
 	h.ok(toolListOrganisations, obj{}, nil)
@@ -338,7 +337,7 @@ func TestWriteLock_SerializesWritesOfOneUser(t *testing.T) {
 func TestWriteRateLimit_UsesWriteBucket(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, withOnlyTools(toolListOrganisations), withTools(testWriteTool(nil)), withGrant(writeAll()), withLimiter(limits.New(1000, 1)))
+	h := newHarness(t, withOnlyTools(toolListOrganisations), withTools(testWriteTool(nil)), withGrant(writeAll()), withLimiter(frozenLimiter(1000, 1)))
 
 	h.ok(toolTestWrite, obj{}, nil)
 

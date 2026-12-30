@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 const (
@@ -286,7 +285,7 @@ func TestGetLogs_ChargesTheExtraUpstreamCalls(t *testing.T) {
 	t.Run("an application read costs three", func(t *testing.T) {
 		t.Parallel()
 
-		h := newHarness(t, withFixture(logsFixture([]string{"x"}, nil)), withOnlyTools(toolGetLogs, toolListOrganisations), withLimiter(limits.New(3, testRateBudget)))
+		h := newHarness(t, withFixture(logsFixture([]string{"x"}, nil)), withOnlyTools(toolGetLogs, toolListOrganisations), withLimiter(frozenLimiter(3, testRateBudget)))
 
 		h.ok(toolGetLogs, logArgs(nil), nil)
 
@@ -298,7 +297,7 @@ func TestGetLogs_ChargesTheExtraUpstreamCalls(t *testing.T) {
 	t.Run("control: two plain reads fit", func(t *testing.T) {
 		t.Parallel()
 
-		h := newHarness(t, withOnlyTools(toolListOrganisations), withLimiter(limits.New(3, testRateBudget)))
+		h := newHarness(t, withOnlyTools(toolListOrganisations), withLimiter(frozenLimiter(3, testRateBudget)))
 
 		h.ok(toolListOrganisations, obj{}, nil)
 		h.ok(toolListOrganisations, obj{}, nil)
@@ -309,7 +308,7 @@ func TestGetLogs_ChargesTheExtraUpstreamCalls(t *testing.T) {
 	t.Run("an add-on read costs four", func(t *testing.T) {
 		t.Parallel()
 
-		h := newHarness(t, withFixture(logsFixture(nil, []string{"x"})), withOnlyTools(toolGetLogs, toolListOrganisations), withLimiter(limits.New(4, testRateBudget)))
+		h := newHarness(t, withFixture(logsFixture(nil, []string{"x"})), withOnlyTools(toolGetLogs, toolListOrganisations), withLimiter(frozenLimiter(4, testRateBudget)))
 
 		h.ok(toolGetLogs, obj{argOrg: orgA, argAddon: addonOne, argSince: logSince, argUntil: logUntil}, nil)
 
@@ -321,7 +320,7 @@ func TestGetLogs_ChargesTheExtraUpstreamCalls(t *testing.T) {
 	t.Run("a burst below the cost still works", func(t *testing.T) {
 		t.Parallel()
 
-		h := newHarness(t, withFixture(logsFixture([]string{"x"}, nil)), withOnlyTools(toolGetLogs), withLimiter(limits.New(1, testRateBudget)))
+		h := newHarness(t, withFixture(logsFixture([]string{"x"}, nil)), withOnlyTools(toolGetLogs), withLimiter(frozenLimiter(1, testRateBudget)))
 
 		h.ok(toolGetLogs, logArgs(nil), nil)
 	})

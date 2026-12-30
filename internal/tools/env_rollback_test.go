@@ -13,7 +13,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/samber/clevercloud-mcp/internal/clever/clevertest"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 const (
@@ -498,7 +497,7 @@ func TestSetEnv_GrantAndRoutingFailuresLeakNothing(t *testing.T) {
 		t.Parallel()
 
 		// The budget holds one call: the environment read and the write.
-		h := newSecretHarness(t, withLimiter(limits.New(testRateBudget, 2)))
+		h := newSecretHarness(t, withLimiter(frozenLimiter(testRateBudget, 2)))
 		h.ok(toolSetEnvVars, items(setItem(orgA, appOne, envSecretName, secretValue)), nil)
 
 		res := h.call(toolSetEnvVars, items(setItem(orgA, appOne, envSecretName, secretValue)))

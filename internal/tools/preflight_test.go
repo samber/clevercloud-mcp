@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/samber/clevercloud-mcp/internal/grants"
-	"github.com/samber/clevercloud-mcp/internal/limits"
 )
 
 // itemZero labels the first item in the refusals the unit tests build.
@@ -73,7 +72,7 @@ func TestPreflight_MixedCallIsRefusedWithNothingSentOrCharged(t *testing.T) {
 			build: func(t *testing.T) *harness {
 				t.Helper()
 
-				return newHarness(t, withGrant(writeOne), withOnlyTools(toolRedeploy), withTools(testWriteTool(nil)), withLimiter(limits.New(testRateBudget, probeBudget)))
+				return newHarness(t, withGrant(writeOne), withOnlyTools(toolRedeploy), withTools(testWriteTool(nil)), withLimiter(frozenLimiter(testRateBudget, probeBudget)))
 			},
 			tool:      toolRedeploy,
 			args:      items(item(orgA, appOne), item(orgA, appTwo)),
@@ -84,7 +83,7 @@ func TestPreflight_MixedCallIsRefusedWithNothingSentOrCharged(t *testing.T) {
 			build: func(t *testing.T) *harness {
 				t.Helper()
 
-				return newCompositeHarness(t, toolCompareEnvironments, withGrant(readOne), withLimiter(limits.New(probeBudget, testRateBudget)), withOnlyTools(toolCompareEnvironments, toolListOrganisations))
+				return newCompositeHarness(t, toolCompareEnvironments, withGrant(readOne), withLimiter(frozenLimiter(probeBudget, testRateBudget)), withOnlyTools(toolCompareEnvironments, toolListOrganisations))
 			},
 			tool: toolCompareEnvironments,
 			// The first application is granted, the second is not: it must not be read.
@@ -96,7 +95,7 @@ func TestPreflight_MixedCallIsRefusedWithNothingSentOrCharged(t *testing.T) {
 			build: func(t *testing.T) *harness {
 				t.Helper()
 
-				return newCompositeHarness(t, toolHealthReport, withGrant(readOne), withLimiter(limits.New(probeBudget, testRateBudget)), withOnlyTools(toolHealthReport, toolListOrganisations))
+				return newCompositeHarness(t, toolHealthReport, withGrant(readOne), withLimiter(frozenLimiter(probeBudget, testRateBudget)), withOnlyTools(toolHealthReport, toolListOrganisations))
 			},
 			tool:      toolHealthReport,
 			args:      obj{argOrg: orgA, argAppIDs: []string{appOne, appTwo}},
