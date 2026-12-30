@@ -1,0 +1,36 @@
+name: Regenerate spec once
+
+# Temporary: regenerates the filtered spec and client from the live spec and
+# pushes the result to this branch. Removed in the next commit.
+on:
+  push:
+    branches: [feat/project-thread-ghqhsc]
+    paths: ['.github/workflows/regen-spec-once.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Regenerate from the live spec
+        run: make generate SPEC_IN="$RUNNER_TEMP/clever-openapi.json"
+
+      - name: Show the change
+        run: git diff --stat internal/clever && git diff internal/clever/openapi.filtered.json
+
+      - name: Push the regenerated files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add internal/clever
+          git commit -m "chore: regenerate clever client from the live OpenAPI spec"
+          git push
