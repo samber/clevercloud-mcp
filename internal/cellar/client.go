@@ -6,12 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/samber/clevercloud-mcp/internal/jitter"
 )
 
 const (
@@ -577,7 +578,7 @@ func retryWait(method string, err *Error, attempt int) (time.Duration, bool) {
 	if err.Kind == KindUpstream && (method == http.MethodGet || method == http.MethodHead) {
 		base := retryBase << attempt
 
-		return base + time.Duration(rand.Int64N(int64(base))), true //nolint:gosec // jitter, not security.
+		return base + jitter.Under(base), true
 	}
 
 	return 0, false

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/samber/clevercloud-mcp/internal/grants"
+	"github.com/samber/clevercloud-mcp/internal/jitter"
 )
 
 const (
@@ -447,7 +447,7 @@ func discard(body io.ReadCloser) {
 func backoff(n int) time.Duration {
 	base := serverRetryBase << n
 
-	return base + rand.N(base) //nolint:gosec // G404: jitter only spreads retries, it is not security sensitive.
+	return base + jitter.Under(base)
 }
 
 // parseRetryAfter reads a Retry-After header: delay in seconds or an HTTP date.
