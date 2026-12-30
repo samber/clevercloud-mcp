@@ -551,7 +551,13 @@ type AddonPlanView struct {
 	Name *string `json:"name,omitempty"`
 
 	// Price Monthly price of the plan in euros; the catalogue routes scale it by the price factor of the organisation they are read as.
-	Price   float64 `json:"price"`
+	Price float64 `json:"price"`
+
+	// PriceSlug Identifier of the plan's price, in lowercase; `null` when the plan has none.
+	PriceSlug *string `json:"priceSlug,omitempty"`
+
+	// PriceId Identifier of the plan's price, in the case the catalogue stores it. Deprecated: read `priceSlug`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	PriceId *string `json:"price_id,omitempty"`
 
 	// Slug URL-friendly name of the plan, the value add-on creation accepts to select it; `null` when the plan has none.
@@ -645,7 +651,11 @@ type AddonView struct {
 	// ConfigKeys Names of the environment variables the add-on exposes.
 	ConfigKeys []string `json:"configKeys"`
 
-	// CreationDate Creation date, in milliseconds since the Unix epoch.
+	// CreatedAt When the add-on was created, as an RFC 3339 date-time in UTC with milliseconds; `null` when unknown.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// CreationDate Creation date, in milliseconds since the Unix epoch. Deprecated: read `createdAt`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	CreationDate *int64 `json:"creationDate,omitempty"`
 
 	// Id Public identifier of the add-on, of the form `addon_<uuid>`.
@@ -685,8 +695,8 @@ type ApplicationView struct {
 	// Archived Whether the application is marked as archived; archived applications are still returned by listings.
 	Archived bool `json:"archived"`
 
-	// Branch Git branch configured for the application, as set; `null` when none is set.
-	Branch *string `json:"branch,omitempty"`
+	// Branch Git branch configured for the application; `master` when none was chosen.
+	Branch string `json:"branch"`
 
 	// BuildFlavor A flavor: the size of an instance (CPUs, memory, GPUs), its price and how it scales.
 	BuildFlavor *Flavor `json:"buildFlavor,omitempty"`
@@ -697,7 +707,11 @@ type ApplicationView struct {
 	// CommitId Commit the application deploys: the last one pushed to its branch or the one selected on a redeploy, or the commit its appliance tracks; `null` when none is recorded.
 	CommitId *string `json:"commitId,omitempty"`
 
-	// CreationDate When the application was created, as a Unix timestamp in milliseconds; 0 when unknown.
+	// CreatedAt When the application was created, as an RFC 3339 date-time in UTC with milliseconds; `null` when unknown.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// CreationDate When the application was created, as a Unix timestamp in milliseconds; 0 when unknown. Deprecated: read `createdAt`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	CreationDate int64   `json:"creationDate"`
 	DeployUrl    *string `json:"deployUrl,omitempty"`
 
@@ -748,11 +762,11 @@ type ApplicationView struct {
 	WebhookSecret  *string     `json:"webhookSecret,omitempty"`
 	WebhookUrl     *string     `json:"webhookUrl,omitempty"`
 
-	// Zone Short name of the zone the application runs in, not its display name; empty when the application has no zone.
+	// Zone Short name of the zone the application runs in, not its display name.
 	Zone string `json:"zone"`
 
 	// ZoneId Identifier of the zone the application runs in.
-	ZoneId *string `json:"zoneId,omitempty"`
+	ZoneId string `json:"zoneId"`
 }
 
 // Author The user who triggered a deployment, when known.
@@ -1000,8 +1014,14 @@ type Flavor struct {
 	Nice NiceValue `json:"nice"`
 
 	// Price Price of the flavor; always present, `null` when the flavor has no price.
-	Price   *float64 `json:"price"`
-	PriceId *string  `json:"price_id,omitempty"`
+	Price *float64 `json:"price"`
+
+	// PriceSlug Identifier of the flavor's price, in lowercase; `null` when the flavor has none.
+	PriceSlug *string `json:"priceSlug,omitempty"`
+
+	// PriceId Identifier of the flavor's price, in the case the catalogue stores it. Deprecated: read `priceSlug`.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	PriceId *string `json:"price_id,omitempty"`
 
 	// SystemOverheadFactor A dimensionless scaling factor.
 	SystemOverheadFactor ScalingFactor `json:"systemOverheadFactor"`
@@ -1242,7 +1262,7 @@ type OrganisationView struct {
 
 	// ContextFlags Flags of the organisation's partner; always present, an empty array when there
 	// are none.
-	ContextFlags *[]PartnerFlag `json:"contextFlags,omitempty"`
+	ContextFlags []PartnerFlag `json:"contextFlags"`
 
 	// Country Country of the organisation as an upper-case English display name, derived from the VAT number when there is one; see `countryCode` for the ISO code.
 	Country *string `json:"country,omitempty"`
@@ -2653,7 +2673,7 @@ type ClientInterface interface {
 
 	// GetAddonEnvironment List the environment variables of an add-on of an organisation
 	//
-	// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+	// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights. A service token is refused: add-on credentials outlive the token that read them.
 	//
 	// Corresponds with GET /v2/organisations/{id}/addons/{addonId}/env (the `GetAddonEnvironment` operationId).
 	GetAddonEnvironment(ctx context.Context, id string, addonId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2717,7 +2737,7 @@ type ClientInterface interface {
 
 	// GetApplicationAddonEnvironment List the environment variables of the linked add-ons
 	//
-	// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service. A service token is refused: add-on credentials outlive the token that read them.
 	//
 	// Corresponds with GET /v2/organisations/{id}/applications/{appId}/addons/env (the `GetApplicationAddonEnvironment` operationId).
 	GetApplicationAddonEnvironment(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3086,7 +3106,7 @@ func (c *Client) GetAddon(ctx context.Context, id string, addonId string, reqEdi
 
 // GetAddonEnvironment List the environment variables of an add-on of an organisation
 //
-// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights. A service token is refused: add-on credentials outlive the token that read them.
 //
 // Corresponds with GET /v2/organisations/{id}/addons/{addonId}/env (the `GetAddonEnvironment` operationId).
 func (c *Client) GetAddonEnvironment(ctx context.Context, id string, addonId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3230,7 +3250,7 @@ func (c *Client) UpdateApplication(ctx context.Context, id string, appId string,
 
 // GetApplicationAddonEnvironment List the environment variables of the linked add-ons
 //
-// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service. A service token is refused: add-on credentials outlive the token that read them.
 //
 // Corresponds with GET /v2/organisations/{id}/applications/{appId}/addons/env (the `GetApplicationAddonEnvironment` operationId).
 func (c *Client) GetApplicationAddonEnvironment(ctx context.Context, id string, appId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5975,7 +5995,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetAddonEnvironmentWithResponse List the environment variables of an add-on of an organisation
 	//
-	// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+	// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights. A service token is refused: add-on credentials outlive the token that read them.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6047,7 +6067,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetApplicationAddonEnvironmentWithResponse List the environment variables of the linked add-ons
 	//
-	// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+	// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service. A service token is refused: add-on credentials outlive the token that read them.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6487,6 +6507,8 @@ type ListAddonsResponse struct {
 	JSON200 *[]AddonView
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Message
 }
@@ -6499,6 +6521,11 @@ func (r ListAddonsResponse) GetJSON200() *[]AddonView {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListAddonsResponse) GetJSON400() *Message {
 	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r ListAddonsResponse) GetJSON500() *Message {
+	return r.JSON500
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -6546,6 +6573,8 @@ type CreateAddonResponse struct {
 	JSON413 *Message
 	// JSON415 the response for an HTTP 415 `application/json` response
 	JSON415 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Message
 }
@@ -6568,6 +6597,11 @@ func (r CreateAddonResponse) GetJSON413() *Message {
 // GetJSON415 returns the response for an HTTP 415 `application/json` response
 func (r CreateAddonResponse) GetJSON415() *Message {
 	return r.JSON415
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r CreateAddonResponse) GetJSON500() *Message {
+	return r.JSON500
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -6611,6 +6645,8 @@ type DeleteAddonResponse struct {
 	JSON200 *Message
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Message
 }
@@ -6623,6 +6659,11 @@ func (r DeleteAddonResponse) GetJSON200() *Message {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r DeleteAddonResponse) GetJSON400() *Message {
 	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r DeleteAddonResponse) GetJSON500() *Message {
+	return r.JSON500
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -6666,6 +6707,8 @@ type GetAddonResponse struct {
 	JSON200 *AddonView
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *Message
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *Message
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Message
 }
@@ -6678,6 +6721,11 @@ func (r GetAddonResponse) GetJSON200() *AddonView {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetAddonResponse) GetJSON400() *Message {
 	return r.JSON400
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r GetAddonResponse) GetJSON500() *Message {
+	return r.JSON500
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -7128,8 +7176,6 @@ type GetApplicationAddonEnvironmentResponse struct {
 	JSON200 *[]LinkedAddonEnvironmentView
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *Message
-	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *Message
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Message
 }
@@ -7142,11 +7188,6 @@ func (r GetApplicationAddonEnvironmentResponse) GetJSON200() *[]LinkedAddonEnvir
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetApplicationAddonEnvironmentResponse) GetJSON400() *Message {
 	return r.JSON400
-}
-
-// GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r GetApplicationAddonEnvironmentResponse) GetJSON500() *Message {
-	return r.JSON500
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -8830,7 +8871,7 @@ func (c *ClientWithResponses) GetAddonWithResponse(ctx context.Context, id strin
 
 // GetAddonEnvironmentWithResponse List the environment variables of an add-on of an organisation
 //
-// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights.
+// Returns the environment variables the add-on exposes to the applications linked to it, credentials included. The add-on is looked up by add-on ID or real ID; 404 when it does not exist or belongs to another owner. Requires the `manage_organisations_services` OAuth right and the admin, manager or developer role in the organisation (403 otherwise, or when the organisation is deleted). Also callable by platform services holding all rights. A service token is refused: add-on credentials outlive the token that read them.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -8950,7 +8991,7 @@ func (c *ClientWithResponses) UpdateApplicationWithResponse(ctx context.Context,
 
 // GetApplicationAddonEnvironmentWithResponse List the environment variables of the linked add-ons
 //
-// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service.
+// Returns, for each add-on linked to an organisation's application, the environment variables it provides to the application. Requires the ADMIN, MANAGER or DEVELOPER role in the organisation; also callable by the platform administration service. A service token is refused: add-on credentials outlive the token that read them.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -9539,6 +9580,13 @@ func ParseListAddonsResponse(rsp *http.Response) (*ListAddonsResponse, error) {
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Message
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -9596,6 +9644,13 @@ func ParseCreateAddonResponse(rsp *http.Response) (*CreateAddonResponse, error) 
 		}
 		response.JSON415 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Message
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -9645,6 +9700,13 @@ func ParseDeleteAddonResponse(rsp *http.Response) (*DeleteAddonResponse, error) 
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Message
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -9687,6 +9749,13 @@ func ParseGetAddonResponse(rsp *http.Response) (*GetAddonResponse, error) {
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest Message
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Message
@@ -10077,13 +10146,6 @@ func ParseGetApplicationAddonEnvironmentResponse(rsp *http.Response) (*GetApplic
 			return nil, err
 		}
 		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest Message
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Message
