@@ -818,7 +818,7 @@ func TestAccessToken_SendsVerifier(t *testing.T) {
 	}
 }
 
-func TestSelf_KeepsOnlyIDAndName(t *testing.T) {
+func TestSelf_ReadsIDNameAndEmail(t *testing.T) {
 	t.Parallel()
 
 	c, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -836,8 +836,8 @@ func TestSelf_KeepsOnlyIDAndName(t *testing.T) {
 		t.Fatalf("self = %+v", self)
 	}
 
-	if strings.Contains(fmt.Sprintf("%+v", self), "someone@example.com") {
-		t.Fatal("email stored in Self")
+	if self.Email != "someone@example.com" {
+		t.Fatalf("email = %q, want the address Clever Cloud returned", self.Email)
 	}
 }
 

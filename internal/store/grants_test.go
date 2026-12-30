@@ -20,7 +20,7 @@ const (
 func newGrantUser(t *testing.T, s *Store, cleverID string) string {
 	t.Helper()
 
-	u, err := s.UpsertUser(context.Background(), cleverID)
+	u, err := s.UpsertUser(context.Background(), cleverID, "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}

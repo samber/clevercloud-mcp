@@ -97,7 +97,7 @@ func TestOpen_MigratesTwiceIdempotent(t *testing.T) {
 		t.Fatalf("first Open: %v", err)
 	}
 
-	if _, err := s1.UpsertUser(ctx, "user_1001"); err != nil {
+	if _, err := s1.UpsertUser(ctx, "user_1001", ""); err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
 
@@ -222,7 +222,7 @@ func TestUpsertUser_IsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	f := newTouchFixture(t)
 
-	first, err := f.s.UpsertUser(ctx, "user_1001")
+	first, err := f.s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestUpsertUser_IsIdempotent(t *testing.T) {
 
 	f.at(time.Hour)
 
-	again, err := f.s.UpsertUser(ctx, " user_1001 ")
+	again, err := f.s.UpsertUser(ctx, " user_1001 ", "")
 	if err != nil {
 		t.Fatalf("UpsertUser again: %v", err)
 	}
@@ -253,12 +253,12 @@ func TestUpsertUser_DistinctCleverIDsGetDistinctUsers(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)
 
-	first, err := s.UpsertUser(ctx, "user_1001")
+	first, err := s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
 
-	other, err := s.UpsertUser(ctx, "user_1002")
+	other, err := s.UpsertUser(ctx, "user_1002", "")
 	if err != nil || other.ID == first.ID {
 		t.Errorf("other user = %+v, %v; want a distinct id", other, err)
 	}
@@ -273,7 +273,7 @@ func TestUpsertUser_RejectsEmptyCleverID(t *testing.T) {
 	t.Parallel()
 
 	for _, id := range []string{"", "   ", "\t\n"} {
-		if _, err := openTemp(t).UpsertUser(context.Background(), id); err == nil {
+		if _, err := openTemp(t).UpsertUser(context.Background(), id, ""); err == nil {
 			t.Errorf("UpsertUser(%q) succeeded", id)
 		}
 	}
@@ -285,7 +285,7 @@ func TestUserByCleverID(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)
 
-	u, err := s.UpsertUser(ctx, "user_1001")
+	u, err := s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestSaveCleverToken_RoundTripsEncrypted(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)
 
-	u, err := s.UpsertUser(ctx, "user_1001")
+	u, err := s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -357,7 +357,7 @@ func assertCiphertextBoundToUser(t *testing.T, s *Store, u User, want CleverToke
 
 	ctx := context.Background()
 
-	other, err := s.UpsertUser(ctx, "user_1002")
+	other, err := s.UpsertUser(ctx, "user_1002", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -396,12 +396,12 @@ func TestDeleteUser_RemovesToken(t *testing.T) {
 	ctx := context.Background()
 	s := openTemp(t)
 
-	u, err := s.UpsertUser(ctx, "user_1001")
+	u, err := s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
 
-	keep, err := s.UpsertUser(ctx, "user_1002")
+	keep, err := s.UpsertUser(ctx, "user_1002", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -455,7 +455,7 @@ func TestRekey_ReSealsCleverTokens(t *testing.T) {
 		t.Fatalf("Open A: %v", err)
 	}
 
-	u, err := sA.UpsertUser(ctx, "user_1001")
+	u, err := sA.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -517,7 +517,7 @@ func TestRekey_MissingOldKeyFails(t *testing.T) {
 		t.Fatalf("Open A: %v", err)
 	}
 
-	u, err := sA.UpsertUser(ctx, "user_1001")
+	u, err := sA.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -573,7 +573,7 @@ func TestTouchUser_WritesOnlyOnFlush(t *testing.T) {
 	ctx := context.Background()
 	f := newTouchFixture(t)
 
-	u, err := f.s.UpsertUser(ctx, "user_1001")
+	u, err := f.s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -622,7 +622,7 @@ func TestFlushTouches_NeverMovesLastSeenBackwards(t *testing.T) {
 	f := newTouchFixture(t)
 	f.at(10 * time.Second)
 
-	u, err := f.s.UpsertUser(ctx, "user_1001")
+	u, err := f.s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -648,7 +648,7 @@ func TestFlushTouches_FailureKeepsTouchesPending(t *testing.T) {
 	ctx := context.Background()
 	f := newTouchFixture(t)
 
-	u, err := f.s.UpsertUser(ctx, "user_1001")
+	u, err := f.s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -706,7 +706,7 @@ func TestDeleteUser_DropsPendingTouch(t *testing.T) {
 	ctx := context.Background()
 	f := newTouchFixture(t)
 
-	u, err := f.s.UpsertUser(ctx, "user_1001")
+	u, err := f.s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -742,7 +742,7 @@ func TestClose_FlushesPendingTouches(t *testing.T) {
 	base := time.Unix(1_800_000_000, 0)
 	s.now = func() time.Time { return base }
 
-	u, err := s.UpsertUser(ctx, "user_1001")
+	u, err := s.UpsertUser(ctx, "user_1001", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -786,7 +786,7 @@ func TestTouchUser_ConcurrentWithFlush(t *testing.T) {
 
 	ids := make([]string, distinctUsers)
 	for i := range ids {
-		u, err := s.UpsertUser(ctx, "user_"+strconv.Itoa(firstUserNumber+i))
+		u, err := s.UpsertUser(ctx, "user_"+strconv.Itoa(firstUserNumber+i), "")
 		if err != nil {
 			t.Fatalf("UpsertUser: %v", err)
 		}

@@ -39,7 +39,7 @@ func newClientsFixture(t *testing.T) *clientsFixture {
 	f := &clientsFixture{st: st, fake: fake}
 
 	for id, c := range map[string]clever.Credentials{testCleverUser: cred, otherCleverUser: otherCred} {
-		u, err := st.UpsertUser(ctx, id)
+		u, err := st.UpsertUser(ctx, id, "")
 		if err != nil {
 			t.Fatalf("UpsertUser: %v", err)
 		}
@@ -144,7 +144,7 @@ func TestCleverClients_UserWithoutTokenIsUpstreamAuth(t *testing.T) {
 	}
 
 	// A user with a row but no token (a sign-in cut before it saved one).
-	u, err := f.st.UpsertUser(t.Context(), "user_no_token")
+	u, err := f.st.UpsertUser(t.Context(), "user_no_token", "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}

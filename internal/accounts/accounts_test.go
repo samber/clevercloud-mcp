@@ -126,7 +126,7 @@ func (f *fixture) addUser(t *testing.T, id string, cred clever.Credentials, clie
 
 	ctx := context.Background()
 
-	u, err := f.st.UpsertUser(ctx, id)
+	u, err := f.st.UpsertUser(ctx, id, "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}
@@ -416,7 +416,7 @@ func TestDisconnect_UnreadableTokenIsReported(t *testing.T) {
 
 	old := open(testKey)
 
-	u, err := old.UpsertUser(ctx, cleverID)
+	u, err := old.UpsertUser(ctx, cleverID, "")
 	if err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}

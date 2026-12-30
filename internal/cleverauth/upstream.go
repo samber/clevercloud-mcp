@@ -534,7 +534,7 @@ func (u *Upstream) signedIn(ctx context.Context, access clever.Credentials, p *m
 		return selectView{}, u.cleverFailurePage(ctx, err, p)
 	}
 
-	user, err := u.st.UpsertUser(ctx, self.ID)
+	user, err := u.st.UpsertUser(ctx, self.ID, self.Email)
 	if err != nil {
 		u.log.ErrorContext(ctx, "cleverauth: upsert user", slog.Any(logKeyError, err))
 		return selectView{}, pageInternal
