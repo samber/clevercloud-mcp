@@ -242,7 +242,7 @@ func (s *Server) handlePromQL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		keyStatus: "success",
+		keyStatus: "success", //nolint:goconst // a wire value of the fake answer, kept literal beside the other fields.
 		"data":    map[string]any{"resultType": resultType, "result": result},
 	})
 }

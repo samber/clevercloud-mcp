@@ -402,7 +402,7 @@ func (c *call) handleRevokeToken() {
 		return
 	}
 
-	writeJSON(c.w, http.StatusOK, map[string]any{"id": 1, keyType: "success", keyMessage: "token revoked"})
+	writeJSON(c.w, http.StatusOK, map[string]any{"id": 1, keyType: "success", keyMessage: "token revoked"}) //nolint:goconst // a wire value of the fake answer, kept literal beside the other fields.
 }
 
 // writeForm answers with a form-encoded body, as the token steps do.

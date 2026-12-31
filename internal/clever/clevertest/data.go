@@ -465,7 +465,7 @@ func (c *call) redeploy(a *appState) any {
 
 	return map[string]any{
 		"id":           c.s.deploySeq,
-		keyType:        "success",
+		keyType:        "success", //nolint:goconst // a wire value of the fake answer, kept literal beside the other fields.
 		keyMessage:     "Deployment of " + a.ID + " started",
 		"deploymentId": d.UUID,
 	}
