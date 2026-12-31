@@ -44,7 +44,7 @@ func (u *UserClient) CellarCredentials(ctx context.Context, org, addonID string,
 		u.c.observer.WallRefused(class)
 		u.c.log.DebugContext(ctx, "cellar call refused", "class", class)
 
-		return cellar.Credentials{}, err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return cellar.Credentials{}, err
 	}
 
 	env, err := u.AddonEnv(ctx, org, checked.params[paramAddon])
@@ -80,5 +80,5 @@ func credentialsOf(env EnvSet) (cellar.Credentials, error) {
 		return cellar.Credentials{}, cellar.ErrNotCellar
 	}
 
-	return cellar.NewCredentials(host, keyID, secret) //nolint:wrapcheck // callers match the cellar errors with errors.Is.
+	return cellar.NewCredentials(host, keyID, secret)
 }

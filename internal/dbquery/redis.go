@@ -72,7 +72,7 @@ func runRedis(ctx context.Context, req Request) (Result, error) {
 
 	val, err := client.Do(ctx, args...).Result()
 	if err != nil && !errors.Is(err, redis.Nil) {
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, err
 	}
 
 	if errors.Is(err, redis.Nil) {

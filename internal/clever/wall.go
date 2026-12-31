@@ -82,14 +82,14 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 	orgRef := grants.Ref{Kind: grants.KindOrg, ID: org}
 
 	if op.ResourceParam == "" && !op.ResourceArg {
-		return a, g.Allows(op.Class, orgRef) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return a, g.Allows(op.Class, orgRef)
 	}
 
 	// An organisation-level call of a ResourceArg operation names no resource: it is
 	// the organisation-level reference, checked as such. A resource id with the
 	// organisation kind stays refused by resourceOf below.
 	if orgLevelCall(op, a) {
-		return a, g.Allows(op.Class, orgRef) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return a, g.Allows(op.Class, orgRef)
 	}
 
 	// The class and the organisation are checked before any lookup: a refusal there
@@ -113,7 +113,7 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 		a, id = resolved, public
 	}
 
-	return a, g.Allows(op.Class, grants.Ref{Org: org, Kind: kind, ID: id}) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	return a, g.Allows(op.Class, grants.Ref{Org: org, Kind: kind, ID: id})
 }
 
 // allowedBeforeLookup checks the class and the organisation of a call before any
@@ -121,7 +121,7 @@ func (c *Client) wall(ctx context.Context, op Op, a callArgs) (callArgs, error) 
 // organisation-level reference is left to the resource check.
 func allowedBeforeLookup(g *grants.Grant, op Op, orgRef grants.Ref) error {
 	if err := g.Allows(op.Class, orgRef); err != nil && !errors.Is(err, grants.ErrResourceNotGranted) {
-		return err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return err
 	}
 
 	return nil
@@ -212,7 +212,7 @@ func checkLookup(op Op, a callArgs) error {
 		return grants.ErrInvalidRequest
 	}
 
-	return a.grant.Allows(grants.ClassRead, grants.Ref{Kind: grants.KindOrg, ID: a.params[op.OrgParam]}) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	return a.grant.Allows(grants.ClassRead, grants.Ref{Kind: grants.KindOrg, ID: a.params[op.OrgParam]})
 }
 
 // usable reports whether g names a valid access level and valid modes. The grants

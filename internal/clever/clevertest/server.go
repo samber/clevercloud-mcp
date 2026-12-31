@@ -380,7 +380,7 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 		w.WriteHeader(http.StatusOK)
 	}
 
-	return w.ResponseWriter.Write(p) //nolint:wrapcheck // a transparent wrapper must return the inner error unchanged.
+	return w.ResponseWriter.Write(p)
 }
 
 func (w *statusWriter) Flush() {
@@ -421,7 +421,7 @@ func writeError(w http.ResponseWriter, status int, message string) {
 func randomHex(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		return "", err //nolint:wrapcheck // the caller reports it as an internal error.
+		return "", err
 	}
 
 	return hex.EncodeToString(b), nil

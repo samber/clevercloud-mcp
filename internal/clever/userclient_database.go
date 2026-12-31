@@ -84,7 +84,7 @@ func (u *UserClient) allowDatabase(class grants.Class, org string, a AddonDetail
 		return grants.ErrInvalidRequest
 	}
 
-	return u.grant.Allows(class, grants.Ref{Org: org, Kind: grants.KindAddon, ID: a.ID}) //nolint:wrapcheck // callers match the grants errors with errors.Is.
+	return u.grant.Allows(class, grants.Ref{Org: org, Kind: grants.KindAddon, ID: a.ID})
 }
 
 func isDatabaseClass(c grants.Class) bool {

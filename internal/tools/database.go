@@ -310,7 +310,7 @@ func (s *Server) queryDatabase(ctx context.Context, c *clever.UserClient, et eng
 
 	addon, err := c.DatabaseAddon(ctx, args.OrganisationID, args.AddonID, class)
 	if err != nil {
-		return dbOutput{}, err //nolint:wrapcheck // mapError maps the grants and Clever Cloud errors.
+		return dbOutput{}, err
 	}
 
 	if addon.ProviderID != et.provider {
@@ -355,7 +355,7 @@ func (s *Server) tlsRelaxations(et engineTool, conn dbquery.Conn) (plaintext, se
 func (s *Server) dbConn(ctx context.Context, c *clever.UserClient, et engineTool, args dbArgs, addon clever.AddonDetail, mode dbquery.Mode, class grants.Class) (dbquery.Conn, []string, error) {
 	secrets, err := c.DatabaseSecrets(ctx, args.OrganisationID, addon, class)
 	if err != nil {
-		return dbquery.Conn{}, nil, err //nolint:wrapcheck // mapError maps the grants and Clever Cloud errors.
+		return dbquery.Conn{}, nil, err
 	}
 
 	conn, err := dbquery.Target(et.engine, secrets)
@@ -380,7 +380,7 @@ func (s *Server) dbConn(ctx context.Context, c *clever.UserClient, et engineTool
 	}
 
 	if err != nil {
-		return dbquery.Conn{}, nil, err //nolint:wrapcheck // mapError maps the grants and Clever Cloud errors.
+		return dbquery.Conn{}, nil, err
 	}
 
 	return conn.WithUser(ro.Username, ro.Password), append(passwords, ro.Password), nil

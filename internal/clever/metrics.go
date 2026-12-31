@@ -117,7 +117,7 @@ func (u *UserClient) checkMetricsTarget(ctx context.Context, org string, kind gr
 	// is the resource check's job below: here only the switch and the organisation
 	// matter, so a switched-off grant still costs no request.
 	if err := u.grant.Allows(grants.ClassMetrics, grants.Ref{Kind: grants.KindOrg, ID: org}); err != nil && !errors.Is(err, grants.ErrResourceNotGranted) {
-		return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return "", err
 	}
 
 	if !idPattern.MatchString(org) || !idPattern.MatchString(resourceID) {
@@ -136,7 +136,7 @@ func (u *UserClient) checkMetricsTarget(ctx context.Context, org string, kind gr
 	}
 
 	if err := u.grant.Allows(grants.ClassMetrics, grants.Ref{Org: org, Kind: kind, ID: id}); err != nil {
-		return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return "", err
 	}
 
 	return id, nil
@@ -312,7 +312,7 @@ type mintRequest struct {
 // parseExpiry reads the expiresAt of a mint answer: RFC 3339, fractional seconds
 // allowed, with or without a trailing "[UTC]".
 func parseExpiry(s string) (time.Time, error) {
-	return time.Parse(time.RFC3339Nano, strings.TrimSuffix(s, expirySuffix)) //nolint:wrapcheck // the caller maps any failure to KindMalformed.
+	return time.Parse(time.RFC3339Nano, strings.TrimSuffix(s, expirySuffix))
 }
 
 // statsToken returns a read token for (org, resource), minting one when none is
@@ -350,7 +350,7 @@ func (u *UserClient) mintToken(ctx context.Context, op Op, class grants.Class, p
 	}
 
 	if err := u.grant.Allows(class, tokenRef(org, kind, resource)); err != nil {
-		return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return "", err
 	}
 
 	key := statsTokenKey{user: u.grant.UserID, org: org, resource: resource, purpose: purpose}

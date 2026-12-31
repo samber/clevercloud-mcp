@@ -118,7 +118,7 @@ func runPostgres(ctx context.Context, req Request) (res Result, err error) {
 
 	rows, err := conn.Query(queryCtx, req.Query, req.Params...)
 	if err != nil {
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, err
 	}
 
 	fields := rows.FieldDescriptions()
@@ -143,7 +143,7 @@ func runPostgres(ctx context.Context, req Request) (res Result, err error) {
 	rows.Close()
 
 	if err := rows.Err(); err != nil && !stopped {
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, err
 	}
 
 	res = Result{Columns: cols, Rows: b.rows, Truncated: b.truncated, TruncatedBy: b.truncatedBy, Notices: b.notices()}
@@ -196,7 +196,7 @@ func pgSetup(ctx context.Context, conn *pgx.Conn, req Request) error {
 
 	// The multi-statement form is ours and carries no caller text.
 	if _, err := conn.PgConn().Exec(ctx, setup).ReadAll(); err != nil {
-		return err //nolint:wrapcheck // classify maps it.
+		return err
 	}
 
 	return nil
