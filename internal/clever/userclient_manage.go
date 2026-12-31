@@ -377,7 +377,7 @@ func (u *UserClient) UpdateApplication(ctx context.Context, org, app string, cur
 
 	// A caller the grant would refuse the write must not cost a request.
 	if err := u.grant.Allows(grants.ClassWrite, grants.Ref{Org: org, Kind: grants.KindApp, ID: app}); err != nil {
-		return err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return err
 	}
 
 	// Without a read there is nothing to merge into: a zero value would send a

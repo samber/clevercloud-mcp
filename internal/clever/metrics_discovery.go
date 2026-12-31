@@ -152,7 +152,7 @@ func (u *UserClient) discoveryToken(ctx context.Context, org string, kind grants
 		}
 
 		if err := u.grant.Allows(grants.ClassMetrics, grants.Ref{Kind: grants.KindOrg, ID: org}); err != nil {
-			return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+			return "", err
 		}
 
 		if !idPattern.MatchString(org) {

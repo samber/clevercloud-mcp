@@ -178,7 +178,7 @@ func (u *UserClient) checkBillingTarget(ctx context.Context, org string, kind gr
 
 	for _, class := range []grants.Class{grants.ClassBilling, grants.ClassMetrics} {
 		if err := u.grant.Allows(class, grants.Ref{Org: org, Kind: kind, ID: id}); err != nil {
-			return "", err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+			return "", err
 		}
 	}
 
@@ -192,11 +192,11 @@ func (u *UserClient) checkBillingTarget(ctx context.Context, org string, kind gr
 // the resource check of the caller handles.
 func (u *UserClient) checkConsumptionSwitches(org string) error {
 	if err := u.grant.Allows(grants.ClassBilling, grants.Ref{Kind: grants.KindOrg, ID: org}); err != nil {
-		return err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return err
 	}
 
 	if err := u.grant.Allows(grants.ClassMetrics, grants.Ref{Kind: grants.KindOrg, ID: org}); err != nil && !errors.Is(err, grants.ErrResourceNotGranted) {
-		return err //nolint:wrapcheck // callers match the grants errors with errors.Is.
+		return err
 	}
 
 	return nil

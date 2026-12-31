@@ -79,7 +79,7 @@ func runMySQL(ctx context.Context, req Request) (res Result, err error) {
 		// START TRANSACTION READ ONLY: the engine refuses every write, whatever the statement.
 		tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
-			return Result{}, err //nolint:wrapcheck // classify maps it.
+			return Result{}, err
 		}
 
 		// Never committed: closing the connection ends it.
@@ -91,7 +91,7 @@ func runMySQL(ctx context.Context, req Request) (res Result, err error) {
 	if req.Mode == ModeWrite && !returnsRows(req.Query) {
 		out, err := q.ExecContext(ctx, req.Query, req.Params...)
 		if err != nil {
-			return Result{}, err //nolint:wrapcheck // classify maps it.
+			return Result{}, err
 		}
 
 		n, err := out.RowsAffected()
@@ -107,7 +107,7 @@ func runMySQL(ctx context.Context, req Request) (res Result, err error) {
 
 	rows, err := q.QueryContext(queryCtx, req.Query, req.Params...)
 	if err != nil {
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, err
 	}
 
 	return mysqlRows(rows, cancelQuery, req)
@@ -119,7 +119,7 @@ func mysqlRows(rows *sql.Rows, cancelQuery context.CancelFunc, req Request) (Res
 	if err != nil {
 		_ = rows.Close()
 
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, err
 	}
 
 	cols := make([]Column, len(types))
@@ -141,7 +141,7 @@ func mysqlRows(rows *sql.Rows, cancelQuery context.CancelFunc, req Request) (Res
 		if err := rows.Scan(dest...); err != nil {
 			_ = rows.Close()
 
-			return Result{}, err //nolint:wrapcheck // classify maps it.
+			return Result{}, err
 		}
 
 		row, size := mysqlRow(b, types, raw)
@@ -160,7 +160,7 @@ func mysqlRows(rows *sql.Rows, cancelQuery context.CancelFunc, req Request) (Res
 	_ = rows.Close()
 
 	if err := rows.Err(); err != nil && !stopped {
-		return Result{}, err //nolint:wrapcheck // classify maps it.
+		return Result{}, err
 	}
 
 	return Result{Columns: cols, Rows: b.rows, Truncated: b.truncated, TruncatedBy: b.truncatedBy, Notices: b.notices()}, nil

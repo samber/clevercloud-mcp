@@ -411,7 +411,7 @@ func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error
 	t.metrics.UpstreamCall(operationLabel(req.Method, req.URL.EscapedPath()), code, time.Since(start))
 	RecordUpstreamStatus(req.Context(), code)
 
-	return resp, err //nolint:wrapcheck // a RoundTripper must return the base error unchanged
+	return resp, err
 }
 
 // operationLabel is the metric label of a request: its clever.Operations name,

@@ -218,7 +218,8 @@ func pinSelector(me *metricsql.MetricExpr, org, id string) error {
 	}
 
 	for i, group := range me.LabelFilterss {
-		kept := make([]metricsql.LabelFilter, 0, len(group)+2) //nolint:mnd // the two pinned matchers.
+		// +2: the two pinned matchers.
+		kept := make([]metricsql.LabelFilter, 0, len(group)+2)
 
 		for _, f := range group {
 			want, pinned := pinnedValue(f.Label, org, id)

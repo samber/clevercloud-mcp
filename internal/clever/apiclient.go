@@ -126,5 +126,6 @@ func (b *cappedBody) Read(p []byte) (int, error) {
 		return n - 1 + int(b.remaining+1), &Error{Kind: KindMalformed}
 	}
 
-	return n, err //nolint:wrapcheck // io.EOF and read errors must reach io.ReadAll unchanged.
+	// Unwrapped: io.ReadAll needs io.EOF itself.
+	return n, err
 }

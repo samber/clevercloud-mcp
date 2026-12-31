@@ -66,7 +66,7 @@ func newConnectGuard(parent context.Context, lim Limits) *connectGuard {
 func (g *connectGuard) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	conn, err := (&net.Dialer{Timeout: g.dialTimout}).DialContext(ctx, network, addr)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // classify maps it.
+		return nil, err
 	}
 
 	if g.requireTLS {
@@ -127,7 +127,7 @@ func redisDialer(cfg *tls.Config, lim Limits) func(context.Context, string, stri
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		raw, err := (&net.Dialer{Timeout: lim.ConnectTimeout}).DialContext(ctx, network, addr)
 		if err != nil {
-			return nil, err //nolint:wrapcheck // classify maps it.
+			return nil, err
 		}
 
 		hctx, cancel := context.WithTimeoutCause(ctx, bound, errHandshakeTimeout)
@@ -141,7 +141,7 @@ func redisDialer(cfg *tls.Config, lim Limits) func(context.Context, string, stri
 				return nil, tlsNotSupported(err)
 			}
 
-			return nil, err //nolint:wrapcheck // classify maps it.
+			return nil, err
 		}
 
 		return conn, nil
