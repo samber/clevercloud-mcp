@@ -61,6 +61,7 @@ func organisationView(o *orgState) map[string]any {
 		"canSEPA":          false,
 		"cleverEnterprise": false,
 		"isTrusted":        true,
+		"contextFlags":     []any{},
 	}
 }
 
